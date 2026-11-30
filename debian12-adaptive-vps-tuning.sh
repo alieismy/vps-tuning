@@ -484,7 +484,7 @@ check_managed_paths() {
       fi
     done
   fi
-  if [ -e "$SWAP_FILE" ] && ! state_exists; then
+  if { [ -e "$SWAP_FILE" ] || [ -L "$SWAP_FILE" ]; } && ! state_exists; then
     die "$EXIT_CONFLICT" "${SWAP_FILE} 已存在；脚本不会接管或覆盖。"
   fi
 }

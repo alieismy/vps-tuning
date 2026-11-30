@@ -3,6 +3,7 @@ from pathlib import Path
 import re
 import shutil
 import subprocess
+import sys
 import unittest
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -31,6 +32,32 @@ die() { local rc="$1"; shift; error "$*"; exit "$rc"; }
         return functions('atomic_json_commit', 'state_set_swap_created',
                          'ensure_fstab_swap_line', 'create_swap_if_needed',
                          'remove_fstab_swap_line', 'purge_owned_swap')
+
+    @unittest.skipUnless(sys.platform.startswith('linux'), 'requires native Linux symlinks')
+    def test_preflight_rejects_dangling_swap_before_other_checks(self):
+        self.run_shell(functions('check_managed_paths', 'run_preflight'), r'''
+STATE_DIR="$tmp/state"; STATE_FILE="$STATE_DIR/state.json"; SWAP_FILE="$tmp/swap"
+SYSCTL_FILE="$tmp/sysctl"; JOURNAL_FILE="$tmp/journal"; FQ_HELPER="$tmp/helper"
+FQ_SERVICE="$tmp/service"; XUI_DROPIN="$tmp/dropin"; EXIT_CONFLICT=4
+PROVIDER_SYSCTL_TRANSFER_REQUIRED=0; WARNINGS=0
+state_exists() { [ -f "$STATE_FILE" ]; }
+ensure_required_tools() { :; }; check_supported_os() { :; }
+validate_inputs() { :; }; check_resource_profile() { :; }
+scan_sysctl_conflicts() { touch "$tmp/past-path-check"; }
+check_bbr_fq_capability() { :; }; validate_qdisc_topology() { :; }
+check_swap_preconditions() { :; }; show_environment() { :; }
+ln -s "$tmp/missing-target" "$SWAP_FILE"
+for ENABLE_SWAP in 0 1; do
+  rc=0; (run_preflight apply) || rc=$?
+  [ "$rc" = "$EXIT_CONFLICT" ]
+  [ ! -e "$STATE_DIR" ] && [ ! -e "$tmp/past-path-check" ]
+  [ -L "$SWAP_FILE" ] && [ ! -e "$SWAP_FILE" ]
+  [ "$(readlink "$SWAP_FILE")" = "$tmp/missing-target" ]
+done
+command rm -- "$SWAP_FILE"
+run_preflight apply
+[ -e "$tmp/past-path-check" ] && [ ! -e "$STATE_DIR" ]
+''')
 
     def swap_fixture(self):
         return r'''
