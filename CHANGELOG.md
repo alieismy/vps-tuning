@@ -1,6 +1,6 @@
 # Changelog
 
-## [0.3.0-rc.2] - Unreleased
+## [0.3.0-rc.2] - 2026-11-30
 
 - 作为独立 Pre-release 制品交付；发布状态及准确版本 CI/隔离验证、公开下载回验由[验证记录](docs/validation.md#rc2-030-release-validation)维护，范围见[发布说明](docs/releases/v0.3.0-rc.2.md)。不发布稳定版，不改写既有公开或冻结资产。
 - 纳入 Ubuntu 26.04 LTS x86_64/aarch64 新装支持，复用既有 17 项 sysctl、资源感知 BDP、BBR + fq 和非持久 HTB 边界。

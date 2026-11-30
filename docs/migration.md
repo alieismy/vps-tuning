@@ -85,7 +85,7 @@ bash /var/lib/debian-vps-tuning-migrations/to-0.3.0-rc.2/dvt-migrate.sh status \
 
 ### 3. 在维护窗口恢复来源并第一次重启
 
-checkpoint 内的**旧版固定 Release**按原状态恢复并显式 purge 项目 swap；外部 swap 不归项目删除。必须完成命令再重启，失败保全 state、checkpoint 和输出。
+checkpoint 内的**旧版固定 Release**按原状态恢复并显式 purge 项目 swap；外部 swap 不归项目删除。当前目标的恢复修复不改写该旧版实现，执行前须确认 swapoff 内存余量、完整备份和救援入口；正常迁移证据不保证旧版所有故障都能自动恢复。必须完成命令再重启，失败保全 state、checkpoint 和输出。
 
 ```bash
 set -Eeuo pipefail
