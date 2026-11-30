@@ -1,8 +1,8 @@
 # 升级、旧状态与历史恢复
 
-当前目标：`v0.2.0-rc.5` 预发行版。本页用于已有 DVT 管理状态的主机；全新安装见 [README](../README.zh-CN.md#安装)。历史版本步骤保留在后面的附录，不能直接换版本号套用。
+本页当前目标为 `v0.3.0-rc.2` Pre-release 制品。发布状态见 [GitHub Release](https://github.com/alieismy/vps-tuning/releases/tag/v0.3.0-rc.2)，准确版本验证与公开下载回验见[统一验证记录](validation.md#rc2-030-release-validation)；新装见 [README](../README.zh-CN.md#安装)，版本范围见[rc.2 说明](releases/v0.3.0-rc.2.md)。历史目标的范围、命令与摘要保留，不直接换版本号套用。
 
-**历史问题（2026-10-04）：** 已发布 rc.1 的目标 profile 会把旧 schema 4 的版本不一致报告为笼统状态错误；旧版 verify 成功不能解除此拒绝。[rc.2 预发行版](releases/v0.2.0-rc.2.md)修复只读预检，仍保留恢复完整性门禁。下方命令使用已发布并完成公开回验的 rc.5 固定资产。rc.4 及更早固定步骤保留在历史附录。
+**历史问题（2026-10-04）：** 已发布 rc.1 的目标 profile 会把旧 schema 4 的版本不一致报告为笼统状态错误；旧版 verify 成功不能解除此拒绝。[rc.2 预发行版](releases/v0.2.0-rc.2.md)修复只读预检，仍保留恢复完整性门禁。当前 rc.2 仍保留原值完整性门禁；下方历史 rc.5 及更早目标的固定资产说明仅用于接续原任务，不替代 rc.2 的准确版本验证。
 
 盘点原值时应直接读取受管状态，而不是当前内核的调优值。下面命令只输出非敏感摘要，不修改状态：
 
@@ -14,7 +14,117 @@ jq '{schema_version,script_version,state,profile_id:.profile.id,
   /var/lib/proxy-vps-tuning/state.json
 ```
 
-两项原值各须为完整的三个整数。若各只有 `4096`，即使目标预检通过，仍应停在恢复证据核查；`ALLOW_EMPTY_STATE_RECOVERY=1` 不适用于有效旧状态的缺失三元组。历史完整三元组只有在能证明对应同一主机、本次部署的应用前状态及其间配置连续性时，才能作为恢复依据。对于明确接受新恢复语义的主机，rc.5 完整源码另提供[带来源的 TCP 基线恢复工具](tcp-baseline-recovery.md)：保留原件，区分历史证据与替代值，再接续迁移；该工具不由安装器部署，不属于下面命令的通用强制选项，其归档只被同版本迁移器接受。
+两项原值各须为完整的三个整数。若各只有 `4096`，即使目标预检通过，仍应停在恢复证据核查；`ALLOW_EMPTY_STATE_RECOVERY=1` 不适用于有效旧状态的缺失三元组。历史完整三元组只有在能证明对应同一主机、本次部署的应用前状态及其间配置连续性时，才能作为恢复依据。对于明确接受新恢复语义的历史 rc.5 目标任务，rc.5 完整源码另提供[带来源的 TCP 基线恢复工具](tcp-baseline-recovery.md)：保留原件，区分历史证据与替代值，再接续迁移；该工具不由安装器部署，不属于下面命令的通用强制选项，其归档只被同版本迁移器接受，不能交给 rc.2 迁移器解除缺失原值门禁。
+
+<a id="migration-v030-rc2"></a>
+
+## 迁移到 v0.3.0-rc.2
+
+### 适用范围与冻结意图
+
+- 承诺的公开来源为 Debian 12/13 的 `0.2.0-rc.4` / `0.2.0-rc.5`、同 profile、原状态中已保存的 1–10000 Mbps。版本符合仍须通过来源 VERIFIED、完整原值、资源、文件所有权及目标预检。
+- 未公开 `0.2.0-rc.6` 仅保留代码兼容，不承诺额外来源验收；不支持 `0.2.0` 或 `0.3.0-rc.1` 受管状态直迁、不支持 Ubuntu 受管迁移、跨 OS/profile 或原地 OS 升级。更早来源及既有 checkpoint 先用固定原工具接续，不改 state 版本绕过白名单。
+- schema 2 checkpoint 冻结原始 state、来源/目标固定脚本及摘要、port、RTT、auto/explicit buffer、swap 意图和代理 unit。已有项目 swap 保留原大小；未创建项目 swap 时须显式选择 disabled 或 create/size，不能从 false 推断意图。
+- 迁移前确认控制台/救援、系统与代理业务备份、SSH 和 swapoff 内存余量；保留来源完整资产。checkpoint、预算 ledger 和其他资料必须在受管状态树外。维护写入、重启和业务验收按逐台授权执行，不把版本发布当作现网迁移授权。
+
+### 1. 在独立目录取得完整目标 bundle 并只读检查
+
+本步骤安装到独立 prefix `/root/dvt-target-0.3.0-rc.2`，不切换全局 `/usr/local/bin/dvt`，也不改受管配置。目录必须尚不存在；已有目录时先核对原任务，不能覆盖或换名绕过未完成 checkpoint。固定资产的可用状态及下载回验结果分别见本页文首的 Release 与验证记录。
+
+```bash
+(
+  set -Eeuo pipefail
+  test "$(id -u)" -eq 0
+  test ! -e /root/dvt-target-0.3.0-rc.2
+  test ! -L /root/dvt-target-0.3.0-rc.2
+  dvt_i="$(mktemp)"
+  trap 'rm -f -- "$dvt_i"' EXIT
+  curl --fail --show-error --silent --location \
+    --proto '=https' --proto-redir '=https' \
+    --connect-timeout 15 --max-time 120 --max-redirs 5 \
+    --remove-on-error -o "$dvt_i" \
+    https://github.com/alieismy/vps-tuning/releases/download/v0.3.0-rc.2/install.sh
+  printf '%s  %s\n' \
+    '762a8de6ded091b5d43fb8fc0155eec9dc87eb17e0bc8ce432f95d4ee7d7ba72' "$dvt_i" | sha256sum -c -
+  bash "$dvt_i" --prefix /root/dvt-target-0.3.0-rc.2 --no-launch
+)
+```
+
+随后调用该完整 bundle 的总控做跨发布线只读检查：
+
+```bash
+bash /root/dvt-target-0.3.0-rc.2/lib/debian-vps-tuning/0.3.0-rc.2/debian-vps-tuning.sh \
+  update --target v0.3.0-rc.2
+```
+
+只有来源 verify、目标预检均通过且明确未修改系统配置，才进入 prepare；成功也不能代替原始恢复证据。来源下载、完整性或原值检查失败即停止，不能退回可变分支或旧版 rollback 绕过拒绝。
+
+### 2. 使用目标总控准备 checkpoint
+
+根据实际来源选择参数；以下命令不带 swap 参数，仅适用于已创建项目 swap、由迁移器自动保留原大小的来源。若来源 `.swap.created_by_script=false`，必须追加下表选项后执行。
+
+| 来源与意图 | prepare 参数 |
+|---|---|
+| 已创建项目 swap，保持原大小 | 不传 swap 参数；不允许借迁移关闭或调整大小 |
+| 未创建项目 swap，本次明确不创建 | `--swap-policy disabled` |
+| 未创建项目 swap，本次明确创建 | `--swap-policy create --swap-mib N`；N 为 512–4096，仍受目标资源/文件系统/磁盘检查 |
+| 需要绑定自定义代理服务 | 另加 `--proxy-unit NAME.service`；未指定时准备阶段发现已加载 x-ui.service 则绑定 |
+
+```bash
+set -Eeuo pipefail
+test ! -e /var/lib/debian-vps-tuning-migrations/to-0.3.0-rc.2
+test ! -L /var/lib/debian-vps-tuning-migrations/to-0.3.0-rc.2
+bash /root/dvt-target-0.3.0-rc.2/lib/debian-vps-tuning/0.3.0-rc.2/debian-vps-tuning.sh \
+  migrate prepare --checkpoint /var/lib/debian-vps-tuning-migrations/to-0.3.0-rc.2
+bash /var/lib/debian-vps-tuning-migrations/to-0.3.0-rc.2/dvt-migrate.sh status \
+  --checkpoint /var/lib/debian-vps-tuning-migrations/to-0.3.0-rc.2 |
+  jq -e 'select(.phase=="PREPARED" and .target_version=="0.3.0-rc.2") | {phase,source_version,target_version,profile_id,intent}'
+```
+
+核对来源、目标、profile 及 intent；任一错误停止，不编辑 checkpoint。prepare 仅创建恢复/归属证据，不修改受管配置。只在 PREPARED 且来源 state 未变时可以用该 checkpoint 内固定工具 `cancel --checkpoint PATH` 撤销准备，证据保留。半成品 prepare 不伪装成 PREPARED，不删 active 登记重来。
+
+### 3. 在维护窗口恢复来源并第一次重启
+
+checkpoint 内的**旧版固定 Release**按原状态恢复并显式 purge 项目 swap；外部 swap 不归项目删除。必须完成命令再重启，失败保全 state、checkpoint 和输出。
+
+```bash
+set -Eeuo pipefail
+bash /var/lib/debian-vps-tuning-migrations/to-0.3.0-rc.2/dvt-migrate.sh rollback \
+  --checkpoint /var/lib/debian-vps-tuning-migrations/to-0.3.0-rc.2
+reboot
+```
+
+### 4. 第一次重启后应用目标并第二次重启
+
+确认主机与管理通道可达后，用固定原 checkpoint 继续。它核验 boot ID、实际恢复原值和冻结意图，才执行目标 preflight/apply；只有目标 VERIFIED 才推进第二次重启门禁。
+
+```bash
+set -Eeuo pipefail
+bash /var/lib/debian-vps-tuning-migrations/to-0.3.0-rc.2/dvt-migrate.sh continue \
+  --checkpoint /var/lib/debian-vps-tuning-migrations/to-0.3.0-rc.2
+reboot
+```
+
+### 5. 第二次重启后验证，再切换全局入口
+
+```bash
+set -Eeuo pipefail
+bash /var/lib/debian-vps-tuning-migrations/to-0.3.0-rc.2/dvt-migrate.sh continue \
+  --checkpoint /var/lib/debian-vps-tuning-migrations/to-0.3.0-rc.2
+bash /var/lib/debian-vps-tuning-migrations/to-0.3.0-rc.2/dvt-migrate.sh status \
+  --checkpoint /var/lib/debian-vps-tuning-migrations/to-0.3.0-rc.2 |
+  jq -e 'select(.phase=="COMPLETE" and .target_version=="0.3.0-rc.2") | {phase,source_version,target_version,profile_id}'
+```
+
+只有 COMPLETE 后，才按 [README 固定 rc.2 安装块](../README.zh-CN.md#安装)安装全局入口，保留 `--no-launch`，不再次 apply；最后运行 `dvt --version`、`dvt status`、`dvt verify`，并完成适用的严格代理服务验证、控制台/SSH 和真实客户端连接/重连/小量传输验收。COMPLETE 不代表这些业务项目已通过。
+
+### 失败接续与恢复边界
+
+`status` 读取实际 phase；完整固定工具与恢复材料不可变。APPLIED、DEGRADED、未知外部结果或恢复失败时停止，先保全 state/checkpoint/日志，再按目标固定 profile 的恢复路径处理，不直接重试 apply。目标状态退出后仍由同一 checkpoint 核对已冻结基线再接续；verify 失败停在 VERIFY_RUNNING，不重新 apply。COMPLETE 重复 continue 不再次应用。不得换 checkpoint、改版本/phase、删登记、猜原值或以重启代替未完成的恢复。
+
+## 历史候选与既有目标
+
+以下 rc.6、rc.5 及更早说明保留原目标与证据效力，只用于审阅或接续已有任务。当前 rc.2 的允许来源和操作以上节为准，不能将旧命令简单替换版本号执行。
 
 ## rc.6 本地候选与 W0 盘点
 
@@ -32,13 +142,13 @@ rc.5 迁移器在调用旧来源 rollback 前检查来源状态目录。遇到�
 
 若目标 apply 被不可捕获中断并留下 APPLIED，rc.5 会停在 APPLY_RUNNING。先保存 state、checkpoint 和当时日志，核对目标固定脚本的版本与摘要。按目标脚本的 rollback 流程恢复原始配置和队列，确认回滚完成并按需清理项目 swap，再重启后用同一 checkpoint 继续。若本次迁移使用 TCP 基线恢复归档（`migration.json` 的 `baseline_recovery` 非空），重试 `continue` 前先用 `sysctl -n net.ipv4.tcp_rmem` 和 `sysctl -n net.ipv4.tcp_wmem` 读取当前值，按三个整数比较 checkpoint 中 `post_reboot_tcp` 的对应值；任一不同或记录缺失时停止并保留现场，不执行 `continue`，也不修改 checkpoint 或调整系统值来迎合比较。`APPLY_RUNNING` 重试不会重新记录该基线。发生原值、所有权或队列恢复失败时，保留现场处理该错误。普通 verify 只读，无法把 APPLIED 写成 VERIFIED。
 
-## 先判断能否迁移
+## 历史 rc.5：先判断能否迁移
 
 安装新入口、迁移 managed state、重启持久性和真实业务验收是不同步骤。`dvt --version` 显示执行入口版本，不一定等于状态里的 `script_version`。`update` 只检查和生成计划，不执行 rollback、purge、apply、reconfigure 或 reboot。
 
 **恢复原值不完整时，普通迁移停止在只读检查。** 更早版本可能只保存了 `net.ipv4.tcp_rmem` / `net.ipv4.tcp_wmem` 的第一项。三元组缺项时，新迁移器拒绝创建 checkpoint；旧版 verify 成功也不能证明原值完整。不得手改状态、猜默认值冒充历史快照，或调用旧版 rollback 绕过拒绝。选择新基线时须独立完成上文恢复工具的逐台计划、归档和来源记录，不能直接解除完整性门禁。已发布流程的处置边界见 [平台支持：旧状态与迁移](platform-support.md#旧状态与迁移)。
 
-当前 rc.5 迁移器接受已定义的 `0.1.0-rc.1`–`0.1.0-rc.19`、`0.2.0-rc.2`、`0.2.0-rc.3` 与 `0.2.0-rc.4` Debian 来源，端口带宽限 100–1000 Mbps；**不支持 `0.2.0-rc.1` 来源**，Ubuntu 24.04 的 rc.2/rc.3/rc.4 主机和端口超出该范围的主机也不在其范围内。还必须通过实际来源状态、profile、资源、所有权、原值和目标预检。版本在此范围内不等于必然可迁移。跨 OS、资源变化导致的 profile 切换不由以下步骤自动处理。
+历史 rc.5 迁移器接受已定义的 `0.1.0-rc.1`–`0.1.0-rc.19`、`0.2.0-rc.2`、`0.2.0-rc.3` 与 `0.2.0-rc.4` Debian 来源，端口带宽限 100–1000 Mbps；**不支持 `0.2.0-rc.1` 来源**，Ubuntu 24.04 的 rc.2/rc.3/rc.4 主机和端口超出该范围的主机也不在其范围内。还必须通过实际来源状态、profile、资源、所有权、原值和目标预检。版本在此范围内不等于必然可迁移。跨 OS、资源变化导致的 profile 切换不由以下步骤自动处理。
 
 **已有 rc.2/rc.3/rc.4 主机：** rc.5 提供评审修复，是否采用仍须结合具体缺陷、维护窗口和恢复条件。现网重装 rc.4 的用户确认见[当前部署基线](validation.md#current-fleet-baseline)，不以历史 rc.2 材料推定新部署恢复原值。CI、fixture 和隔离客体结果不能代替逐台业务验收。已有 rc.2、rc.3 或 rc.4 版 TCP 基线恢复归档或未完成 checkpoint 时，先按下方历史附录接续各自固定目标，再独立评估 rc.5；归档不能交给其他版本迁移器。[RC→正式版方案](stable-release-plan.md)已形成 [0.2.0 未发布候选](releases/v0.2.0.md)，自身工程/隔离验证已通过并冻结，实机验收尚未完成；不能将本页命令直接替换成正式版本执行。
 
@@ -129,7 +239,7 @@ bash /var/lib/debian-vps-tuning-migrations/to-0.2.0-rc.5/dvt-migrate.sh status \
   jq -e 'select(.phase=="COMPLETE" and .target_version=="0.2.0-rc.5") | {phase,source_version,target_version,profile_id}'
 ```
 
-随后按 [README 固定版本安装块](../README.zh-CN.md#安装) 安装 `v0.2.0-rc.5` 入口（保留 `--no-launch`）；这一步不再 apply。若入口已是该版本，核对版本与完整性后可跳过重复安装。最后执行：
+随后按[固定 rc.5 README 安装块](https://github.com/alieismy/vps-tuning/blob/v0.2.0-rc.5/README.zh-CN.md#安装)安装 `v0.2.0-rc.5` 入口（保留 `--no-launch`）；这一步不再 apply。若入口已是该版本，核对版本与完整性后可跳过重复安装。最后执行：
 
 ```bash
 dvt --version
@@ -152,13 +262,13 @@ dvt verify
 
 本附录保留原目标版本、URL、摘要和恢复行为，仅用于处理与原前提一致的旧任务。所有历史 rollback/reboot 前仍必须满足 [原值完整性条件](platform-support.md#旧状态与迁移)；缺少原值时停在只读盘点，旧版 verify 成功不能替代该检查。不要把本附录当作当前版本安装步骤。
 
-旧流程中的短命令 `dvt migrate prepare` 只在已校验的 `dvt` 恰好属于该节目标版本时适用。入口仍是来源版本或已切到其他版本时，必须使用该节已取得并核验的目标总控绝对路径调用 prepare；当前 `0.2.0-rc.5` 入口不能用于准备这些历史目标。
+旧流程中的短命令 `dvt migrate prepare` 只在已校验的 `dvt` 恰好属于该节目标版本时适用。入口仍是来源版本或已切到其他版本时，必须使用该节已取得并核验的目标总控绝对路径调用 prepare；其他版本入口不能用于准备这些历史目标；当前 README 的 rc.2 安装块也不能代替历史固定版本入口。
 
 <a id="迁移到-v020-rc4"></a>
 
 ### 历史 rc.4 目标
 
-已有 rc.4 恢复归档或未完成 rc.4 checkpoint 时，按[固定 rc.4 迁移指南](https://github.com/alieismy/vps-tuning/blob/v0.2.0-rc.4/docs/migration.md#迁移到-v020-rc4)接续原目标；总控 SHA-256 为 `1e5e7e3065d67aa483b94e2ca7a61cad75611f14c7cf46a36937fb395a428e84`。不要使用当前 README 的 rc.5 安装块替代历史 rc.4 步骤，安装入口也须使用固定 rc.4 README。完成原目标后再独立评估 rc.5，归档批准不能跨版复用。
+已有 rc.4 恢复归档或未完成 rc.4 checkpoint 时，按[固定 rc.4 迁移指南](https://github.com/alieismy/vps-tuning/blob/v0.2.0-rc.4/docs/migration.md#迁移到-v020-rc4)接续原目标；总控 SHA-256 为 `1e5e7e3065d67aa483b94e2ca7a61cad75611f14c7cf46a36937fb395a428e84`。不要使用当前 README 安装块替代历史 rc.4 步骤，安装入口也须使用固定 rc.4 README。完成原目标后再独立评估 rc.5，归档批准不能跨版复用。
 
 <a id="迁移到-v020-rc3"></a>
 

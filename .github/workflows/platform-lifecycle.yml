@@ -14,12 +14,18 @@ on:
       - 'SHA256SUMS'
       - '.github/workflows/platform-lifecycle.yml'
   workflow_dispatch:
+    inputs:
+      verify_public_release:
+        description: 'Only verify the current checkout release through public downloads and a Debian 13 migration guest'
+        type: boolean
+        default: false
 
 permissions:
   contents: read
 
 jobs:
   guest:
+    if: ${{ !inputs.verify_public_release }}
     strategy:
       fail-fast: false
       matrix:
@@ -50,6 +56,7 @@ jobs:
           retention-days: 14
 
   migration:
+    if: ${{ !inputs.verify_public_release }}
     strategy:
       fail-fast: false
       matrix:
@@ -81,5 +88,25 @@ jobs:
         if: always()
         with:
           name: migration-${{ matrix.platform }}-${{ matrix.source }}-${{ matrix.resource }}
+          path: .tmp/platform-vm/evidence/
+          retention-days: 14
+
+  public-release:
+    if: ${{ inputs.verify_public_release }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install isolated migration runner
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y qemu-system-x86 qemu-utils cloud-image-utils
+          if test -e /dev/kvm; then sudo chmod a+rw /dev/kvm; fi
+      - name: Verify public installer and read-only update in the guest
+        run: python3 tests/platform-vm.py --platform debian13 --arch amd64 --resource-profile legacy --migration-source 0.2.0-rc.5 --verify-public-release
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: public-release-debian13-rc5
           path: .tmp/platform-vm/evidence/
           retention-days: 14

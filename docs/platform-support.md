@@ -1,17 +1,15 @@
 # 跨平台持久配置支持
 
-后继[0.3.0-rc.1开发候选](releases/v0.3.0-rc.1.md)已实现Ubuntu26.04 LTS新装接入，实际验证结果单列；以下rc.5/0.2.0的已发布或冻结边界不因此扩大。
+日期：2026-11-30。本页对应 [0.3.0-rc.2 Pre-release 制品](releases/v0.3.0-rc.2.md)；发布状态见 [GitHub Release](https://github.com/alieismy/vps-tuning/releases/tag/v0.3.0-rc.2)，准确版本的 Linux CI、九组新装、四组迁移和公开下载回验由[验证记录](validation.md#rc2-030-release-validation)统一维护。此前已公开 rc.5 及更早资产保持不可变。
 
-正式 [0.2.0 未发布候选](releases/v0.2.0.md) 的迁移边界见[实施契约](stable-migration-design.md)：Debian12/13 同 profile、1–10000 Mbps 输入；rc.6 的七组新装、三组固定 profile 及一组 adaptive/无 swap Linux 迁移验证已通过；正式候选自身的同范围验证也已通过，见[冻结记录](validation.md#stable-020-freeze)，具体覆盖与未验收边界见[候选验证](validation.md#rc6-开发候选验证2026-11-25)。下面的已发布能力仍以 rc.5 为准。
-
-日期：2026-11-23。适用：`0.2.0-rc.5` 预发行版；平台范围和验证状态以本页矩阵及[验证说明](validation.md)为准。旧 rc.1/rc.19/rc.2/rc.3 的公开资产与当时支持范围保持原记录。
+本页当前支持合同以 rc.2 为目标；下方历史验证矩阵保留各原版本与准确提交的效力。[0.2.0 未发布候选](releases/v0.2.0.md)及[原 0.3.0-rc.1 开发候选](releases/v0.3.0-rc.1.md)的资产/state 不在本次同号覆盖范围，正式采用及旧状态恢复须按对应版本另行处置。
 
 ## 平台与资源选择
 
-当前范围纳入 Debian 12、Debian 13、Ubuntu 24.04 LTS，架构为 `x86_64` 与 `aarch64`。使用原生 systemd 的完整 Linux 主机；需要实际可用的 BBR、fq、sysctl 和可恢复 qdisc，系统名称不替代能力检查。其他 Ubuntu 版本、其他发行版和容器持久化未纳入。
+当前范围纳入 Debian 12、Debian 13、Ubuntu 24.04/26.04 LTS，架构为 `x86_64` 与 `aarch64`。使用原生 systemd 的完整 Linux 主机；需要实际可用的 BBR、fq、sysctl 和可恢复 qdisc，系统名称不替代能力检查。其他 Ubuntu 版本、其他发行版和容器持久化未纳入。
 
 - 原 Debian 四个 CPU/内存组合仍映射原六份 profile，ID、BDP 系数、内存上限、swap/journald 默认保持兼容；ARM64 上也按相同的资源组合选择。
-- 其他 Debian 组合选择 `debian12-adaptive` 或 `debian13-adaptive`；Ubuntu 24.04 选择 `ubuntu2404-adaptive`。至少 1 个可用逻辑 CPU、384 MiB 可识别物理内存，不再按最大 CPU/RAM 档位拒绝。
+- 其他 Debian 组合选择 `debian12-adaptive` 或 `debian13-adaptive`；Ubuntu 24.04/26.04 分别选择 `ubuntu2404-adaptive` / `ubuntu2604-adaptive`。至少 1 个可用逻辑 CPU、384 MiB 可识别物理内存，不再按最大 CPU/RAM 档位拒绝。
 - 已有 `.profile.id` 必须与选择结果一致。跨 OS、资源缩放导致的 profile 切换不自动覆盖旧状态；仍需按原恢复和迁移流程处理。
 - 安装器只安装经过同一清单校验的资产。持久 `preflight/apply/verify/reconfigure/rollback` 复用既有事务、文件所有权、mq/fq 拓扑处理与恢复入口。
 
@@ -31,19 +29,25 @@ BDP 超过封顶时明确报告 `auto-clamped`；显式 `BUF_MAX` 超过资源�
 
 新增 profile 默认 `ENABLE_SWAP=0`，管理员仍可显式启用原有受管 swap 事务。journald 使用固定 128 MiB 持久/64 MiB 运行上限，不随物理内存无限放大。17 项受管 sysctl、BBR+fq 默认和非持久 HTB 边界保持。
 
-schema 4 的 `profile` 增加 `os_id`/`os_version` 描述字段；Debian 保留 `debian_version`，Ubuntu 将其置为 `null`。旧 schema 4 读取契约不要求新增字段，不会把 Ubuntu 伪装成 Debian。rc.5 迁移器接受已定义的 `0.1.0-rc.1`–`rc.19`、`0.2.0-rc.2`、`0.2.0-rc.3` 与 `0.2.0-rc.4` Debian 来源，profile ID 仍须为 Debian 12/13；Ubuntu 24.04 的 rc.2/rc.3/rc.4 主机不能用该迁移器迁移，处理方式待另行决策。
+schema 4 的 `profile` 增加 `os_id`/`os_version` 描述字段；Debian 保留 `debian_version`，Ubuntu 将其置为 `null`。旧 schema 4 读取契约不要求新增字段，不会把 Ubuntu 伪装成 Debian。当前 rc.2 公开来源迁移范围为 Debian 12/13 的 `0.2.0-rc.4` / `0.2.0-rc.5`、同 profile、已保存带宽 1–10000 Mbps；未公开 `0.2.0-rc.6` 仅保留代码兼容，不新增来源验收承诺。不支持 `0.2.0`、`0.3.0-rc.1` 受管状态直迁、Ubuntu 受管迁移或跨 OS/profile。
 
 ## 旧状态与迁移
 
 历史问题（2026-10-04）：rc.1 对旧 schema 4 存在目标预检版本误拒绝。[rc.2 预发行版](releases/v0.2.0-rc.2.md)修复这一只读预检；rc.2 的平台结果按下方独立提交记录，不由 rc.1 生命周期结论替代。[rc.3](releases/v0.2.0-rc.3.md) 只改交互界面、版本标识和迁移来源，其平台结果同样按固定提交单独记录。[rc.4](releases/v0.2.0-rc.4.md)修正异版菜单引导并接受 rc.3 来源，调优与原恢复门禁保持；其 CI 结果须独立记录。
 
-安装新版本只替换执行入口，不迁移旧 managed state。现有主机应保留原版本脚本和状态，用目标版本的 `update --target v0.2.0-rc.5` 做只读检查，再由目标版本的 `migrate prepare` 检查来源和恢复条件。只有 checkpoint 成为 `PREPARED` 后才可按其输出进入回滚、两次重启和目标 apply/verify；具体命令见[当前迁移指南](migration.md#迁移到-v020-rc5)，不要套用历史 rc.16→rc.19 的命令来迁移新版本。rc.4 菜单遇到已解析的异版状态时默认 7 本地诊断，1–6、9 与 HTB 不可用；8 升级检查须显式选择，不因回车自动联网。现网重装状态见[当前部署基线](validation.md#current-fleet-baseline)，不因仅有界面变化要求迁移；拟议正式版迁移范围不改变本页 rc.5 的已发布限制。
+安装新版本只替换执行入口，不迁移旧 managed state。现有主机应保留原版本完整资产和状态，按[当前迁移指南](migration.md#migration-v030-rc2)取得完整固定目标 bundle，在独立 prefix 运行目标 `update --target v0.3.0-rc.2`，不要提前切换全局 `dvt`。只有 `migrate prepare` 建立 `PREPARED` checkpoint 后，才可按原工具输出进入来源回滚、两次重启、目标 apply/verify，完成后再安装全局入口。未创建项目 swap 的来源必须显式选择 disabled 或 create/size；原有 swap 大小、RTT 和 buffer 意图由 checkpoint 冻结。状态目录内的账本和未知资料须核验后迁到树外，不能删除以绕过恢复门禁。
+
+现网重装状态见[当前部署基线](validation.md#current-fleet-baseline)。是否采用须结合恢复缺陷、维护窗口及逐台条件；隔离 CI 不证明真实客户端业务，历史 checkpoint 及 TCP 基线恢复归档只由对应固定原工具接续，不跨目标复用。
 
 本轮发现更早版本可能只保存 `tcp_rmem/tcp_wmem` 的第一项。缺少另外两项时，新迁移器拒绝创建 checkpoint，新回滚路径保留状态并拒绝写入。即使项目文件已经消失，仍不能据此证明内核原值已恢复，因此完整性检查也不为“仅清理残留状态”跳过。这是有意保留的恢复边界。
 
-遇到拒绝时，保留状态、原版完整资产和备份，停在只读盘点。只有可核验的应用前快照或原始配置能支持逐项恢复；不能把当前调优值、发行版默认值或同型号主机的值猜作原值，也不要删除/修改状态来绕过检查。没有原始证据时，应在独立恢复任务中评估有业务备份的干净系统重建；也可在明确接受新恢复语义并单独授权后，使用[有来源的 TCP 基线恢复工具](tcp-baseline-recovery.md)建立替代基线。本版不能自动补回历史丢失字段。rc.5 迁移来源为 `0.1.0-rc.1`–`0.1.0-rc.19`、`0.2.0-rc.2`、`0.2.0-rc.3` 与 `0.2.0-rc.4`，端口带宽限 100–1000 Mbps；仍不支持 `0.2.0-rc.1` 来源。恢复归档只被同工具版本迁移器接受，rc.2/rc.3/rc.4 归档须先完成各自目标，不能跨版本复用。
+遇到拒绝时，保留状态、原版完整资产和备份，停在只读盘点。只有可核验的应用前快照或原始配置能支持逐项恢复；不能把当前调优值、发行版默认值或同型号主机的值猜作原值，也不要删除/修改状态来绕过检查。没有原始证据时，应在独立恢复任务中评估有业务备份的干净系统重建；历史 rc.5 目标可在明确接受新恢复语义并单独授权后，使用[有来源的 TCP 基线恢复工具](tcp-baseline-recovery.md)建立替代基线；当前 rc.2 不接受该工具的历史目标归档，不能据此绕过完整性检查。本版不能自动补回历史丢失字段。历史 rc.5 目标的来源范围为 `0.1.0-rc.1`–`0.1.0-rc.19`、`0.2.0-rc.2`、`0.2.0-rc.3` 与 `0.2.0-rc.4`，端口带宽限 100–1000 Mbps；不支持 `0.2.0-rc.1` 来源。该历史范围不作为当前 rc.2 的来源允许列表。恢复归档只被同工具版本迁移器接受，rc.2/rc.3/rc.4 归档须先完成各自目标，不能跨版本复用。
 
 ## 验证矩阵
+
+### 0.3.0-rc.2 验证
+
+准确提交、Linux 主 CI、九组新装及四组固定来源迁移结果见[统一验证记录](validation.md#rc2-030-release-validation)。原 0.3.0-rc.1 开发修订的 13 组验证只适用于其原字节，见[工程自查验证](validation.md#工程自查后的开发修订2026-11-30)。本次不得借用历史结果宣布新版本已验收。
 
 ### rc.5 验证矩阵
 

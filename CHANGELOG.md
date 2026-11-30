@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.3.0-rc.2] - Unreleased
+
+- 作为独立 Pre-release 制品交付；发布状态及准确版本 CI/隔离验证、公开下载回验由[验证记录](docs/validation.md#rc2-030-release-validation)维护，范围见[发布说明](docs/releases/v0.3.0-rc.2.md)。不发布稳定版，不改写既有公开或冻结资产。
+- 纳入 Ubuntu 26.04 LTS x86_64/aarch64 新装支持，复用既有 17 项 sysctl、资源感知 BDP、BBR + fq 和非持久 HTB 边界。
+- 修复 swap 所有权晚于外部效果、失败补偿删除仍活动路径、swap 查询错误被当作空列表、多接口 qdisc 快照不完整及安装器目录发布竞争；同步全部生成 profile 和摘要链。
+- 迁移支持保持 Debian 12/13 的公开 rc.4/rc.5 来源、同 profile、1–10000 Mbps，冻结配置意图、恢复证据及两个重启门禁。未公开 rc.6 只保留代码兼容；不接受 0.2.0 或 0.3.0-rc.1 受管状态直迁，不扩大跨 OS/profile 或 Ubuntu 受管迁移。
+- 原 0.3.0-rc.1 是未公开开发候选，其原 bundle/state 和 11-26/11-30 准确提交证据继续保留；不能通过同号替换把 rc.2 验证或采用结论回写给旧资产。
+
 ## [0.2.0-rc.6] - Unreleased
 
 - 按首次正式版收敛方案实现 rc.4/rc.5 → rc.6 窄迁移：参数冻结、树外恢复归档、schema 2 checkpoint、主机级活动登记与命令互斥、准备撤销、两次重启后核验。

@@ -23,7 +23,11 @@ def main():
     parser.add_argument('--arch', choices=['amd64', 'arm64'], required=True)
     parser.add_argument('--resource-profile', choices=['adaptive', 'legacy'], default='adaptive')
     parser.add_argument('--migration-source', choices=['0.2.0-rc.4', '0.2.0-rc.5'])
+    parser.add_argument('--verify-public-release', action='store_true',
+                        help='also verify the checkout-pinned public installer and read-only update in the migration guest')
     args = parser.parse_args()
+    if args.verify_public_release and not args.migration_source:
+        parser.error('public release verification requires a migration source')
     if args.migration_source:
         if args.platform not in ('debian12', 'debian13') or args.arch != 'amd64':
             parser.error('migration fixture requires Debian amd64')
@@ -150,6 +154,8 @@ touch /root/dvt-cloud-ready''']]
                 guest_command = 'bash /root/dvt-bundle/tests/' + ('migration-guest.sh' if args.migration_source else 'platform-guest.sh') + ' ' + name
                 if args.migration_source:
                     guest_command += ' ' + args.resource_profile
+                    if args.verify_public_release:
+                        guest_command += ' public-release'
                 run(ssh + [guest_command], stdout=log, stderr=subprocess.STDOUT, timeout=600)
         except (subprocess.CalledProcessError, subprocess.TimeoutExpired):
             print(path.read_text(errors='replace'), flush=True)
