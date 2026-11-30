@@ -2,7 +2,7 @@
 
 ## 工程自查后的开发修订（2026-11-30）
 
-后续改动自检又补齐了悬空固定 swap 链接的写前拒绝，新增 Linux 原生回归；本次准确资产的 CI 待执行，详见[自检补正](engineering-audit-2026-11-30.md#改动自检与补正2026-11-30)。下列 `65ad1fa` / `12fa907` 结果仍只证明首次修复，不能提前覆盖后续字节。
+后续改动自检在 `bcfc1a21e9b26bbc1f8c8e4a5e7996c5ab3012b6` 补齐悬空固定 swap 链接的写前拒绝，新增 Linux 原生回归。[本次主 CI](https://github.com/alieismy/vps-tuning/actions/runs/46376993122)全部成功：219 项主回归中 213 通过、6 项非 root 跳过由后续 root 恢复 22 项及迁移 13 项补齐，新增原生链接用例已实际执行；安装、rc.18、原生 tc/netns/iperf3 与 ShellCheck 成功。[本次隔离运行](https://github.com/alieismy/vps-tuning/actions/runs/46376993026)首次 13/13 成功，九组新装和四组迁移及全部归档复核通过，无重跑或断言调整。详细反例、文档补正及证据边界见[自检补正](engineering-audit-2026-11-30.md#改动自检与补正2026-11-30)。文档收尾保持 27 项运行资产不变；下列 `65ad1fa` / `12fa907` 结果保留首次修复的历史效力。
 
 开发提交 `65ad1fa798609b77e08d9ab127ebe047308448ba` 修复了 swap 所有权/失败恢复、swap 查询错误传播、多接口 qdisc 快照和安装器目录发布竞争，证据及验证边界见[工程自查记录](engineering-audit-2026-11-30.md)。十份生成 profile 与安装器字节已变化，11-26 的 Linux CI/VM 记录只证明当时的准确资产，不能继承为本轮通过。
 
