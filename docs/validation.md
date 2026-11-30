@@ -4,14 +4,16 @@
 
 ## 0.3.0-rc.2 预发行验证（2026-11-30）
 
-用户已批准将当前开发成果以新的 `v0.3.0-rc.2` Pre-release 发布，不设 Latest，不操作真实 VPS。运行制品提交为 `5d5cfbb05143eda3c334805367a3dd00f25facd2`；版本范围和27项固定资产摘要见[发布说明](releases/v0.3.0-rc.2.md)，文档冻结不改变运行资产。
+`v0.3.0-rc.2` 已于2026-11-30 17:27:53（Asia/Singapore）公开为 [Pre-release](https://github.com/alieismy/vps-tuning/releases/tag/v0.3.0-rc.2)，未设 Latest，未操作真实 VPS。运行制品提交为 `5d5cfbb05143eda3c334805367a3dd00f25facd2`；tag指向冻结提交 `6826c8e407601ef49bd2d7eefa7bccd84e20be6e`，两者27项运行资产逐字节一致。版本范围、固定摘要和迁移限制见[发布说明](releases/v0.3.0-rc.2.md)。
 
 - **本地门禁。** 原 `tests/static-check.sh` 完整退出0，219项测试中201通过、18项因Windows条件跳过；实验静态入口通过，ShellCheck 0.11.0检查32个脚本和10份生成helper通过。生成一致性、25项manifest、安装器固定摘要、文档链接及工作流结构均通过；未把平台跳过计作成功。
-- **Linux主CI。** [46385120371 / attempt 2](https://github.com/alieismy/vps-tuning/actions/runs/46385120371/attempts/2)在准确制品提交成功：219项主回归中213通过、6项非root跳过由后续root恢复22项和迁移13项补齐；安装、rc.18、原生HTB正常/INT/TERM、账本与恢复、ShellCheck均实际执行。原生CLI的分析仍可为INSUFFICIENT_EVIDENCE，本例netns不可观察default_qdisc，不构成性能或业务验收。
-- **首次失败与一次复现检查。** attempt 1在原生低速窗口失败：第5个2Mbps样本sender为5.001296秒、receiver为5.253173秒，超过既有0.25秒容差，测量被正确拒绝。相关实现、用例和工作流与此前通过的bcfc1a2完全相同；保留完整失败日志后，仅对该失败作业作一次不改条件重跑。attempt 2六个低速样本issues为空，原失败位置receiver为5.049444秒，全部后续步骤完成。原因尚未确认，没有修改阈值或宣称已修复；同类失败再次出现须定向诊断，不能连续重跑放行。
-- **隔离与发布门禁。** 既有九新装/四迁移使用[平台运行46385120367](https://github.com/alieismy/vps-tuning/actions/runs/46385120367)，正常push有意跳过发布后public-release作业。创建tag和公开Release必须以13组成功、归档复核、最终文档提交CI和准确资产一致为前置；运行中的作业不预记通过。随后草稿上传核对名称、大小和摘要，公开下载回验及一组Debian13的在线安装/只读update另行记录。
+- **Linux主CI。** [运行资产46385120371 / attempt 2](https://github.com/alieismy/vps-tuning/actions/runs/46385120371/attempts/2)、[冻结提交46386960085](https://github.com/alieismy/vps-tuning/actions/runs/46386960085)和[准确tag 46389530196](https://github.com/alieismy/vps-tuning/actions/runs/46389530196)全部成功，后两次均首次通过。每次219项主回归中213通过、6项非root跳过由后续root恢复22项和迁移13项补齐；安装、rc.18、原生HTB正常/INT/TERM、账本与恢复、ShellCheck均实际执行。原生CLI完整运行24/24正式样本eligible，但本例netns不可观察default_qdisc，分析仍为INSUFFICIENT_EVIDENCE，不构成性能或业务验收。
+- **首次失败与一次复现检查。** 运行资产CI的attempt 1在原生低速窗口失败：第5个2Mbps样本sender为5.001296秒、receiver为5.253173秒，超过既有0.25秒容差，测量被正确拒绝。相关实现、用例和工作流与此前通过的bcfc1a2完全相同；保留完整失败日志后，仅对该失败作业作一次不改条件重跑。attempt 2六个低速样本issues为空，原失败位置receiver为5.049444秒；冻结提交与tag CI也未再现。原因尚未确认，没有修改阈值或宣称已修复；同类失败再次出现须定向诊断，不能连续重跑放行。
+- **九新装与四迁移。** [平台运行46385120367](https://github.com/alieismy/vps-tuning/actions/runs/46385120367)首次13/13成功，无重跑，普通push按设计跳过发布后public-release作业。全部13份归档的GitHub摘要、准确提交、固定镜像、阶段日志与完成标记、真实客体重启、17项sysctl及qdisc恢复均已复核。四迁移还核对来源state摘要、恢复清单不漂移、冻结配置意图、目标profile/迁移器摘要与COMPLETE；adaptive无swap迁移的9个检查点通过。Ubuntu26.04的tcp_rmem恢复仍采用已记录的同次启动探针对照，未放宽为任意默认值。
+- **公开制品。** 草稿阶段及公开后均核对27项上传资产的名称、大小和GitHub SHA-256。公开后无认证下载全部27项，与tag导出的文件逐字节一致，25项manifest及installer固定摘要链通过；旧仓库名的installer/manifest地址均经两次重定向得到HTTP200且字节一致。既有19个Release、306项资产及37条tag引用保持不变；新Release为prerelease、非draft、非Latest。
+- **公开在线回验。** [单组Debian13运行46390850425](https://github.com/alieismy/vps-tuning/actions/runs/46390850425)从准确tag手动触发，首次通过；仅public-release执行，普通guest/migration按设计跳过。归档摘要、固定镜像和rc.5来源pins通过；客体无认证下载的installer/manifest与tag字节一致，全部25项安装文件校验通过。独立prefix安装后，新旧两个controller的显式update均通过，前后source state、默认wrapper/current、qdisc和17项sysctl不变。真实rc.5→rc.2迁移达到COMPLETE，冻结意图/恢复清单/目标资产摘要通过，5000Mbps、RTT100、explicit 16MiB缓冲及1024MiB项目swap意图保持；三次真实客体重启及目标自身回滚断言通过。此证据覆盖本次公开路径及该组合，不替代真实VPS业务验收。
 
-本轮证据位于 `.tmp/local/rc2-release-20261130/`，包含首轮失败、后继完整日志和固定制品回执。真实VPS、客户端业务、稳定使用观察与首次正式版门禁保持独立；下方历史证据不由新版本回写。
+本轮证据位于 `.tmp/local/rc2-release-20261130/`：`candidate-receipt.json`、三次成功CI及首轮失败日志、`platform-result.json`、`artifact-verification.json`、`public-release-verification.json`、`public-download/verification.json`、`public-vm-result.json`、`public-vm-verification.json`及14份隔离归档。文档收尾不改变tag或27项运行资产。真实VPS、客户端业务、稳定使用观察与首次正式版G4/G5/G6保持独立；下方历史证据不由新版本回写。
 
 ## 工程自查后的开发修订（2026-11-30）
 
@@ -502,7 +504,7 @@ shellcheck -x \
   experiments/htb-aggregate/tests/static-check.sh
 ```
 
-当前主程序发布后必须从公开 Release 下载清单内 24 项运行资产、installer 和清单共 26 个资产，在与仓库不同的独立临时目录复核 installer/manifest 固定摘要并对全部 24 个 manifest 条目执行 `sha256sum -c SHA256SUMS`。五个实验脚本按清单相对路径放入 `experiments/htb-aggregate/`；GitHub 上传资产使用 basename 平铺。公开重下载未完成时，不得把远程资产验证标为通过；发布结果以实际 Release 和后续核验记录为准。历史 rc.18/rc.19 的 19 资产、17 清单项数量保留于各自日期化记录。
+主程序发布后必须从公开 Release 下载该版本 `SHA256SUMS` 列出的全部运行资产，以及 installer 和清单本身，在与仓库不同的独立临时目录复核 installer/manifest 固定摘要，并对全部 manifest 条目执行 `sha256sum -c SHA256SUMS`。0.3.0-rc.2 为25项运行资产、合计27项；冻结0.2.0的24项运行资产、合计26项仍属于其自身版本合同。五个实验脚本按清单相对路径放入 `experiments/htb-aggregate/`；GitHub 上传资产使用 basename 平铺。公开重下载未完成时，不得把远程资产验证标为通过；发布结果以实际 Release 和后续核验记录为准。历史 rc.18/rc.19 的 19 资产、17 清单项数量保留于各自日期化记录。
 
 ## 首发目标机矩阵
 
