@@ -864,9 +864,10 @@ validate_qdisc_topology() {
 }
 
 check_swap_preconditions() {
+  local swaps
   [ "$ENABLE_SWAP" = '1' ] || return 0
-  # 消费完整列表，避免合法的长路径列表在 pipefail 下触发上游 SIGPIPE。
-  if swapon --show=NAME --noheadings 2>/dev/null | grep '[^[:space:]]' >/dev/null; then
+  swaps="$(swapon --show=NAME --noheadings)" || die "$EXIT_UNSUPPORTED" '无法查询活动 swap；不能把查询失败当作没有 swap。'
+  if grep '[^[:space:]]' <<<"$swaps" >/dev/null; then
     info '系统已有活动 swap，不会创建新的 swap。'
     return 0
   fi
@@ -942,14 +943,18 @@ run_preflight() {
 }
 
 write_qdisc_snapshot() {
-  local snapshot_iface tmp
-  tmp="$(mktemp)"
+  local snapshot_iface tmp interfaces
+  [ "${#IFACES[@]}" -gt 0 ] || return 1
+  interfaces="$(printf '%s\n' "${IFACES[@]}" | jq -Rsc 'split("\n")[:-1]')" || return 1
+  tmp="$(mktemp)" || return 1
   if ! {
     for snapshot_iface in "${IFACES[@]}"; do
-      qdisc_snapshot_for_iface "$snapshot_iface"
+      qdisc_snapshot_for_iface "$snapshot_iface" || return 1
     done | jq -s . >"$tmp"
   } || [ ! -s "$tmp" ] ||
-    ! jq -e 'type == "array" and length > 0 and all(.[];
+    ! jq -e --argjson interfaces "$interfaces" 'type == "array" and
+      ($interfaces | length) == ($interfaces | unique | length) and
+      (map(.interface) | sort) == ($interfaces | sort) and all(.[];
       (.interface | type == "string") and (.interface | length > 0) and
       (.qdiscs | type == "array") and (.qdiscs | length > 0) and
       ([.qdiscs[] | select(.root == true)] | length == 1))' "$tmp" >/dev/null ||
@@ -1423,12 +1428,12 @@ apply_kernel_settings() {
 }
 
 state_set_swap_created() {
-  local device inode tmp
-  device="$(stat -c '%d' "$SWAP_FILE")"
-  inode="$(stat -c '%i' "$SWAP_FILE")"
+  local active="${1:-true}" device inode tmp
+  device="$(stat -c '%d' "$SWAP_FILE")" || return 1
+  inode="$(stat -c '%i' "$SWAP_FILE")" || return 1
   tmp="$(mktemp "${STATE_FILE}.tmp.XXXXXX")" || return 1
-  if ! jq --argjson size "$SWAP_MB" --argjson device "$device" --argjson inode "$inode" \
-    '.swap.created_by_script=true | .swap.size_mib=$size | .swap.device=$device | .swap.inode=$inode | .swap.active=true' "$STATE_FILE" >"$tmp" ||
+  if ! jq --argjson size "$SWAP_MB" --argjson device "$device" --argjson inode "$inode" --argjson active "$active" \
+    '.swap.created_by_script=true | .swap.size_mib=$size | .swap.device=$device | .swap.inode=$inode | .swap.active=$active' "$STATE_FILE" >"$tmp" ||
     ! atomic_json_commit "$STATE_FILE" "$tmp"; then
     rm -f -- "$tmp"
     error '无法原子记录 swap 所有权；原状态文件保持不变。'
@@ -1439,49 +1444,50 @@ state_set_swap_created() {
 
 ensure_fstab_swap_line() {
   local line="${SWAP_FILE} none swap sw 0 0"
-  grep -Fqx "$line" /etc/fstab 2>/dev/null || printf '%s\n' "$line" >>/etc/fstab
-  [ "$(grep -Fxc "$line" /etc/fstab)" -eq 1 ]
+  grep -Fqx "$line" "$FSTAB_FILE" 2>/dev/null || printf '%s\n' "$line" >>"$FSTAB_FILE"
+  [ "$(grep -Fxc "$line" "$FSTAB_FILE")" -eq 1 ]
 }
 
 create_swap_if_needed() {
+  local swaps
   [ "$ENABLE_SWAP" = '1' ] || return 0
   if [ "$SWAP_CREATE_ALLOWED" != '1' ]; then
     info "跳过自动创建 swap：${SWAP_SKIP_REASON:-根文件系统不在支持范围内}。"
     return 0
   fi
-  if swapon --show=NAME --noheadings 2>/dev/null | grep '[^[:space:]]' >/dev/null; then return 0; fi
-  [ ! -e "$SWAP_FILE" ] || die "$EXIT_CONFLICT" "${SWAP_FILE} 已存在，拒绝覆盖。"
+  swaps="$(swapon --show=NAME --noheadings)" || die "$EXIT_CONFLICT" '无法查询活动 swap；停止创建并保留恢复状态。'
+  if grep '[^[:space:]]' <<<"$swaps" >/dev/null; then return 0; fi
+  [ ! -e "$SWAP_FILE" ] && [ ! -L "$SWAP_FILE" ] || die "$EXIT_CONFLICT" "${SWAP_FILE} 已存在，拒绝覆盖。"
+  # 在分配/初始化/激活之前绑定 inode；之后的重试不删除并重建文件。
+  # 创建与登记间若被强杀，未归属路径由 purge/cleanup 拒绝，不能猜测所有权。
+  (umask 077; set -o noclobber; : >"$SWAP_FILE") || die "$EXIT_CONFLICT" '无法排他创建 swap 文件。'
+  state_set_swap_created false || die 1 '无法持久记录 swap 所有权；未激活，保留路径和状态供检查。'
   info "创建 ${SWAP_MB} MiB 应急 swap：${SWAP_FILE}"
   if command -v fallocate >/dev/null 2>&1 && fallocate -l "${SWAP_MB}M" "$SWAP_FILE"; then :; else
-    rm -f -- "$SWAP_FILE"
     if ! dd if=/dev/zero of="$SWAP_FILE" bs=1M count="$SWAP_MB" status=none conv=fsync; then
-      rm -f -- "$SWAP_FILE"
       die 1 'swap 文件分配失败。'
     fi
   fi
   if ! chmod 0600 "$SWAP_FILE" || ! mkswap "$SWAP_FILE" >/dev/null; then
-    rm -f -- "$SWAP_FILE"
     die 1 'swap 初始化失败。'
   fi
   if ! swapon "$SWAP_FILE"; then
     warn 'fallocate 创建的 swap 未被文件系统接受，将使用 dd 重试。'
-    rm -f -- "$SWAP_FILE"
+    # 激活命令失败后先确认外部结果；查询失败或实际上已激活时不能截断。
+    swaps="$(swapon --show=NAME --noheadings)" || die 1 'swap 激活结果未知；保留文件和恢复状态。'
+    if awk '{$1=$1;print}' <<<"$swaps" | grep -Fx -- "$SWAP_FILE" >/dev/null; then
+      die 1 'swapon 返回失败但文件已激活；停止重试，交由回滚处理。'
+    fi
     if ! dd if=/dev/zero of="$SWAP_FILE" bs=1M count="$SWAP_MB" status=none conv=fsync ||
       ! chmod 0600 "$SWAP_FILE" || ! mkswap "$SWAP_FILE" >/dev/null || ! swapon "$SWAP_FILE"; then
-      swapoff "$SWAP_FILE" >/dev/null 2>&1 || true
-      rm -f -- "$SWAP_FILE"
       die 1 '使用 dd 重试 swap 仍失败。'
     fi
   fi
   if ! state_set_swap_created; then
-    swapoff "$SWAP_FILE" >/dev/null 2>&1 || true
-    rm -f -- "$SWAP_FILE"
-    die 1 '无法持久记录 swap 所有权，已撤销。'
+    die 1 '无法记录 swap 激活完成；已保留所有权，交由回滚处理。'
   fi
   if ! ensure_fstab_swap_line; then
-    swapoff "$SWAP_FILE" || true
-    rm -f -- "$SWAP_FILE"
-    die 1 '无法可靠写入 /etc/fstab，已撤销 swap。'
+    die 1 '无法可靠写入 /etc/fstab；保留 swap 和所有权，交由回滚处理。'
   fi
 }
 
@@ -2151,16 +2157,30 @@ remove_fstab_swap_line() {
 }
 
 purge_owned_swap() {
-  state_get '.swap.created_by_script' | grep -qx true || return 0
+  local owned swaps
+  owned="$(jq -r '.swap.created_by_script' "$STATE_FILE")" || return 1
+  case "$owned" in
+    true) ;;
+    false)
+      if [ -e "$SWAP_FILE" ] || [ -L "$SWAP_FILE" ]; then
+        error 'swap 路径存在但没有持久所有权；保留文件与事务，不能自动删除。'
+        return 1
+      fi
+      return 0 ;;
+    *) return 1 ;;
+  esac
   [ "$(state_get '.swap.path')" = "$SWAP_FILE" ] || return 1
+  swaps="$(swapon --show=NAME --noheadings)" || { error '无法查询活动 swap；拒绝删除。'; return 1; }
   if [ ! -e "$SWAP_FILE" ]; then
+    [ ! -L "$SWAP_FILE" ] || return 1
+    if awk '{$1=$1;print}' <<<"$swaps" | grep -Fx -- "$SWAP_FILE" >/dev/null; then return 1; fi
     remove_fstab_swap_line || return 1
     return 0
   fi
   [ -f "$SWAP_FILE" ] && [ ! -L "$SWAP_FILE" ] || return 1
   [ "$(stat -c '%d' "$SWAP_FILE")" = "$(state_get '.swap.device')" ] || return 1
   [ "$(stat -c '%i' "$SWAP_FILE")" = "$(state_get '.swap.inode')" ] || return 1
-  if swapon --show=NAME --noheadings | awk '{$1=$1;print}' | grep -Fx -- "$SWAP_FILE" >/dev/null; then
+  if awk '{$1=$1;print}' <<<"$swaps" | grep -Fx -- "$SWAP_FILE" >/dev/null; then
     swapoff "$SWAP_FILE" || return 1
   fi
   remove_fstab_swap_line || return 1
@@ -2393,6 +2413,7 @@ original_sysctls_match_current() {
 
 rollback_already_restored() {
   project_managed_files_exist && return 1
+  [ ! -e "$SWAP_FILE" ] && [ ! -L "$SWAP_FILE" ] || return 1
   state_get '.swap.created_by_script' | grep -qx false || return 1
   provider_sysctl_transfer_matches_original || return 1
   qdisc_snapshot_matches_current || return 1
@@ -2447,6 +2468,10 @@ prepare_rollback_cleanup() {
 remove_managed_state() {
   local path
   local -a owned_paths=()
+  if [ -e "$SWAP_FILE" ] || [ -L "$SWAP_FILE" ]; then
+    error 'swap 路径仍存在；不能清理事务所有权或未知结果的证据。'
+    return 1
+  fi
   # 清理前发现未知内容时保留现场；删除集合固定为本轮确认的普通文件。
   for path in "$STATE_DIR"/* "$STATE_DIR"/.[!.]* "$STATE_DIR"/..?*; do
     [ -e "$path" ] || [ -L "$path" ] || continue

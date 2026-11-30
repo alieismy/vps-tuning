@@ -103,6 +103,16 @@ done
 grep -qx 'qdisc-restore' "$trace"
 ''')
 
+    def test_unrecorded_swap_blocks_recovered_and_cleanup_paths(self):
+        self.run_shell(self.cleanup_source() + '''
+printf 'unrecorded allocation\\n' >"$SWAP_FILE"
+before="$(sha256sum "$STATE_FILE")"
+if rollback_already_restored; then exit 1; fi
+if remove_managed_state; then exit 1; fi
+[ "$(sha256sum "$STATE_FILE")" = "$before" ]
+[ -f "$QDISC_STATE_FILE" ] && [ -f "$SWAP_FILE" ]
+''')
+
     def test_ledger_rejects_cleanup_tree_before_directory_creation(self):
         validate = function('dvt-traffic-budget.sh', 'validate_ledger_path')
         self.run_shell('''set -euo pipefail

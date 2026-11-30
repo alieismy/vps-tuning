@@ -26,9 +26,11 @@ class ShellAdoptionTest(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr.decode(errors="replace"))
         return result.stdout.decode()
 
-    def test_swap_long_list_and_producer_error(self):
-        expressions = re.findall(r"swapon --show=NAME --noheadings[^\n]*?\| grep[^;\n]+", SOURCE)
-        self.assertEqual(len(expressions), 4)
+    def test_swap_verification_long_list_and_producer_error(self):
+        # 写入消费者的查询失败/空列表区别由 test_profile_transactions 验证。
+        expressions = re.findall(r"swapon --show=NAME --noheadings[^\n]*?\| grep[^;\n]+",
+                                 function('verify_settings_common'))
+        self.assertEqual(len(expressions), 1)
         expressions = [e.split(" || ")[0].removesuffix("; then").strip() for e in expressions]
         producer = r'''
 set -uo pipefail

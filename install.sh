@@ -9,7 +9,7 @@ export PATH
 INSTALLER_VERSION='0.3.0-rc.1'
 RELEASE_TAG='v0.3.0-rc.1'
 REPOSITORY='alieismy/debian-vps-tuning'
-EXPECTED_MANIFEST_SHA256='131d717641769b14383295e8c8367eaf2b28cac11d0d3594007b0fa754bbbe11'
+EXPECTED_MANIFEST_SHA256='4f8dfffc8cf17ce14c8e6f643cd373f005ff6b595843f649e5f3bdc3556b9578'
 DEFAULT_PREFIX='/usr/local'
 
 source_dir=''
@@ -167,7 +167,7 @@ main() {
       install -o root -g root -m 0755 "${temp_dir}/assets/${logical}" "$target"
     done
     install -o root -g root -m 0644 "$manifest" "${stage_root}/SHA256SUMS"
-    mv -- "$stage_root" "$final_root"
+    mv -T -- "$stage_root" "$final_root" || die '版本目录在安装期间出现或无法发布；未切换入口。'
   fi
 
   current_tmp="${lib_root}/.current.$$"

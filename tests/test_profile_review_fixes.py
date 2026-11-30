@@ -169,6 +169,7 @@ grep -qx 'write started' "$tmp/write-started"
     def test_cleanup_preserves_ledger_and_state_until_moved(self):
         self.run_shell(functions('remove_managed_state'), r'''
 STATE_DIR="$tmp/state"; STATE_FILE="$STATE_DIR/state.json"
+SWAP_FILE="$tmp/swap"
 prepare_rollback_cleanup() { :; }
 mkdir -p "$STATE_DIR/traffic-ledgers"
 printf 'state\n' >"$STATE_FILE"
@@ -186,6 +187,7 @@ grep -qx 'reserved budget' "$tmp/traffic-ledgers/window.json"
     def test_cleanup_does_not_remove_a_file_created_during_deletion(self):
         self.run_shell(functions('remove_managed_state'), r'''
 STATE_DIR="$tmp/state"; STATE_FILE="$STATE_DIR/state.json"
+SWAP_FILE="$tmp/swap"
 prepare_rollback_cleanup() { :; }
 mkdir "$STATE_DIR"
 printf 'state\n' >"$STATE_FILE"
