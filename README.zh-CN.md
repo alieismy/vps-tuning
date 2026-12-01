@@ -1,6 +1,6 @@
 # VPS Tuning
 
-本说明对应 **v0.3.0 未发布正式候选**，以已公开的 [v0.3.0-rc.2](https://github.com/alieismy/vps-tuning/releases/tag/v0.3.0-rc.2) 为基线。用户已批准将首次正式目标调整为0.3.0；这不是公开正式版，不能使用尚不存在的0.3.0 Release URL。准确候选验证见[验证记录](docs/validation.md#stable-030-candidate)，制品及实机待办见[候选说明](docs/releases/v0.3.0.md)。
+本说明适用于 **v0.3.0**，以已公开的 [v0.3.0-rc.2](https://github.com/alieismy/vps-tuning/releases/tag/v0.3.0-rc.2) 为基线。版本公开状态以[Releases](https://github.com/alieismy/vps-tuning/releases)为准；发布前使用下方固定离线bundle，在线安装只能在固定Release公开并通过下载核验后执行。准确工程、隔离及G4/G5实机验收见[验证记录](docs/validation.md#stable-030-candidate)，固定制品见[冻结记录](docs/releases/v0.3.0.md)，剩余风险及公开安装步骤见[发布准备](docs/releases/v0.3.0-release-readiness.md)。
 
 [0.2.0 冻结候选](docs/releases/v0.2.0.md)及旧rc.1资产保留历史效力，不原地覆盖，也不纳入本候选的直接迁移来源。公开rc.2及更早资产保持不变。
 
@@ -12,7 +12,7 @@
 
 为 Linux VPS 提供主机网络诊断、有预算的公共 iperf3 自动测量，以及可验证、可回滚的 BBR + fq 配置。测量无需先应用调优或自建对端；临时 HTB 速率阶梯实验用于观察发送速率与重传的关系。
 
-**本候选尚未完成正式发布门禁。** 已有受管状态须按支持范围迁移，Ubuntu来源须先用旧版恢复退出再新装；见[升级与回滚](#升级与回滚)。
+**安装前核对发布状态、来源和恢复条件。** 已有受管状态须按支持范围迁移，Ubuntu来源须先用旧版恢复退出再新装；见[升级与回滚](#升级与回滚)。
 
 ## 功能与边界
 
@@ -71,7 +71,7 @@ dvt_bundle=/absolute/path/to/v0.3.0-bundle
 dvt --version  # controller=0.3.0 release=v0.3.0
 ```
 
-`--no-launch` 只安装入口，不执行调优或测速。已有状态的Debian主机先按[迁移指南](docs/migration.md)使用完整本地bundle准备checkpoint；Ubuntu使用其中的旧版退出后新装流程。完成工程/实机门禁并获得发布授权后，才开放正式在线安装指引。
+`--no-launch` 只安装入口，不执行调优或测速。已有状态的Debian主机先按[迁移指南](docs/migration.md)使用完整本地bundle准备checkpoint；Ubuntu使用其中的旧版退出后新装流程。固定Release公开并通过下载核验后，可使用[在线安装步骤](docs/releases/v0.3.0-release-readiness.md#批准后公开安装示例)；当前文档中的准备记录不代替实际发布状态。
 
 ### 路径 A：只诊断或独立测量
 

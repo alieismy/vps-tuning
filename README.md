@@ -1,6 +1,6 @@
 # VPS Tuning
 
-This guide describes the **unpublished v0.3.0 stable candidate**, based on the public [v0.3.0-rc.2](https://github.com/alieismy/vps-tuning/releases/tag/v0.3.0-rc.2). The first stable target is now 0.3.0; it is not a published stable release and its Release download URLs are not available. See the [candidate validation](docs/validation.md#stable-030-candidate) and [candidate notes](docs/releases/v0.3.0.md).
+This guide targets **v0.3.0**, based on the public [v0.3.0-rc.2](https://github.com/alieismy/vps-tuning/releases/tag/v0.3.0-rc.2). Check [Releases](https://github.com/alieismy/vps-tuning/releases) for publication status. Before publication, use the pinned offline bundle below; online installation requires the fixed Release to be public and its downloads verified. See [engineering, isolated and G4/G5 host validation](docs/validation.md#stable-030-candidate), [frozen artifacts](docs/releases/v0.3.0.md), and [remaining risks and publication procedure (Chinese)](docs/releases/v0.3.0-release-readiness.md).
 
 The [frozen 0.2.0 candidate](docs/releases/v0.2.0.md) and unpublished rc.1 retain their historical assets and evidence. They are not direct migration sources. Public rc.2 and earlier assets remain unchanged.
 
@@ -14,7 +14,7 @@ Host network diagnostics, budgeted automatic measurement with public iperf3 endp
 
 > This README is translated from the [Chinese README](README.zh-CN.md). The guides under `docs/` are in Chinese. Where the two READMEs differ, the Chinese README prevails.
 
-**This candidate has not completed the stable-release gates.** Existing state requires a supported migration; Ubuntu sources must exit with the old version before a fresh install. See [Upgrades and rollback](#upgrades-and-rollback).
+**Check publication status, source compatibility and recovery prerequisites before installation.** Existing state requires a supported migration; Ubuntu sources must exit with the old version before a fresh install. See [Upgrades and rollback](#upgrades-and-rollback).
 
 ## Capabilities and effects
 
@@ -71,7 +71,7 @@ dvt_bundle=/absolute/path/to/v0.3.0-bundle
 dvt --version  # controller=0.3.0 release=v0.3.0
 ```
 
-`--no-launch` installs only, without tuning or measurement traffic. Debian hosts with existing state must first prepare a checkpoint using the complete local target bundle; Ubuntu follows the old-version exit and fresh-install procedure in the [migration guide](docs/migration.md). Public stable installation instructions follow engineering/business acceptance and publication approval.
+`--no-launch` installs only, without tuning or measurement traffic. Debian hosts with existing state must first prepare a checkpoint using the complete local target bundle; Ubuntu follows the old-version exit and fresh-install procedure in the [migration guide](docs/migration.md). After the fixed Release is public and its downloads verified, use the [online installation procedure (Chinese)](docs/releases/v0.3.0-release-readiness.md#批准后公开安装示例); preparation records do not establish publication status.
 
 ### Path A: diagnostics or independent measurement
 
