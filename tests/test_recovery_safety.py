@@ -103,6 +103,16 @@ done
 grep -qx 'qdisc-restore' "$trace"
 ''')
 
+    def test_unrecorded_swap_blocks_recovered_and_cleanup_paths(self):
+        self.run_shell(self.cleanup_source() + '''
+printf 'unrecorded allocation\\n' >"$SWAP_FILE"
+before="$(sha256sum "$STATE_FILE")"
+if rollback_already_restored; then exit 1; fi
+if remove_managed_state; then exit 1; fi
+[ "$(sha256sum "$STATE_FILE")" = "$before" ]
+[ -f "$QDISC_STATE_FILE" ] && [ -f "$SWAP_FILE" ]
+''')
+
     def test_ledger_rejects_cleanup_tree_before_directory_creation(self):
         validate = function('dvt-traffic-budget.sh', 'validate_ledger_path')
         self.run_shell('''set -euo pipefail
@@ -167,13 +177,14 @@ info() { :; }
 validate_checkpoint() { :; }
 boot_id() { echo fixture-boot; }
 verify_target_baseline() { :; }
+verify_frozen_state() { :; }
 update_phase() { printf '%s\n' "$1" >>"$trace"; }
 ''' + resume + '''
 checkpoint="$(mktemp -d)"
 trap 'rm -rf -- "$checkpoint"' EXIT
 STATE_FILE="$checkpoint/state.json"; trace="$checkpoint/trace"
-printf '%s\n' '{"phase":"APPLY_RUNNING","target_version":"0.2.0-rc.5","profile_id":"debian13-1c1g","port_speed_mbps":200}' >"$checkpoint/migration.json"
-printf '%s\n' '{"script_version":"0.2.0-rc.5","state":"APPLIED","profile":{"id":"debian13-1c1g"}}' >"$STATE_FILE"
+printf '%s\n' '{"phase":"APPLY_RUNNING","target_version":"0.2.0","profile_id":"debian13-1c1g","port_speed_mbps":200}' >"$checkpoint/migration.json"
+printf '%s\n' '{"script_version":"0.2.0","state":"APPLIED","profile":{"id":"debian13-1c1g"}}' >"$STATE_FILE"
 before="$(sha256sum "$STATE_FILE")"
 for attempt in 1 2; do
   result=0; (continue_stage) 2>"$checkpoint/error" || result=$?
@@ -197,7 +208,7 @@ validate_checkpoint() { :; }
 boot_id() { echo fixture-boot; }
 stat() { echo 0; }
 update_phase() { printf '%s\n' "$1" >>"$trace"; }
-bash() { touch "$called"; rm "$STATE_FILE"; }
+run_profile_clean() { touch "$called"; rm "$STATE_FILE"; }
 ''' + guard + '\n' + rollback + '''
 temp="$(mktemp -d)"
 trap 'rm -rf -- "$temp"' EXIT

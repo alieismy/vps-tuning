@@ -1,10 +1,10 @@
 # 安装、持久配置与日常操作
 
-适用版本：`v0.2.0-rc.5` 预发行版，固定资产已完成公开下载回验。本页承接 [README](../README.zh-CN.md) 的详细操作；独立公共测量见 [自动测量指南](automatic-measurement.md)，旧测量接口见 [高级测量](advanced-measurement.md)。系统名称、资源、架构与实际能力要求见 [平台支持](platform-support.md)。
+适用版本：`v0.3.0` 首次正式版。发布状态见 [GitHub Release](https://github.com/alieismy/vps-tuning/releases/tag/v0.3.0)，准确版本的公开下载、安装及显式跨线更新/迁移回验见[发布验证](validation.md#stable-030-public-release)，固定摘要与范围见[发布说明](releases/v0.3.0.md)。本页承接 [README](../README.zh-CN.md) 的详细操作；独立公共测量见 [自动测量指南](automatic-measurement.md)，旧测量接口见 [高级测量](advanced-measurement.md)。系统名称、资源、架构与实际能力要求见 [平台支持](platform-support.md)。
 
 ## 执行前准备
 
-安装器和持久配置命令在 VPS 的 root shell 中执行，`id -u` 应输出 `0`。独立 `diagnose` 可普通权限运行；`measure` 的实际执行需要 root 所有的预算账本。首次修改主机前保存基线，确认控制台/救援入口、备份和维护窗口。已有受管状态先读 [迁移指南](migration.md)，不能用新版本覆盖旧状态。
+安装器和持久配置命令在 VPS 的 root shell 中执行，`id -u` 应输出 `0`。独立 `diagnose` 可普通权限运行；`measure` 的实际执行需要 root 所有的预算账本。首次修改主机前保存基线，确认控制台/救援入口、备份和维护窗口。已有受管状态先读 [迁移指南](migration.md#migration-v030)，不能用新版本覆盖旧状态。本版新装支持 Debian 12/13、Ubuntu 24.04/26.04 的 x86_64/aarch64 原生 systemd 主机；Debian 同 profile 的 `0.2.0-rc.4`、`0.2.0-rc.5`、`0.3.0-rc.2` 支持 checkpoint 迁移，Ubuntu `0.3.0-rc.2` 使用旧版退出后新装。冻结 `0.2.0` 仅限已选定、已盘点代表主机的独立退出合同；未公开 `0.3.0-rc.1` 及跨 OS/profile 不在直接迁移范围，完整前提以迁移指南为准。
 
 安装器需要 Bash、curl、CA 证书、awk 和 GNU coreutils 等标准工具；持久配置还需要 systemd、iproute2、procps、kmod、util-linux 和 jq。程序会检查实际命令与内核能力，不自动安装依赖。Debian/Ubuntu 最小镜像可在检查 APT 计划后安装：
 
@@ -17,7 +17,7 @@ apt install ca-certificates curl jq iproute2 procps kmod util-linux
 
 ## 安装与文件布局
 
-首次安装使用 [README 的固定版本与摘要](../README.zh-CN.md#安装)。安装器先核对内置固定的 `SHA256SUMS` 摘要，再核对全部运行资产，安装到 `/usr/local/lib/debian-vps-tuning/0.2.0-rc.5`，原子更新 `current`，创建 `/usr/local/bin/dvt`。已有同版本目录只有在全部文件重新校验通过时才复用，内容不一致时拒绝覆盖。
+首次安装使用 [README 的固定版本与摘要](../README.zh-CN.md#安装)。安装器先核对内置固定的 `SHA256SUMS` 摘要，再核对全部运行资产，安装到 `/usr/local/lib/debian-vps-tuning/0.3.0`，原子更新 `current`，创建 `/usr/local/bin/dvt`。已有同版本目录只有在全部文件重新校验通过时才复用，内容不一致时拒绝覆盖。
 
 `--no-launch` 只安装；省略该参数且有交互终端时，安装完成后打开 `dvt` 菜单。安装本身不执行 apply、测速或 managed state 迁移。下载不回退到 `main`、`master`、`latest`、HTTP 或第三方镜像。
 
@@ -84,7 +84,7 @@ env PORT_SPEED_MBPS=200 \
 - 同名管理文件的所有权不明；
 - `/etc/sysctl.conf` 或 `/etc/sysctl.d` 存在不能安全迁移的重复键；仅 `/etc/sysctl.conf` 中唯一且值严格为 `net.core.default_qdisc=fq` 或 `net.ipv4.tcp_congestion_control=bbr` 的厂商基线可进入只读迁移计划；
 - qdisc 拓扑复杂到无法可靠恢复；
-- 固定 swap 路径已被其他文件占用；
+- 固定 swap 路径已被其他文件或符号链接占用，包括悬空链接；
 - 磁盘空间不足。
 
 自动 swap 文件仅支持 `ext2`、`ext3`、`ext4` 和 `xfs` 根文件系统。Btrfs、ZFS、overlay、NFS、FUSE 及其他未验证文件系统会触发警告并跳过 swap 创建；其他网络配置仍可继续应用。
@@ -125,7 +125,7 @@ env REQUIRE_PROXY_SERVICE=1 \
   bash ./debian13-1c1g-vps-tuning.sh verify
 ```
 
-脚本检查 `x-ui.service` 的 systemd 配置值，以及主进程和直接子进程的 `/proc/<PID>/limits`。严格验证要求配置值与运行时 soft/hard limit 均不低于 65536。rc.5 候选中，显式指定的每个 unit 都须加载并运行，无法读取运行时限额会失败。`REQUIRE_PROXY_SERVICE=1` 对 x-ui 还要求直接子进程的可执行文件名为 `xray` 或 `xray-*`，适用于已启用代理业务的节点。仅安装面板时使用普通 verify。进程核验仍需结合真实客户端连接验收。
+脚本检查 `x-ui.service` 的 systemd 配置值，以及主进程和直接子进程的 `/proc/<PID>/limits`。严格验证要求配置值与运行时 soft/hard limit 均不低于 65536。当前版本中，显式指定的每个 unit 都须加载并运行，无法读取运行时限额会失败。`REQUIRE_PROXY_SERVICE=1` 对 x-ui 还要求直接子进程的可执行文件名为 `xray` 或 `xray-*`，适用于已启用代理业务的节点。仅安装面板时使用普通 verify。进程核验仍需结合真实客户端连接验收。
 
 ## 诊断与故障定位
 
@@ -271,8 +271,9 @@ jq '.. | objects | select(has("tcpFastOpen")) | .tcpFastOpen' \
 | `debian12-adaptive-vps-tuning.sh` | Debian 12 | ≥1 vCPU | ≥384 MiB | 默认关闭 / 4096 MiB |
 | `debian13-adaptive-vps-tuning.sh` | Debian 13 | ≥1 vCPU | ≥384 MiB | 默认关闭 / 4096 MiB |
 | `ubuntu2404-adaptive-vps-tuning.sh` | Ubuntu 24.04 | ≥1 vCPU | ≥384 MiB | 默认关闭 / 4096 MiB |
+| `ubuntu2604-adaptive-vps-tuning.sh` | Ubuntu 26.04 | ≥1 vCPU | ≥384 MiB | 默认关闭 / 4096 MiB |
 
-文件名和状态 ID 中的 `1c2g` 是兼容名称。同一 2G profile 同时支持 1C2GB 和 2C2GB，不另建重复的 2C2G 文件；profile ID 保持不变，版本升级仍须通过状态迁移检查。各资源脚本独立校验系统、架构、CPU 和内存，总控选择不能绕过底层预检。其他 Debian CPU/内存组合选择对应 adaptive；Ubuntu 24.04 使用独立 adaptive，仍检查系统、架构和实际能力。
+文件名和状态 ID 中的 `1c2g` 是兼容名称。同一 2G profile 同时支持 1C2GB 和 2C2GB，不另建重复的 2C2G 文件；profile ID 保持不变，版本升级仍须通过状态迁移检查。各资源脚本独立校验系统、架构、CPU 和内存，总控选择不能绕过底层预检。其他 Debian CPU/内存组合选择对应 adaptive；Ubuntu 24.04/26.04 分别使用独立 adaptive，仍检查系统、架构和实际能力。
 
 默认端口上限为 200 Mbps，也可显式设置为 1–10000 Mbps。该值应填写 VPS 套餐或服务商规定的上限，不能使用虚拟网卡显示的链路速率。
 
@@ -339,7 +340,7 @@ env PORT_SPEED_MBPS=1000 \
 
 `tc` 的显示格式与命令输入格式并不完全相同。例如，状态可显示 `limit 10240p`，恢复命令仍使用 `limit 10240`。脚本通过 `tc -j` 保存数值，并按命令输入语法重建。比较 `target`、`interval` 和 `ce_threshold` 时，只容忍内核或工具回显造成的 ±1 微秒量化差异；其他受支持参数必须一致。
 
-rc.5 在清理前发现状态目录含账本、子目录或其他未知内容时，会返回失败并完整保留状态。先把相关内容迁到独立目录并核验其字节与预算窗口，再重试 rollback。新账本与 checkpoint 应放在 `/var/lib/proxy-vps-tuning` 之外。若清理已开始后，旧版工具或其他 root 进程又向目录写入，新内容会保留，但部分事务文件可能已经删除，最后的目录删除会失败。该情况应先停止相关写入、保全剩余内容并核对恢复结果，不能假定原状态仍支持直接重试。
+当前版本在清理前发现状态目录含账本、子目录或其他未知内容时，会返回失败并完整保留状态。先把相关内容迁到独立目录并核验其字节与预算窗口，再重试 rollback。新账本与 checkpoint 应放在 `/var/lib/proxy-vps-tuning` 之外。若清理已开始后，旧版工具或其他 root 进程又向目录写入，新内容会保留，但部分事务文件可能已经删除，最后的目录删除会失败。该情况应先停止相关写入、保全剩余内容并核对恢复结果，不能假定原状态仍支持直接重试。
 
 普通清理中断通过状态中的 `rollback_cleanup_ready=true` 接续：该标记只在系统恢复验证完成后、删除恢复材料之前原子建立，重试仅完成清理，不把缺少快照当作恢复成功。若发现 `state.json.tmp.*`，先保存并核对其内容，再迁到状态目录之外；文件名不能证明事务归属，脚本不会自动删除它。
 
@@ -351,11 +352,11 @@ rc.5 在清理前发现状态目录含账本、子目录或其他未知内容时
 
 ## 手动获取与离线运行
 
-以下方法适用于离线、审计或安装入口不可用时的恢复。必须先验证 manifest 的可信固定摘要，不能只依赖与脚本同时下载但未固定的校验文件；当前值见 [发布说明](releases/v0.2.0-rc.5.md)。不同版本不得放在同一目录。
+以下方法适用于离线、审计或安装入口不可用时的恢复。必须先验证 manifest 的可信固定摘要，不能只依赖与脚本同时下载但未固定的校验文件；当前值见 [发布说明](releases/v0.3.0.md)。不同版本不得放在同一目录。
 
 ### 下载与校验
 
-准备离线 bundle 时，将固定 `v0.2.0-rc.5` Release 的 26 项上传资产（24 项运行文件、`SHA256SUMS` 和 `install.sh`）下载到一个新建的独立目录，并在该目录内执行以下步骤。每步成功后才继续；不要混入其他版本文件。
+准备离线 bundle 时，将固定 [v0.3.0 Release](https://github.com/alieismy/vps-tuning/releases/tag/v0.3.0) 的 27 项上传资产（25 项运行文件、`SHA256SUMS` 和 `install.sh`）下载到一个新建的独立目录，并在该目录内执行以下步骤。每步成功后才继续；不要混入其他版本文件。
 
 先核验清单和安装器本身的固定摘要，之后才能用清单校验运行文件：
 
@@ -363,15 +364,15 @@ rc.5 在清理前发现状态目录含账本、子目录或其他未知内容时
 (
   set -Eeuo pipefail
   printf '%s  %s\n' \
-    '72ebf9f7d95ce4a94561d8330ba6509c8d4ebba8192332cf24b33d263e1e6a9b' \
+    '1eb584965fcde48a4e86d84f917033c85f8f539a2bc3bb3575f26cc43e93ac61' \
     SHA256SUMS | sha256sum -c -
   printf '%s  %s\n' \
-    'de7967a738fb28d0da24ff70b7928f32aee6d0ad7965d938d4152e2903f0ada0' \
+    'e2eb37e237333501291e13eb628d021197cadd3f238efeffaa0f38e74bf9afe5' \
     install.sh | sha256sum -c -
 )
 ```
 
-**直接下载的 Release 文件是平铺布局，尚不是离线安装器要求的目录结构。** 清单中的五项实验脚本位于 `experiments/htb-aggregate/`；联网安装器会自动创建该结构，离线 `--source-dir` 不会。对平铺下载目录，复制这五项文件到指定位置，再检查全部 24 项运行文件；原下载文件保留：
+**直接下载的 Release 文件是平铺布局，尚不是离线安装器要求的目录结构。** 清单中的五项实验脚本位于 `experiments/htb-aggregate/`；联网安装器会自动创建该结构，离线 `--source-dir` 不会。对平铺下载目录，复制这五项文件到指定位置，再检查全部 25 项运行文件；原下载文件保留：
 
 ```bash
 (
@@ -410,7 +411,7 @@ chmod +x ./debian-vps-tuning.sh
 
 ### 本地使用与命令行模式
 
-`debian-vps-tuning.sh` 是总控入口。它读取系统及版本、x86_64/aarch64 架构、逻辑 CPU 和实际内存，从九份 profile 中选择匹配项；原 Debian 档位保留 ID，其他受支持组合采用 adaptive。总控不包含独立的调优逻辑，只负责选择、SHA-256 校验和调用 profile。
+`debian-vps-tuning.sh` 是总控入口。它读取系统及版本、x86_64/aarch64 架构、逻辑 CPU 和实际内存，从十份 profile 中选择匹配项；原 Debian 档位保留 ID，其他受支持组合采用 adaptive。总控不包含独立的调优逻辑，只负责选择、SHA-256 校验和调用 profile。
 
 以上 profile 选择用于持久配置及 legacy profile 路径；独立 `diagnose`、`measure`、`htb-sweep`、`report` 在该选择前进入 Python 能力路径。
 
@@ -432,8 +433,8 @@ bash ./debian-vps-tuning.sh diagnose
 # benchmark 还需要 BENCHMARK_HOST 和共享预算，见 advanced-measurement.md
 bash ./debian-vps-tuning.sh benchmark
 bash ./debian-vps-tuning.sh update
-# 仅在仍有旧版本管理状态时，检查新目标版本
-bash ./debian-vps-tuning.sh update --target v0.2.0-rc.5
+# 仅在仍有受支持的公开旧版本管理状态时，检查正式目标版本
+bash ./debian-vps-tuning.sh update --target v0.3.0
 bash ./debian-vps-tuning.sh rollback
 ```
 
@@ -441,9 +442,9 @@ bash ./debian-vps-tuning.sh rollback
 
 自 v0.2.0-rc.3 起，无 action 的交互菜单为单屏分组页面：每项标注只读、写入、重启、联网或流量等副作用，框外显示主机、档位、受管记录和当前运行值；“受管记录”是上次写入的状态，不等于本次 verify 结论。菜单只执行一个动作就退出，结束后显示退出码和下一步。写入和 `rollback` 确认默认 N。非 root 用户只能选能力诊断。需要额外参数的 `measure`、`htb-sweep`、`report`、`probe`、`benchmark`、`migrate` 和 `recover` 列在“高级与测量”页的命令参考中，请在命令行运行。设置非空的 `NO_COLOR` 可关闭颜色；终端把框线字符显示为双宽导致错位时，可用 `DVT_ASCII=1 dvt` 改为 ASCII 框线。设计依据见[交互界面详细设计](interactive-cli-design.md)。
 
-自 rc.4 起，已解析的受管版本与入口版本不一致时，主页明确提示冲突，1–6、9 和 HTB 显示不可用，回车默认执行 7 本地能力诊断；不会因默认选择自动联网。8 检查升级保留为显式选择。状态核验与回滚继续使用来源版本；迁移仍按固定目标和 checkpoint 完成，不建议稳定 rc.2 主机仅为菜单迁移。无可识别版本或状态解析失败不等于已经证明兼容，后端检查仍会拒绝不满足契约的动作。
+自 rc.4 起，已解析的受管版本与入口版本不一致时，主页明确提示冲突，1–6、9 和 HTB 显示不可用，回车默认执行 7 本地能力诊断；不会因默认选择自动联网。8 检查升级保留为显式选择。状态核验与回滚继续使用来源版本；迁移仍按固定目标和 checkpoint 完成，不建议仅为菜单变化迁移历史 `0.2.0-rc.2` 主机。无可识别版本或状态解析失败不等于已经证明兼容，后端检查仍会拒绝不满足契约的动作。
 
-在没有交互终端的自动化环境中，必须明确指定 action；总控不会进入菜单或自动执行 `apply`。CLI `reconfigure` 必须显式提供 `--port`，不会采用默认值或同名环境变量。`recover` 用于未完成的带宽重配置事务，也保留经 `ALLOW_EMPTY_STATE_RECOVERY=1` 明确确认的 rc.2 空状态隔离分支。
+在没有交互终端的自动化环境中，必须明确指定 action；总控不会进入菜单或自动执行 `apply`。CLI `reconfigure` 必须显式提供 `--port`，不会采用默认值或同名环境变量。`recover` 用于未完成的带宽重配置事务，也保留经 `ALLOW_EMPTY_STATE_RECOVERY=1` 明确确认的历史 `0.1.0-rc.2` 空状态隔离分支。
 
 不要使用以下入口：
 
@@ -462,7 +463,7 @@ bash install.sh --source-dir "$PWD" --no-launch
 
 ### 入口不可用时的联网验证
 
-以下保留固定版本下载总控的备用验证方法。只适用于受管状态已经是 `0.2.0-rc.5`；旧状态必须使用对应旧版或迁移检查。受管状态仍为 `0.2.0-rc.2` 时，改用 rc.2 总控 `https://github.com/alieismy/vps-tuning/releases/download/v0.2.0-rc.2/debian-vps-tuning.sh`，SHA-256 为 `7d8769a8cd09e562b2f074034e7a1a6f71c71bb2fddc1302ebd28fb9794b95bd`，其余命令相同。受管状态为 `0.2.0-rc.3` 时，使用 rc.3 总控 `https://github.com/alieismy/vps-tuning/releases/download/v0.2.0-rc.3/debian-vps-tuning.sh`，SHA-256 为 `2c7b0eba904a8490df0da042e39f525d6bd3cf40bcd06f5c72fe2a1254c421a9`。受管状态为 `0.2.0-rc.4` 时，使用 rc.4 总控 `https://github.com/alieismy/vps-tuning/releases/download/v0.2.0-rc.4/debian-vps-tuning.sh`，SHA-256 为 `1e5e7e3065d67aa483b94e2ca7a61cad75611f14c7cf46a36937fb395a428e84`。日常验证优先使用与状态同版本的已安装入口。
+以下固定版本下载总控的备用验证方法只适用于受管状态已经是 `0.3.0`。旧状态必须使用对应旧版或迁移检查：`0.3.0-rc.2` 使用[其固定发布资产](releases/v0.3.0-rc.2.md)，未公开的冻结 `0.2.0` 使用保存的完整本地 bundle。受管状态仍为 `0.2.0-rc.2` 时，改用 rc.2 总控 `https://github.com/alieismy/vps-tuning/releases/download/v0.2.0-rc.2/debian-vps-tuning.sh`，SHA-256 为 `7d8769a8cd09e562b2f074034e7a1a6f71c71bb2fddc1302ebd28fb9794b95bd`，其余命令相同。受管状态为 `0.2.0-rc.3` 时，使用 rc.3 总控 `https://github.com/alieismy/vps-tuning/releases/download/v0.2.0-rc.3/debian-vps-tuning.sh`，SHA-256 为 `2c7b0eba904a8490df0da042e39f525d6bd3cf40bcd06f5c72fe2a1254c421a9`。受管状态为 `0.2.0-rc.4` 时，使用 rc.4 总控 `https://github.com/alieismy/vps-tuning/releases/download/v0.2.0-rc.4/debian-vps-tuning.sh`，SHA-256 为 `1e5e7e3065d67aa483b94e2ca7a61cad75611f14c7cf46a36937fb395a428e84`。受管状态为 `0.2.0-rc.5` 时，使用[历史 rc.5 固定资产](releases/v0.2.0-rc.5.md)的总控 `https://github.com/alieismy/vps-tuning/releases/download/v0.2.0-rc.5/debian-vps-tuning.sh`，SHA-256 为 `1f3340172cf4bbb043dca2d3bc6f9d7eb68bd95f2601b691ddfd18871aa586a1`。这些历史入口只核验其对应状态，不证明已迁移到当前版本。日常验证优先使用与状态同版本的已安装入口。
 
 重启并重新登录 VPS 后执行。`verify` 只读检查当前状态，不会再次运行 `apply`，也不要求重新输入状态中已保存的端口带宽：
 
@@ -479,10 +480,10 @@ bash install.sh --source-dir "$PWD" --no-launch
     --connect-timeout 15 \
     --max-time 120 \
     -o "$dvt_tmp/debian-vps-tuning.sh" \
-    https://github.com/alieismy/vps-tuning/releases/download/v0.2.0-rc.5/debian-vps-tuning.sh
+    https://github.com/alieismy/vps-tuning/releases/download/v0.3.0/debian-vps-tuning.sh
 
   printf '%s  %s\n' \
-    '1f3340172cf4bbb043dca2d3bc6f9d7eb68bd95f2601b691ddfd18871aa586a1' \
+    'cf64952e3dbfa212e6127a58931e90f09f99a5ec6722fa86d18dc77c4e2dda75' \
     "$dvt_tmp/debian-vps-tuning.sh" | sha256sum -c -
 
   bash "$dvt_tmp/debian-vps-tuning.sh" verify
@@ -510,10 +511,10 @@ printf 'verify_after_reboot_exit=%s\n' "$?"
     --connect-timeout 15 \
     --max-time 120 \
     -o "$dvt_tmp/debian-vps-tuning.sh" \
-    https://github.com/alieismy/vps-tuning/releases/download/v0.2.0-rc.5/debian-vps-tuning.sh
+    https://github.com/alieismy/vps-tuning/releases/download/v0.3.0/debian-vps-tuning.sh
 
   printf '%s  %s\n' \
-    '1f3340172cf4bbb043dca2d3bc6f9d7eb68bd95f2601b691ddfd18871aa586a1' \
+    'cf64952e3dbfa212e6127a58931e90f09f99a5ec6722fa86d18dc77c4e2dda75' \
     "$dvt_tmp/debian-vps-tuning.sh" | sha256sum -c -
 
   env \

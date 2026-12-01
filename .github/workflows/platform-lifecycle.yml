@@ -9,18 +9,48 @@ on:
       - 'install.sh'
       - 'tools/profile-template.sh.in'
       - 'tests/platform-*'
+      - 'tests/migration-*'
+      - 'tests/ubuntu-release-upgrade-guest.sh'
+      - 'tests/stable020-release-upgrade-guest.sh'
+      - 'tests/frozen-stable020-source.json'
+      - 'dvt-migrate.sh'
+      - 'SHA256SUMS'
       - '.github/workflows/platform-lifecycle.yml'
   workflow_dispatch:
+    inputs:
+      verify_public_release:
+        description: 'Only verify the current checkout release through public downloads and a Debian 13 migration guest'
+        type: boolean
+        default: false
+      verify_frozen_stable020_exit:
+        description: 'Only verify frozen 0.2.0 Debian 13 amd64 adaptive/no-swap exit and fresh target apply'
+        type: boolean
+        default: false
 
 permissions:
   contents: read
 
 jobs:
+  dispatch-contract:
+    if: ${{ github.event_name == 'workflow_dispatch' }}
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Reject mixed targeted modes
+        env:
+          PUBLIC: ${{ inputs.verify_public_release }}
+          FROZEN: ${{ inputs.verify_frozen_stable020_exit }}
+        run: |
+          if [ "$PUBLIC" = true ] && [ "$FROZEN" = true ]; then
+            echo 'Select only one targeted verification mode.' >&2
+            exit 2
+          fi
+
   guest:
+    if: ${{ !inputs.verify_public_release && !inputs.verify_frozen_stable020_exit }}
     strategy:
       fail-fast: false
       matrix:
-        platform: [debian12, debian13, ubuntu2404]
+        platform: [debian12, debian13, ubuntu2404, ubuntu2604]
         # 独立原生 ARM runner，不把 x86 上的架构字符串 fixture 当 ARM 运行证据。
         arch: [amd64, arm64]
         resource: [adaptive]
@@ -43,5 +73,112 @@ jobs:
         if: always()
         with:
           name: lifecycle-${{ matrix.platform }}-${{ matrix.arch }}-${{ matrix.resource }}
+          path: .tmp/platform-vm/evidence/
+          retention-days: 14
+
+  migration:
+    if: ${{ !inputs.verify_public_release && !inputs.verify_frozen_stable020_exit }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - platform: debian13
+            source: 0.2.0-rc.4
+            resource: legacy
+          - platform: debian13
+            source: 0.2.0-rc.5
+            resource: legacy
+          - platform: debian13
+            source: 0.3.0-rc.2
+            resource: legacy
+          - platform: debian12
+            source: 0.2.0-rc.5
+            resource: legacy
+          - platform: debian13
+            source: 0.2.0-rc.4
+            resource: adaptive
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install isolated migration runner
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y qemu-system-x86 qemu-utils cloud-image-utils
+          if test -e /dev/kvm; then sudo chmod a+rw /dev/kvm; fi
+      - name: Verify pinned RC migration with real reboots
+        run: python3 tests/platform-vm.py --platform '${{ matrix.platform }}' --arch amd64 --resource-profile '${{ matrix.resource }}' --migration-source '${{ matrix.source }}'
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: migration-${{ matrix.platform }}-${{ matrix.source }}-${{ matrix.resource }}
+          path: .tmp/platform-vm/evidence/
+          retention-days: 14
+
+  ubuntu-release-upgrade:
+    if: ${{ !inputs.verify_public_release && !inputs.verify_frozen_stable020_exit }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - platform: ubuntu2404
+            arch: amd64
+          - platform: ubuntu2604
+            arch: arm64
+    runs-on: ${{ matrix.arch == 'arm64' && 'ubuntu-24.04-arm' || 'ubuntu-24.04' }}
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install isolated Ubuntu runner
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y qemu-system-x86 qemu-system-arm qemu-efi-aarch64 qemu-utils cloud-image-utils
+          if test -e /dev/kvm; then sudo chmod a+rw /dev/kvm; fi
+      - name: Verify fixed Ubuntu RC restore and fresh formal target
+        run: python3 tests/platform-vm.py --platform '${{ matrix.platform }}' --arch '${{ matrix.arch }}' --resource-profile adaptive --ubuntu-release-upgrade-source 0.3.0-rc.2
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ubuntu-release-upgrade-${{ matrix.platform }}-${{ matrix.arch }}-rc2
+          path: .tmp/platform-vm/evidence/
+          retention-days: 14
+
+  frozen-stable020-exit:
+    if: ${{ inputs.verify_frozen_stable020_exit && !inputs.verify_public_release }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install isolated frozen-source runner
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y qemu-system-x86 qemu-utils cloud-image-utils
+          if test -e /dev/kvm; then sudo chmod a+rw /dev/kvm; fi
+      - name: Verify frozen source exit and fresh target with native two-queue mq
+        run: python3 tests/platform-vm.py --platform debian13 --arch amd64 --resource-profile adaptive --frozen-stable020-exit-source
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: frozen-stable020-exit-debian13-amd64-adaptive
+          path: .tmp/platform-vm/evidence/
+          retention-days: 14
+
+  public-release:
+    if: ${{ inputs.verify_public_release && !inputs.verify_frozen_stable020_exit }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install isolated migration runner
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y qemu-system-x86 qemu-utils cloud-image-utils
+          if test -e /dev/kvm; then sudo chmod a+rw /dev/kvm; fi
+      - name: Verify public installer and read-only update in the guest
+        run: python3 tests/platform-vm.py --platform debian13 --arch amd64 --resource-profile legacy --migration-source 0.2.0-rc.5 --verify-public-release
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: public-release-debian13-rc5
           path: .tmp/platform-vm/evidence/
           retention-days: 14

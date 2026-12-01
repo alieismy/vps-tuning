@@ -19,10 +19,35 @@ def run(argv, **kwargs):
 
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument('--platform', choices=['debian12', 'debian13', 'ubuntu2404'], required=True)
+    parser.add_argument('--platform', choices=['debian12', 'debian13', 'ubuntu2404', 'ubuntu2604'], required=True)
     parser.add_argument('--arch', choices=['amd64', 'arm64'], required=True)
     parser.add_argument('--resource-profile', choices=['adaptive', 'legacy'], default='adaptive')
+    parser.add_argument('--migration-source', choices=['0.2.0-rc.4', '0.2.0-rc.5', '0.3.0-rc.2'])
+    parser.add_argument('--ubuntu-release-upgrade-source', choices=['0.3.0-rc.2'],
+                        help='verify old-version restore and fresh target apply on the same Ubuntu release')
+    parser.add_argument('--frozen-stable020-exit-source', action='store_true',
+                        help='verify only frozen 0.2.0 Debian 13 amd64 adaptive/no-swap exit and fresh apply')
+    parser.add_argument('--verify-public-release', action='store_true',
+                        help='also verify the checkout-pinned public installer and read-only update in the migration guest')
     args = parser.parse_args()
+    if args.verify_public_release and not args.migration_source:
+        parser.error('public release verification requires a migration source')
+    if args.migration_source:
+        if args.platform not in ('debian12', 'debian13') or args.arch != 'amd64':
+            parser.error('migration fixture requires Debian amd64')
+        if args.resource_profile == 'adaptive' and (args.platform != 'debian13' or args.migration_source != '0.2.0-rc.4'):
+            parser.error('adaptive no-swap migration fixture requires Debian 13 rc.4')
+    if args.ubuntu_release_upgrade_source:
+        if args.migration_source or args.verify_public_release:
+            parser.error('Ubuntu restore/fresh-apply is separate from checkpoint migration and public-release verification')
+        if args.platform not in ('ubuntu2404', 'ubuntu2604') or args.resource_profile != 'adaptive':
+            parser.error('Ubuntu restore/fresh-apply requires an Ubuntu adaptive profile')
+    if args.frozen_stable020_exit_source:
+        if args.migration_source or args.ubuntu_release_upgrade_source or args.verify_public_release:
+            parser.error('frozen 0.2.0 exit/fresh-apply cannot be combined with another source mode')
+        if (args.platform, args.arch, args.resource_profile) != ('debian13', 'amd64', 'adaptive'):
+            parser.error('frozen 0.2.0 exit/fresh-apply requires Debian 13 amd64 adaptive')
+    source_version = args.migration_source or args.ubuntu_release_upgrade_source or ('0.2.0' if args.frozen_stable020_exit_source else None)
     work = ROOT / '.tmp/platform-vm'
     work.mkdir(parents=True, exist_ok=False)
     evidence = work / 'evidence'
@@ -48,6 +73,10 @@ def main():
         'packages': ['jq', 'iproute2', 'procps', 'kmod', 'util-linux', 'python3', 'curl'],
         'runcmd': [['touch', '/root/dvt-cloud-ready']],
     }
+    if args.platform == 'ubuntu2604':
+        # 固定26.04镜像manifest已含全部依赖；验证镜像原生工具，不借用24.04包。
+        user_data.update(package_update=False, package_upgrade=False, packages=[])
+        user_data['runcmd'] = [['bash', '-ec', 'for tool in jq ip tc sysctl modprobe swapon python3 curl; do command -v "$tool"; done\ntouch /root/dvt-cloud-ready']]
     if args.platform == 'ubuntu2404' and args.arch == 'arm64':
         # Ubuntu 的 universe/翻译/DEP-11 索引在 TCG 下使准备阶段超过 25 分钟。
         # runner 与客体同为 Ubuntu 24.04 ARM64；仅提前取得 jq 的三个官方 deb，
@@ -88,7 +117,7 @@ touch /root/dvt-cloud-ready''']]
     qemu = ['qemu-system-' + ('x86_64' if args.arch == 'amd64' else 'aarch64')]
     kvm = os.access('/dev/kvm', os.R_OK | os.W_OK)
     cpu = 'host' if kvm else ('max' if args.arch == 'arm64' else 'qemu64')
-    if not kvm and args.platform == 'ubuntu2404' and args.arch == 'arm64':
+    if not kvm and args.platform in ('ubuntu2404', 'ubuntu2604') and args.arch == 'arm64':
         # Ubuntu 的 PAC 指令在 TCG 默认 QARMA5 下使启动与生命周期超时。
         # 只在隔离功能客体使用 QEMU 的快速实现，保留 PAuth 能力和所有断言；
         # 不据此证明硬件性能或指针认证的密码强度。
@@ -102,13 +131,19 @@ touch /root/dvt-cloud-ready''']]
     vcpus, ram_mib = (4, 4096) if kvm else (2, 1536)
     if args.resource_profile == 'legacy':
         vcpus, ram_mib = 1, 1024
+    elif args.migration_source or args.frozen_stable020_exit_source:
+        # 对应首台只读样本的 2C/约 1G adaptive + 无 swap；不模拟云厂商硬件。
+        vcpus, ram_mib = 2, 1024
     qemu += ['-smp', str(vcpus), '-m', str(ram_mib), '-nographic',
              '-drive', f'file={work / "disk.qcow2"},if=virtio,format=qcow2',
              '-drive', f'file={work / "seed.img"},if=virtio,format=raw',
-             '-nic', 'user,model=virtio-net-pci,hostfwd=tcp:127.0.0.1:2222-:22']
+             '-nic', ('user,ipv6=off,model=virtio-net-pci,hostfwd=tcp:127.0.0.1:2222-:22'
+                      if args.frozen_stable020_exit_source else
+                      'user,model=virtio-net-pci,hostfwd=tcp:127.0.0.1:2222-:22')]
     (evidence / 'hypervisor.json').write_text(json.dumps({'arch': args.arch, 'acceleration': 'kvm' if kvm else 'tcg',
                                                        'vcpus': vcpus, 'ram_mib': ram_mib,
-                                                       'resource_profile': args.resource_profile, 'cpu': cpu}))
+                                                       'resource_profile': args.resource_profile, 'cpu': cpu,
+                                                       'user_network_ipv6': not args.frozen_stable020_exit_source}))
     serial = (evidence / 'serial.log').open('wb')
     vm = subprocess.Popen(qemu, stdout=serial, stderr=subprocess.STDOUT)
 
@@ -134,7 +169,16 @@ touch /root/dvt-cloud-ready''']]
         path = evidence / (name + '.log')
         try:
             with path.open('wb') as log:
-                run(ssh + ['bash /root/dvt-bundle/tests/platform-guest.sh ' + name], stdout=log, stderr=subprocess.STDOUT, timeout=600)
+                guest_script = ('stable020-release-upgrade-guest.sh' if args.frozen_stable020_exit_source else
+                                'migration-guest.sh' if args.migration_source else
+                                'ubuntu-release-upgrade-guest.sh' if args.ubuntu_release_upgrade_source else
+                                'platform-guest.sh')
+                guest_command = 'bash /root/dvt-bundle/tests/' + guest_script + ' ' + name
+                if args.migration_source:
+                    guest_command += ' ' + args.resource_profile
+                    if args.verify_public_release:
+                        guest_command += ' public-release'
+                run(ssh + [guest_command], stdout=log, stderr=subprocess.STDOUT, timeout=600)
         except (subprocess.CalledProcessError, subprocess.TimeoutExpired):
             print(path.read_text(errors='replace'), flush=True)
             raise
@@ -153,15 +197,61 @@ touch /root/dvt-cloud-ready''']]
         names = [line.split('  ', 1)[1] for line in (ROOT / 'SHA256SUMS').read_text().splitlines()]
         bundle = work / 'bundle.tar'
         run(['tar', '-cf', str(bundle), 'install.sh', 'SHA256SUMS', 'tests/platform-guest.sh',
-             'tests/platform-htb-native.py', *names], cwd=ROOT)
+             'tests/platform-htb-native.py', 'tests/migration-guest.sh',
+             'tests/ubuntu-release-upgrade-guest.sh', 'tests/stable020-release-upgrade-guest.sh', *names], cwd=ROOT)
         with bundle.open('rb') as f:
             run(ssh + ['mkdir /root/dvt-bundle && tar --no-same-owner -xf - -C /root/dvt-bundle'], stdin=f)
-        phase('apply')
-        reboot()
-        phase('after-reboot')
-        reboot()
-        phase('after-rollback-reboot')
-        (evidence / 'COMPLETED').write_text('PASS native guest lifecycle\n')
+        if source_version:
+            source_dir = work / 'source'
+            source_dir.mkdir()
+            if args.frozen_stable020_exit_source:
+                frozen = json.loads((ROOT / 'tests/frozen-stable020-source.json').read_text())
+                assert frozen['version'] == source_version and len(frozen['commit']) == 40
+                pins = frozen['files']
+                base_url = 'https://raw.githubusercontent.com/alieismy/vps-tuning/' + frozen['commit'] + '/'
+                (evidence / 'frozen-source.json').write_text(json.dumps(frozen, indent=2))
+            else:
+                pins = json.loads((ROOT / 'tests/migration-sources.json').read_text())[source_version]
+                base_url = 'https://github.com/alieismy/vps-tuning/releases/download/v' + source_version + '/'
+            def download(name, expected):
+                target = source_dir / name
+                target.parent.mkdir(parents=True, exist_ok=True)
+                url_name = name if args.frozen_stable020_exit_source else Path(name).name
+                urllib.request.urlretrieve(base_url + url_name, target)
+                assert hashlib.sha256(target.read_bytes()).hexdigest() == expected, ('source checksum', name)
+            for name, digest in pins.items():
+                download(name, digest)
+            for line in (source_dir / 'SHA256SUMS').read_text().splitlines():
+                digest, name = line.split('  ', 1)
+                assert not Path(name).is_absolute() and '..' not in Path(name).parts
+                download(name, digest)
+            (source_dir / 'VERSION').write_text(source_version)
+            (evidence / 'source-pins.json').write_text(json.dumps(pins, indent=2))
+            source_bundle = work / 'source.tar'
+            run(['tar', '-cf', str(source_bundle), '-C', str(source_dir), '.'])
+            with source_bundle.open('rb') as f:
+                run(ssh + ['mkdir /root/dvt-source && tar --no-same-owner -xf - -C /root/dvt-source'], stdin=f)
+            phase('source-apply')
+            reboot()
+            phase('source-verified')
+            reboot()
+            phase('target-apply')
+            reboot()
+            phase('target-verified')
+            if args.ubuntu_release_upgrade_source or args.frozen_stable020_exit_source:
+                reboot()
+                phase('after-target-rollback-reboot')
+                result_label = ('fixed frozen 0.2.0 Debian source restore/fresh target apply' if args.frozen_stable020_exit_source else 'fixed Ubuntu source restore/fresh target apply') + ', four real guest reboots and target rollback'
+            else:
+                result_label = 'fixed-source migration, three real guest reboots and target rollback'
+        else:
+            phase('apply')
+            reboot()
+            phase('after-reboot')
+            reboot()
+            phase('after-rollback-reboot')
+            result_label = 'native lifecycle, two real guest reboots'
+        (evidence / 'COMPLETED').write_text('PASS ' + result_label + '\n')
     finally:
         try:
             with (evidence / 'guest-evidence.tar').open('wb') as f:
@@ -174,7 +264,7 @@ touch /root/dvt-cloud-ready''']]
                 vm.kill()
                 vm.wait()
             serial.close()
-    print('PASS', args.platform, args.arch, 'two real guest reboots', flush=True)
+    print('PASS', args.platform, args.arch, result_label, flush=True)
 
 
 if __name__ == '__main__':

@@ -131,8 +131,8 @@ run_network_benchmark() { die 98 UNEXPECTED_OTHER_ACTION; }
         result = self.run_profile(state_fixture(version=TARGET_VERSION), action='validate-state', update=0)
         self.assertEqual(result.returncode, 0, result.stderr.decode())
 
-    def test_rc2_and_rc3_sources_are_read_only_preflight_compatible(self):
-        for version in ('0.2.0-rc.2', '0.2.0-rc.3'):
+    def test_rc2_through_rc5_sources_are_read_only_preflight_compatible(self):
+        for version in ('0.2.0-rc.2', '0.2.0-rc.3', '0.2.0-rc.4', '0.2.0-rc.5'):
             with self.subTest(version=version):
                 state = state_fixture(version=version)
                 result = self.run_profile(state)
@@ -149,6 +149,29 @@ run_network_benchmark() { die 98 UNEXPECTED_OTHER_ACTION; }
                 self.assertEqual(result.returncode, 2, result.stderr.decode())
                 self.assertNotIn(b'ROOT_GATE_REACHED', result.stderr)
                 self.assertIn('UPDATE_PREFLIGHT', result.stderr.decode())
+
+    def test_rc2_source_preflight_keeps_profile_and_write_boundaries(self):
+        for profile in ('debian12-1c512m', 'debian13-1c1g', 'debian13-adaptive',
+                        'ubuntu2404-adaptive', 'ubuntu2604-adaptive'):
+            with self.subTest(profile=profile):
+                state = state_fixture(version='0.3.0-rc.2', profile=profile, port=5000)
+                result = self.run_profile(state, profile=profile)
+                self.assertEqual(result.returncode, 0, result.stderr.decode())
+                result = self.run_profile(state, action='validate-state', update=0, profile=profile)
+                self.assertEqual(result.returncode, 4)
+                self.assertIn('0.3.0-rc.2', result.stderr.decode())
+                # 相同 schema 不能绕过受管版本和 profile 身份。
+                state['profile']['id'] = 'debian12-adaptive'
+                self.assertEqual(self.run_profile(state, profile=profile).returncode, 4)
+
+    def test_unapproved_stable_and_rc1_states_remain_rejected(self):
+        for version in ('0.2.0', '0.3.0-rc.1', '0.3.1'):
+            with self.subTest(version=version):
+                result = self.run_profile(state_fixture(version=version))
+                self.assertEqual(result.returncode, 4)
+                result = self.run_profile(state_fixture(version=version), action='validate-state', update=0)
+                self.assertEqual(result.returncode, 4)
+                self.assertIn(version, result.stderr.decode())
 
     def test_read_only_compatibility_preserves_validation_and_phase_gates(self):
         base = state_fixture()
@@ -191,6 +214,7 @@ resolve_update_release() { UPDATE_TAG_SELECTED='vfixture'; }
 resolve_installed_profile() { SOURCE_PROFILE_PATH='source.sh'; SOURCE_PROFILE_SHA256='source-fixture'; }
 resolve_update_controller() { UPDATE_CONTROLLER_PATH='target.sh'; UPDATE_CONTROLLER_SHA256='target-fixture'; }
 STATE_VERSION='0.1.0-rc.17'
+STATE_PROFILE='debian13-1c1g'
 STATE_PORT_SPEED_MBPS=200
 PROFILE_FILE='debian13-1c1g-vps-tuning.sh'
 REPOSITORY='fixture/repository'
@@ -215,7 +239,8 @@ run_update
         self.assertNotIn(b'ROOT_GATE_REACHED', result.stderr)
 
     def test_migration_rejects_all_five_incomplete_originals_before_checkpoint(self):
-        migrator = (ROOT / 'dvt-migrate.sh').read_text(encoding='utf-8')
+        TARGET_VERSION = '0.2.0-rc.5'  # 历史来源只由固定旧目标工具核验。
+        migrator = (ROOT / 'tests/fixtures/migration-rc5.sh').read_text(encoding='utf-8')
         for schema, version, profile, port in HOSTS:
             with self.subTest(version=version, profile=profile, port=port):
                 self.write('state.json', json.dumps(state_fixture(schema, version, profile, port)))

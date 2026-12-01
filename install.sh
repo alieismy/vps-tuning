@@ -6,10 +6,10 @@ IFS=$'\n\t'
 PATH='/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin'
 export PATH
 
-INSTALLER_VERSION='0.2.0-rc.5'
-RELEASE_TAG='v0.2.0-rc.5'
+INSTALLER_VERSION='0.3.0'
+RELEASE_TAG='v0.3.0'
 REPOSITORY='alieismy/debian-vps-tuning'
-EXPECTED_MANIFEST_SHA256='72ebf9f7d95ce4a94561d8330ba6509c8d4ebba8192332cf24b33d263e1e6a9b'
+EXPECTED_MANIFEST_SHA256='1eb584965fcde48a4e86d84f917033c85f8f539a2bc3bb3575f26cc43e93ac61'
 DEFAULT_PREFIX='/usr/local'
 
 source_dir=''
@@ -28,6 +28,7 @@ assets=(
   debian12-adaptive-vps-tuning.sh
   debian13-adaptive-vps-tuning.sh
   ubuntu2404-adaptive-vps-tuning.sh
+  ubuntu2604-adaptive-vps-tuning.sh
   tcpquality-evidence.sh
   dvt-traffic-budget.sh
   dvt-migrate.sh
@@ -54,7 +55,7 @@ Usage:
   bash install.sh [--no-launch]
   bash install.sh --source-dir /absolute/release-assets [--prefix /usr/local] [--no-launch]
 
-Remote mode downloads only the fixed v0.2.0-rc.5 Release. It first verifies
+Remote mode downloads only the fixed v0.3.0 Release. It first verifies
 the pinned SHA-256 of SHA256SUMS, then verifies every installed asset. Local
 mode is intended for release validation and also requires a complete matching
 SHA256SUMS. Installation itself does not apply tuning or run network traffic.
@@ -166,7 +167,7 @@ main() {
       install -o root -g root -m 0755 "${temp_dir}/assets/${logical}" "$target"
     done
     install -o root -g root -m 0644 "$manifest" "${stage_root}/SHA256SUMS"
-    mv -- "$stage_root" "$final_root"
+    mv -T -- "$stage_root" "$final_root" || die '版本目录在安装期间出现或无法发布；未切换入口。'
   fi
 
   current_tmp="${lib_root}/.current.$$"

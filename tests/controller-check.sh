@@ -98,7 +98,7 @@ rc=$?
 set -e
 [ "$rc" -eq 1 ] || fail "invalid CPU count returned ${rc}, expected 1"
 
-for valid_port in 1 99 100 200 500 1000 1001 10000 0200; do
+for valid_port in 1 99 100 200 500 1000 1001 2000 10000 0200; do
   validate_port_speed "$valid_port" || fail "valid port rejected: ${valid_port}"
 done
 for invalid_port in 0 10001 20000 abc 20.0 ''; do
@@ -299,7 +299,7 @@ assert_menu_exit $'3\n0' 0 '该项当前不可用' 'unavailable key explains the
 # Frame rows: 66 columns, frame character set only, in Unicode and ASCII modes.
 set_menu_facts 1 1 VERIFIED
 # shellcheck disable=SC2034  # Consumed by the sourced controller.
-HOME_STATE_VERSION=0.2.0-rc.5 HOME_STATE_PORT=200 HOME_STATE_UPDATED=2026-10-12T00:00:00Z
+HOME_STATE_VERSION="$CONTROLLER_VERSION" HOME_STATE_PORT=200 HOME_STATE_UPDATED=2026-10-12T00:00:00Z
 for ascii in '' 1; do
   DVT_ASCII="$ascii" TERM=xterm ui_init
   # shellcheck disable=SC2034  # Consumed by the sourced controller.
@@ -358,19 +358,19 @@ DETECTED_PRETTY_NAME='Test OS 13' DETECTED_ARCH=x86_64 DETECTED_CPUS=1 DETECTED_
 # shellcheck disable=SC2034  # Consumed by the sourced controller.
 DETECTED_RESOURCE_CLASS=1C1GB DETECTED_LABEL='Debian 13 / 1 vCPU / 1 GiB'
 # shellcheck disable=SC2034  # Consumed by the sourced controller.
-STATE_PROFILE=debian13-1c1g STATE_VERSION=0.2.0-rc.5 STATE_PORT_SPEED_MBPS=200
+STATE_PROFILE=debian13-1c1g STATE_VERSION=0.2.0 STATE_PORT_SPEED_MBPS=200
 # shellcheck disable=SC2034  # Consumed by the sourced controller.
 ACTION=preflight PROFILE_FILE=debian13-1c1g-vps-tuning.sh PROFILE_SOURCE=local PROFILE_SHA256=abc
 # shellcheck disable=SC2034  # Consumed by the sourced controller.
 PORT_SPEED_MBPS_SELECTED=200
-expected_plain=$'\nDebian VPS Tuning '"${CONTROLLER_VERSION}"$'\n\n检测结果：\n  系统：Test OS 13\n  架构：x86_64\n  CPU：1 vCPU\n  内存：1024 MiB\n  资源档：1C1GB\n  实现档位：Debian 13 / 1 vCPU / 1 GiB\n  已安装档位：debian13-1c1g\n  状态脚本版本：0.2.0-rc.5\n  已安装端口带宽：200 Mbps\n\n执行计划：\n  action：preflight\n  调用脚本：debian13-1c1g-vps-tuning.sh\n  脚本来源：local\n  SHA-256：abc\n  端口带宽：200 Mbps\n\nend'
+expected_plain=$'\nDebian VPS Tuning '"${CONTROLLER_VERSION}"$'\n\n检测结果：\n  系统：Test OS 13\n  架构：x86_64\n  CPU：1 vCPU\n  内存：1024 MiB\n  资源档：1C1GB\n  实现档位：Debian 13 / 1 vCPU / 1 GiB\n  已安装档位：debian13-1c1g\n  状态脚本版本：0.2.0\n  已安装端口带宽：200 Mbps\n\n执行计划：\n  action：preflight\n  调用脚本：debian13-1c1g-vps-tuning.sh\n  脚本来源：local\n  SHA-256：abc\n  端口带宽：200 Mbps\n\nend'
 [ "$({ print_environment_summary; print_execution_plan; printf 'end'; })" = "$expected_plain" ] ||
   fail 'plain summary or plan output changed'
 # shellcheck disable=SC2034  # Consumed by the sourced controller.
 UI_STYLED=1
 styled_plan="$({ print_environment_summary; print_execution_plan; })"
 for value in 'Test OS 13' x86_64 '1 vCPU' '1024 MiB' 1C1GB 'Debian 13 / 1 vCPU / 1 GiB' debian13-1c1g \
-  0.2.0-rc.5 '200 Mbps' preflight debian13-1c1g-vps-tuning.sh local abc; do
+  0.2.0 '200 Mbps' preflight debian13-1c1g-vps-tuning.sh local abc; do
   grep -Fq -- "$value" <<<"$styled_plan" || fail "styled summary lacks ${value}"
 done
 
@@ -671,6 +671,16 @@ grep -Fq '升级检查通过；系统配置未修改。' <<<"$update_output" ||
   fail 'update did not report its read-only result'
 if grep -Eq '(^|:)(rollback|apply)( |:|$)' "$update_log"; then
   fail 'read-only update invoked a mutating action'
+fi
+STATE_PROFILE='ubuntu2604-adaptive'
+STATE_VERSION='0.3.0-rc.2'
+resolve_update_release() { UPDATE_TAG_SELECTED='v0.3.0'; }
+: >"$update_log"
+update_output="$(run_update)"
+[ "$(<"$update_log")" = "$expected_update_log" ] || fail 'Ubuntu update changed the read-only sequence'
+grep -Fq 'Ubuntu 不支持 checkpoint 迁移' <<<"$update_output" || fail 'Ubuntu update lost the exit/reinstall boundary'
+if grep -Fq '运行目标总控 migrate prepare' <<<"$update_output"; then
+  fail 'Ubuntu update incorrectly advertised checkpoint migration'
 fi
 unset UPDATE_TEST_LOG
 

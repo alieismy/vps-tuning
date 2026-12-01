@@ -6,6 +6,11 @@ cd /root/dvt-bundle
 evidence=/root/dvt-evidence
 state=/var/lib/proxy-vps-tuning/state.json
 mkdir -p "$evidence"
+initial_port=1
+# 新平台以用户关注的2000Mbps输入验证；既有平台仍保留1Mbps下界。
+# shellcheck disable=SC1091
+. /etc/os-release
+if [ "$ID:$VERSION_ID" = ubuntu:26.04 ]; then initial_port=2000; fi
 
 snapshot() {
   python3 - "$1" <<'PY'
@@ -25,6 +30,14 @@ case "$1" in
     modprobe tcp_bbr
     modprobe sch_fq
     cat /etc/os-release >"$evidence/os-release"
+    dpkg-query -W -f='${binary:Package} ${Version}\n' >"$evidence/package-versions.txt"
+    {
+      systemctl --version
+      for utility in stat readlink install chmod chown sha256sum cp mv; do
+        command -v "$utility"
+        "$utility" --version | sed -n '1p'
+      done
+    } >"$evidence/system-utilities.txt"
     uname -a >"$evidence/uname.txt"
     getconf PAGESIZE >"$evidence/page-size.txt"
     cat /proc/meminfo >"$evidence/meminfo.txt"
@@ -33,17 +46,18 @@ case "$1" in
     snapshot before
     bash install.sh --source-dir /root/dvt-bundle --no-launch
     bash install.sh --source-dir /root/dvt-bundle --no-launch
-    dvt preflight --port 1
-    dvt apply --port 1
+    dvt preflight --port "$initial_port"
+    dvt apply --port "$initial_port"
     dvt verify
+    jq -e --argjson port "$initial_port" '.network.port_speed_mbps==$port' "$state" >/dev/null
     cp "$state" "$evidence/initial-state.json"
-    dvt apply --port 1
+    dvt apply --port "$initial_port"
     # 第二次 apply 应只验证，不重写状态或受管文件。
     cmp "$state" "$evidence/initial-state.json"
     dvt reconfigure --port 10000
     dvt verify
     cp "$state" "$evidence/high-port-state.json"
-    dvt reconfigure --port 1
+    dvt reconfigure --port "$initial_port"
     dvt verify
     cp "$state" "$evidence/before-reboot-state.json"
     python3 tests/platform-htb-native.py
@@ -52,7 +66,7 @@ case "$1" in
     test "$(cat /proc/sys/kernel/random/boot_id)" != "$(cat "$evidence/boot-before")"
     cat /proc/sys/kernel/random/boot_id >"$evidence/boot-after"
     dvt verify
-    dvt apply --port 1
+    dvt apply --port "$initial_port"
     cp "$state" "$evidence/after-reboot-state.json"
     jq -e '.schema_version==4 and .state=="VERIFIED" and
       (.profile.os_id=="debian" or .profile.os_id=="ubuntu") and
@@ -66,6 +80,26 @@ case "$1" in
     jq -r '.managed_files[].path' "$evidence/before-reboot-state.json" |
       while IFS= read -r path; do test ! -e "$path"; done
     test ! -e /swapfile-proxy
+    if [ "$ID:$VERSION_ID" = ubuntu:26.04 ]; then
+      # tcp_init()按启动时可用缓冲页计算tcp_rmem上限，跨启动可有微小变化。
+      # 只读记录本次内核默认值；不写sysctl，不放宽即时回滚的17项精确比较。
+      cat >/etc/systemd/system/dvt-ci-kernel-baseline.service <<'EOF_BASELINE'
+[Unit]
+Description=Read-only CI kernel TCP baseline
+DefaultDependencies=no
+After=systemd-modules-load.service
+Before=systemd-sysctl.service
+[Service]
+Type=oneshot
+ExecStart=/bin/sh -c 'cat /proc/sys/kernel/random/boot_id /proc/sys/net/ipv4/tcp_rmem'
+StandardOutput=file:/run/dvt-ci-kernel-tcp-rmem
+[Install]
+WantedBy=sysinit.target
+EOF_BASELINE
+      cp /etc/systemd/system/dvt-ci-kernel-baseline.service "$evidence/"
+      systemctl daemon-reload
+      systemctl enable dvt-ci-kernel-baseline.service
+    fi
     cat /proc/sys/kernel/random/boot_id >"$evidence/rollback-boot-before"
     ;;
   after-rollback-reboot)
@@ -73,10 +107,22 @@ case "$1" in
     cat /proc/sys/kernel/random/boot_id >"$evidence/rollback-boot-after"
     test ! -e "$state"
     snapshot final
-    cmp "$evidence/before.sysctl.json" "$evidence/final.sysctl.json"
+    if [ "$ID:$VERSION_ID" = ubuntu:26.04 ]; then
+      test "$(systemctl show dvt-ci-kernel-baseline.service -p Result --value)" = success
+      cp /run/dvt-ci-kernel-tcp-rmem "$evidence/kernel-tcp-rmem-after-rollback.txt"
+    fi
     python3 - <<'PY'
 import json, pathlib
 p = pathlib.Path('/root/dvt-evidence')
+before_sysctl = json.loads((p / 'before.sysctl.json').read_text())
+final_sysctl = json.loads((p / 'final.sysctl.json').read_text())
+if 'VERSION_ID="26.04"' in (p / 'os-release').read_text():
+    boot, kernel_rmem = (p / 'kernel-tcp-rmem-after-rollback.txt').read_text().splitlines()
+    assert boot == (p / 'rollback-boot-after').read_text().strip()
+    # 只允许恢复到同次启动、systemd-sysctl之前实际读回的内核默认值。
+    assert final_sysctl['net.ipv4.tcp_rmem'] == ' '.join(kernel_rmem.split())
+    before_sysctl['net.ipv4.tcp_rmem'] = final_sysctl['net.ipv4.tcp_rmem']
+assert before_sysctl == final_sysctl, ('post-reboot sysctl mismatch', before_sysctl, final_sysctl)
 def roots(name):
     return {q['dev']: q for q in json.loads((p / (name + '.qdisc.json')).read_text()) if q.get('root')}
 before = roots('before')

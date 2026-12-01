@@ -1,7 +1,202 @@
 # 验证说明
 
+<a id="stable-030-public-release"></a>
+
+## v0.3.0 正式发布与公开路径验收（2026-12-01）
+
+用户已明确接受[R1–R3处置](releases/v0.3.0-release-readiness.md#剩余风险与建议处置)，并授权在`136a296a7786cfcea88d173f0e71737fa94359f2`创建v0.3.0 tag、发布27项固定制品和设为Latest。只执行这次发布及既定公开路径回验，不合并默认分支或继续操作真实VPS。
+
+- **发布身份与工程门禁：通过。** [正式Release](https://github.com/alieismy/vps-tuning/releases/tag/v0.3.0)为非Draft、非Pre-release且为Latest；annotated tag精确指向批准提交。发布前[准确提交CI 46615029893](https://github.com/alieismy/vps-tuning/actions/runs/46615029893)及[tag CI 46617684206](https://github.com/alieismy/vps-tuning/actions/runs/46617684206)均attempt1成功，静态/PTY、222项主回归（216通过、6项非root跳过）、root恢复22项/迁移14项、原生tc/HTB及ShellCheck执行通过。原生24/24样本eligible但分析仍为INSUFFICIENT_EVIDENCE，不构成吞吐或业务收益结论。
+- **公开制品：27/27通过。** 上传前逐项匹配批准Git对象及冻结资产；草稿内核对27项名称、大小和GitHub SHA-256，公开后从无认证固定URL下载全部27项并比对字节摘要。运行字节仍为189c84c冻结对象；旧20个公开Release、333项资产及全部旧tag引用不变。Release未上传私有回执、主机材料或本地bundle压缩包。
+- **公开路径隔离回验：首次通过且原始归档已核验。** [运行46618790610](https://github.com/alieismy/vps-tuning/actions/runs/46618790610) attempt1固定在v0.3.0/136a296，只有public-release和参数互斥检查执行，原全矩阵及冻结0.2.0专项按设计跳过。Debian13/amd64、KVM/1C1024MiB/legacy客体完成公开安装，固定installer/manifest匹配发布字节；来源rc.5及目标0.3.0分别显式`update --target v0.3.0`，检查前后state、默认入口、current、qdisc及17项sysctl完全不变。固定来源迁移达到COMPLETE，配置意图、1GiB项目swap及17项原值保留，目标自身rollback/state清理和17项即时恢复通过。四阶段日志和完成标记完整；runner实际执行三次重启，保存三个非空唯一boot ID，未另存最终verify ID，不声称四个持久启动标识。原始ZIP大小93611字节、SHA-256 `5105e94872f0ea272b12f3fbe028d2963eb015913a5d83ea4620c982cb613cb8`与GitHub元数据一致，准确checkout、镜像和来源pins已复核。此一组补齐公开分发与0.2→0.3显式跨线链，其他承诺来源仍沿用此前各自固定来源及相同目标字节的隔离证据，不作全来源公开重跑承诺。
+- **证据与边界。** `.tmp/local/stable030-public-release-20261201/`保存授权状态、公开历史快照、tag/Release身份、27项无认证下载及摘要、准确CI日志和隔离回验材料；原有33行未提交备忘保持原文且不纳入提交。G1–G5证据及本次风险接受保持有效；本次固定发布、公开下载和隔离回验完成，G6闭合。无新增延期事项；真实内核swap/多接口故障注入与历史HTB根因继续按已接受限制保留。
+
+<a id="stable-030-candidate"></a>
+
+## 0.3.0 候选准备阶段历史记录（2026-12-01）
+
+用户已批准以公开0.3.0-rc.2为基线，将首次正式目标调整为0.3.0。候选准备阶段授权方案同步、迁移兼容、制品准备及现有开发分支提交推送与Linux/隔离验证，当时不操作真实VPS或公开发布；后续获授权的代表主机只读盘点及限定0.2.0退出后新装准备另见[独立记录](#frozen-020-exit-fresh-validation)，具体方案随后获用户批准并完成[实机技术验收](#stable-030-real-host)，业务与观察结果单独记录。基线HEAD为 `bdf1355f0ef0e1d9a364e7099d2532b19df1aa69`，运行制品提交为 `189c84c4498c3f1735d54f888729a13828d01050`，已完成准确Linux与16组隔离验证并冻结候选；尚未创建tag。固定制品与剩余实机清单见[候选说明](releases/v0.3.0.md)。
+
+- **本地验证：通过适用检查，保留平台跳过。** `tests/static-check.sh`完整退出0：生成一致性、222项主回归（204通过、18项因Windows环境条件跳过）、控制器及十份profile的语法/静态/恢复反例通过。实验静态入口退出0；ShellCheck 0.11.0按当前CI清单检查33个脚本与10份生成helper通过。新增只读升级预检定向回归10/10通过。27项候选资产、25项manifest、安装器pin、目录bundle及压缩包逐文件一致；工作流明确9新装+5个Debian迁移+2个Ubuntu退出后新装。文档本地链接和Bash示例语法通过。首轮定向测试的fixture缺失STATE_PROFILE与负例诊断断言已修正，未放宽运行版本/所有权门禁；全量入口在修正后首次通过。跳过项及原生tc/root/PTY不计为本地通过，须由Linux门禁补齐。
+- **准确Linux主CI：首次通过。** 运行资产提交 `189c84c4498c3f1735d54f888729a13828d01050` 的[主CI 46582713288](https://github.com/alieismy/vps-tuning/actions/runs/46582713288) attempt 1成功。222项主回归中216通过、6项非root跳过由后续root恢复22项和迁移14项补齐；安装、rc.18、原生tc/ShellCheck实际执行。六个低速样本issues为空，正常/INT/TERM采集、账本和恢复检查通过；正式样本24/24 eligible，但分析为INSUFFICIENT_EVIDENCE，不构成性能或业务验收。历史单次HTB窗口失败本轮未复现，根因仍未确认，阈值未变。
+- **九组新装：首次9/9通过且归档核验完成。** [平台运行46582713223](https://github.com/alieismy/vps-tuning/actions/runs/46582713223)中的九组guest均成功；准确提交、原始ZIP摘要、固定镜像、完整阶段日志/完成标记、两次真实重启、四份阶段state及重配置输入已经复核。九组17项即时恢复完整；七组跨启动17项一致，两组Ubuntu26.04使用其他16项与同次启动只读探针对照tcp_rmem，完整qdisc节点/选项恢复通过。amd64 adaptive为KVM/4C4G，ARM64为TCG/2C1536MiB，不冒充ARM64的4C4G实测。受管文件/项目swap清理由实际成功的guest断言证明，没有额外保存每个最终文件的独立stat快照。
+- **固定来源路径：首次7/7通过且归档核验完成。** 同一[平台运行46582713223](https://github.com/alieismy/vps-tuning/actions/runs/46582713223) attempt 1的五组Debian迁移及Ubuntu24.04 amd64/26.04 ARM64退出后新装全部成功，连同九新装为16/16；public-release按设计跳过。七份原始ZIP摘要/大小、准确提交/镜像、固定来源pins、完整job日志的checkout SHA与所有阶段标记已复核。Debian checkpoint均COMPLETE，state/恢复清单和目标资产摘要、冻结网络/swap意图、17项原值通过；三次runner重启与三个已持久非空boot ID分别记录，不把未保存的最终verify ID当作第四个证据。目标rollback成功、state清理及17项即时比较由成功阶段证明，没有新增独立的全量swapon/fstab/qdisc清理快照。两个Ubuntu客体分别保存五个非空唯一boot ID，支持四次重启；旧版/目标各自即时17项与root队列恢复、清理断言通过。24.04跨启动17项一致，26.04其余16项一致且tcp_rmem分别与来源退出后、目标退出后的同boot只读探针精确相等；目标原值等于本次fresh apply前新基线，网络意图保持2000Mbps/RTT100/explicit16MiB/无swap。Ubuntu路径不计为自动checkpoint迁移。本轮两个工作流均首次成功，未重跑、未修改阈值或用例以获取通过。
+- **迁移范围。** Debian rc.4/rc.5/rc.2同profile→0.3.0 checkpoint；Ubuntu rc.2为旧版恢复退出后新装，不属于自动checkpoint迁移。rc.6仅保留代码兼容。0.2.0/未公开rc.1、跨OS/profile不在直接迁入范围。
+- **实机与发布：未执行。** 一台代表主机的准确候选技术/业务验收、至少30分钟实际正常使用、正式风险处理决定和G6公开闭环仍待；旧0.2.0实机结果不能覆盖此候选。无新增公网性能campaign或逐台迁移要求。
+- **证据保留。** `.tmp/local/stable030-candidate-20261201/` 保存本轮开始前备忘、状态记录、检查日志及候选回执；现有未提交内容保持原文。原公开tag/Release及冻结资产未修改。
+
+<a id="frozen-020-exit-fresh-validation"></a>
+
+## 冻结0.2.0限定退出后新装0.3.0（2026-12-01）
+
+用户已批准继续使用选定代表主机，补齐限定的旧版退出后新装契约、一组隔离验证及现有开发分支提交推送。27项0.3.0运行资产仍固定为189c84c的原字节；0.2.0自动checkpoint直迁继续拒绝。范围仅为Debian13/amd64、debian13-adaptive、2CPU/约1GiB、无swap、单默认路由接口且恢复证据完整。控制合同见[实施契约](stable-migration-design.md#frozen-020-exit-fresh)，维护步骤见[迁移指南](migration.md#frozen-020-exit-fresh)。上述准备之后，用户批准具体维护方案，已完成[实际维护与两次重启的技术验收](#stable-030-real-host)；业务/观察及公开发布保持独立。
+
+- **来源只读资格：已确认。** 选定主机实际运行0.2.0；24项安装资产匹配原冻结清单，5项受管文件摘要匹配，17项原始sysctl齐全、当前配置与17项内核读回一致。原mq根/两fq_codel叶快照与state摘要绑定、覆盖当前唯一默认接口；当前两叶为fq。无活动swap、项目swap路径及fstab项目项；没有活动迁移登记或重配置。x-ui/Xray运行，实际NOFILE soft/hard均65536。state、boot ID、17项sysctl及qdisc采集前后未变；保存的VERIFIED属于已有状态，本轮未执行DVT verify、迁移、安装或重启。
+- **恢复与业务前提：用户报告具备。** 用户确认云恢复点、独立控制台及业务备份已具备，当前客户端正常。本轮未独立验证快照可恢复性、控制台登录、业务备份内容或客户端传输，不把用户确认记为自动运行验收。
+- **固定来源材料：已准备。** 从固定Git提交提取26项完整来源资产，核对安装器/清单固定摘要和清单内24项内容；它是未公开0.2.0来源包，没有Release URL。目标27项与原冻结回执一致；未回写旧版恢复/安装缺陷。
+- **新增隔离验证：完整通过且原归档已复核。** [定向运行46600322635](https://github.com/alieismy/vps-tuning/actions/runs/46600322635) attempt1成功，准确测试提交为 `7d0a176e7bcadc15ea894a0df593901293df33c2`。原ZIP的GitHub摘要、大小、准确提交、固定来源pins和Debian13镜像均核对通过；KVM/2C1024MiB、测试user网络固定IPv4。五个非空唯一boot ID支持四次实际重启；来源与目标各自即时和跨启动17项原值精确恢复，原生veth显式mq100根/两fq_codel叶的完整队列、parent、handle和选项恢复通过，受管期间两叶均为fq。目标新原值等于退出重启后本次fresh apply前基线，network完整意图保持1000Mbps/RTT200/auto-clamped31686656字节/无swap；该字节值只属于测试客体，不回写实机。旧版普通rollback、受管state/目录/文件及swap/fstab清理、独立目标preflight/apply、第二次重启核验后才切全局入口、目标普通rollback及再次重启恢复均通过，五阶段日志和两层COMPLETED齐全。原16组复用原准确证据，没有重跑；该追加一组不证明云NIC或mq0原生、真实代理业务、长期稳定或性能。
+- **失败过程与检查边界。** [首轮46598780708](https://github.com/alieismy/vps-tuning/actions/runs/46598780708)在source安装前的测试路由unit失败，未保存足够journal确认具体语句；随后仅将该测试user网络固定IPv4并补全失败诊断，IPv6 RA不写成已证明根因。[第二轮46599535860](https://github.com/alieismy/vps-tuning/actions/runs/46599535860)的来源安装/重启/普通恢复已通过，比较器因定向tc JSON省略dev而KeyError；只在snapshot绑定明确查询接口，显式冲突仍拒绝，完整比较器原文不变。真实失败JSON恢复对照及错误接口/队列/叶类型反例均已回归；前两份失败归档完整保留，没有放宽sysctl/qdisc恢复断言。
+- **准确Linux CI与本地检查。** [主CI46600295429](https://github.com/alieismy/vps-tuning/actions/runs/46600295429)在相同7d0a176提交的attempt2成功。attempt1仅因固定iperf3下载HTTP618退出、未进入原生tc；原URL本地重新下载后摘要与既有pin一致，按暂态下载故障假设仅原样重试一次，未修改版本/摘要/阈值。最终静态、222项主回归（216通过/6非root跳过）、root恢复22项/迁移14项、原生tc与ShellCheck均通过。早前997b1b4及608adf6主CI也成功，不能替代准确末次提交。新增入口的Bash/Python/ShellCheck、无效参数写前拒绝、工作流互斥及文档本地链接/代码块检查通过。两次自动全矩阵运行46598747145/46599505269在本轮只需新增一组的范围下取消，不计为通过。收尾只更新文档，测试与27项运行字节不变，Linux/VM证据绑定上述准确提交。
+- **证据位置与门禁。** `.tmp/local/stable030-host-inventory-20261201/` 保存只读盘点；`.tmp/local/stable020-exit-030-20261201/` 保存固定来源bundle、准备状态和后续CI证据。原私钥及ACL未改，受限临时SSH副本和空目录已删除。G4仅推进至只读资格盘点，准确目标实机技术/业务、G5至少30分钟真实正常使用及G6发布仍未完成。
+
+<a id="stable-030-real-host"></a>
+
+## 0.3.0 代表主机实机技术验收（2026-12-01）
+
+用户确认具体维护方案后，按授权完成选定Debian13/amd64、2CPU/约939MiB、无swap代表主机的“固定0.2.0普通退出→第一次重启→冻结0.3.0全新应用→第二次重启→严格服务核验→切换全局入口”。技术验收于16:26:56（Asia/Singapore）完成；这是本次准确0.3.0运行证据，不是沿用旧版结果，也没有生成checkpoint COMPLETE。未操作其他VPS、创建tag/Release或进行公网测速。
+
+- **写前保全与固定身份。** 现场状态与已确认盘点一致，来源24项安装资产、5项受管文件、17项原值及原qdisc摘要核对通过。独立root-only目录保全verify前后state、原qdisc、5项受管文件及fstab，归档下载到本地后核对8项文件的摘要/属主/权限。`/etc/sysctl.conf`原本不存在且provider transfer为NOT_REQUIRED，记录缺席状态；没有创建或改写该文件。固定旧版严格verify成功，来源26项和目标27项完整包在上传前及主机上核对，目标运行资产仍为189c84c冻结字节。
+- **旧版退出与跨启动恢复。** 普通rollback退出0，未启用purge或swap；即时及第一次重启后17项原值全部精确匹配，5项受管文件和state目录清理，fstab保持原摘要。真实云网卡的mq0原快照/两个fq_codel队列恢复通过：即时mq根变为可寻址major1、叶句柄由内核分配，按既有mq规范化比较队列集合及全部选项；target/interval即时读回比快照各小1微秒，符合原有±1微秒量化容差，其余选项一致。重启后再次通过完整比较，未放宽生产恢复条件。
+- **目标全新应用与两次重启。** 独立prefix的固定目标preflight/apply均退出0，新state达到0.3.0/schema4/VERIFIED；其17项original_sysctls及绑定qdisc采用第一次重启后的全新基线。保存1000Mbps、RTT200ms、固定1/1系数、auto-clamped30769152字节和无swap意图，与来源相同。apply前后及两次重启共三个非空唯一boot ID，两个重启均重新建立SSH并达到systemd running；此处只声称实际执行的两次重启。
+- **严格技术验收与入口。** 第二次重启后使用固定目标和`PROXY_SERVICE_UNITS=x-ui.service REQUIRE_PROXY_SERVICE=1`严格verify退出0。17项读回等于受管配置，默认接口的mq两fq叶及fq unit正常，x-ui/Xray实际进程均运行且NOFILE soft/hard均65536；当次启动未发现内核OOM，x-ui NRestarts为0。同一完整bundle随后切换全局入口至0.3.0，25项已安装运行文件和manifest核对通过，安装前后state摘要不变，没有重复apply。资源感知缓冲提示为预期auto-clamped说明，不作为性能测量结论。
+- **采集修正与证据边界。** 首次跨启动外部采样仅读取主线程children，未列出Xray；后续同一服务cgroup只读诊断确认Xray实际运行，采集改为覆盖服务cgroup的全部进程后通过，首份失败采样与诊断保留，不据该首份样本认定业务停机。没有重启业务或改变产品代码来消除该采集问题。此主机尚未执行目标自身回滚或故障注入；该范围的证据仍来自准确隔离验证，不能称为生产恢复演练。
+- **证据与剩余门禁。** 私有`.tmp/local/stable030-host-maintenance-20261201/`保存授权状态、树外恢复归档、各阶段命令输出/退出码、五阶段断言、三次启动身份和完整远端证据包；不提交主机标识、凭据或业务数据。临时SSH密钥副本及空目录已删除，原文件与ACL未改，恢复材料继续保留。G4技术部分通过；用户随后确认固定节点连接/传输/重连及必要面板操作的业务检查通过，这是用户报告，未由代理独立操作客户端。G5正常使用窗口为16:34:24–17:04:27（Asia/Singapore），实际持续1802.78秒；七份服务端采样全部通过，state/受管文件/17项参数/qdisc未漂移、无swap/内核OOM/服务异常重启，x-ui/Xray及NOFILE保持正常，终点23项核验通过。用户确认整个窗口持续使用正常、无异常。G4/G5据此完成，客户端结果属于用户报告，未由代理独立操作；有限窗口不证明长期稳定或性能提升。G6风险处置、独立发布决定及公开路径回验仍未完成。
+
+<a id="rc2-030-release-validation"></a>
+
+## 0.3.0-rc.2 预发行验证（2026-11-30）
+
+`v0.3.0-rc.2` 已于2026-11-30 17:27:53（Asia/Singapore）公开为 [Pre-release](https://github.com/alieismy/vps-tuning/releases/tag/v0.3.0-rc.2)，未设 Latest，未操作真实 VPS。运行制品提交为 `5d5cfbb05143eda3c334805367a3dd00f25facd2`；tag指向冻结提交 `6826c8e407601ef49bd2d7eefa7bccd84e20be6e`，两者27项运行资产逐字节一致。版本范围、固定摘要和迁移限制见[发布说明](releases/v0.3.0-rc.2.md)。
+
+- **本地门禁。** 原 `tests/static-check.sh` 完整退出0，219项测试中201通过、18项因Windows条件跳过；实验静态入口通过，ShellCheck 0.11.0检查32个脚本和10份生成helper通过。生成一致性、25项manifest、安装器固定摘要、文档链接及工作流结构均通过；未把平台跳过计作成功。
+- **Linux主CI。** [运行资产46385120371 / attempt 2](https://github.com/alieismy/vps-tuning/actions/runs/46385120371/attempts/2)、[冻结提交46386960085](https://github.com/alieismy/vps-tuning/actions/runs/46386960085)和[准确tag 46389530196](https://github.com/alieismy/vps-tuning/actions/runs/46389530196)全部成功，后两次均首次通过。每次219项主回归中213通过、6项非root跳过由后续root恢复22项和迁移13项补齐；安装、rc.18、原生HTB正常/INT/TERM、账本与恢复、ShellCheck均实际执行。原生CLI完整运行24/24正式样本eligible，但本例netns不可观察default_qdisc，分析仍为INSUFFICIENT_EVIDENCE，不构成性能或业务验收。
+- **首次失败与一次复现检查。** 运行资产CI的attempt 1在原生低速窗口失败：第5个2Mbps样本sender为5.001296秒、receiver为5.253173秒，超过既有0.25秒容差，测量被正确拒绝。相关实现、用例和工作流与此前通过的bcfc1a2完全相同；保留完整失败日志后，仅对该失败作业作一次不改条件重跑。attempt 2六个低速样本issues为空，原失败位置receiver为5.049444秒；冻结提交与tag CI也未再现。原因尚未确认，没有修改阈值或宣称已修复；同类失败再次出现须定向诊断，不能连续重跑放行。
+- **九新装与四迁移。** [平台运行46385120367](https://github.com/alieismy/vps-tuning/actions/runs/46385120367)首次13/13成功，无重跑，普通push按设计跳过发布后public-release作业。全部13份归档的GitHub摘要、准确提交、固定镜像、阶段日志与完成标记、真实客体重启、17项sysctl及qdisc恢复均已复核。四迁移还核对来源state摘要、恢复清单不漂移、冻结配置意图、目标profile/迁移器摘要与COMPLETE；adaptive无swap迁移的9个检查点通过。Ubuntu26.04的tcp_rmem恢复仍采用已记录的同次启动探针对照，未放宽为任意默认值。
+- **公开制品。** 草稿阶段及公开后均核对27项上传资产的名称、大小和GitHub SHA-256。公开后无认证下载全部27项，与tag导出的文件逐字节一致，25项manifest及installer固定摘要链通过；旧仓库名的installer/manifest地址均经两次重定向得到HTTP200且字节一致。既有19个Release、306项资产及37条tag引用保持不变；新Release为prerelease、非draft、非Latest。
+- **公开在线回验。** [单组Debian13运行46390850425](https://github.com/alieismy/vps-tuning/actions/runs/46390850425)从准确tag手动触发，首次通过；仅public-release执行，普通guest/migration按设计跳过。归档摘要、固定镜像和rc.5来源pins通过；客体无认证下载的installer/manifest与tag字节一致，全部25项安装文件校验通过。独立prefix安装后，新旧两个controller的显式update均通过，前后source state、默认wrapper/current、qdisc和17项sysctl不变。真实rc.5→rc.2迁移达到COMPLETE，冻结意图/恢复清单/目标资产摘要通过，5000Mbps、RTT100、explicit 16MiB缓冲及1024MiB项目swap意图保持；三次真实客体重启及目标自身回滚断言通过。此证据覆盖本次公开路径及该组合，不替代真实VPS业务验收。
+
+本轮证据位于 `.tmp/local/rc2-release-20261130/`：`candidate-receipt.json`、三次成功CI及首轮失败日志、`platform-result.json`、`artifact-verification.json`、`public-release-verification.json`、`public-download/verification.json`、`public-vm-result.json`、`public-vm-verification.json`及14份隔离归档。文档收尾不改变tag或27项运行资产。真实VPS、客户端业务、稳定使用观察与首次正式版G4/G5/G6保持独立；下方历史证据不由新版本回写。
+
+## 工程自查后的开发修订（2026-11-30）
+
+后续改动自检在 `bcfc1a21e9b26bbc1f8c8e4a5e7996c5ab3012b6` 补齐悬空固定 swap 链接的写前拒绝，新增 Linux 原生回归。[本次主 CI](https://github.com/alieismy/vps-tuning/actions/runs/46376993122)全部成功：219 项主回归中 213 通过、6 项非 root 跳过由后续 root 恢复 22 项及迁移 13 项补齐，新增原生链接用例已实际执行；安装、rc.18、原生 tc/netns/iperf3 与 ShellCheck 成功。[本次隔离运行](https://github.com/alieismy/vps-tuning/actions/runs/46376993026)首次 13/13 成功，九组新装和四组迁移及全部归档复核通过，无重跑或断言调整。详细反例、文档补正及证据边界见[自检补正](engineering-audit-2026-11-30.md#改动自检与补正2026-11-30)。文档收尾保持 27 项运行资产不变；下列 `65ad1fa` / `12fa907` 结果保留首次修复的历史效力。
+
+开发提交 `65ad1fa798609b77e08d9ab127ebe047308448ba` 修复了 swap 所有权/失败恢复、swap 查询错误传播、多接口 qdisc 快照和安装器目录发布竞争，证据及验证边界见[工程自查记录](engineering-audit-2026-11-30.md)。十份生成 profile 与安装器字节已变化，11-26 的 Linux CI/VM 记录只证明当时的准确资产，不能继承为本轮通过。
+
+本次[Linux 主 CI](https://github.com/alieismy/vps-tuning/actions/runs/46370790619)已在该准确提交成功：218 项主回归中 212 通过、6 项因非 root 条件跳过，随后 root 恢复 22 项及迁移 13 项无跳过通过，补齐前述 root 用例；完整静态、安装、rc.18、原生 tc/netns/iperf3 与 ShellCheck 成功。[平台隔离运行](https://github.com/alieismy/vps-tuning/actions/runs/46370790513)首次运行 13/13 成功，九组新装及四组迁移均完成，未重跑或放宽断言。13 份归档的 GitHub 摘要、准确提交、镜像、状态、重启门禁、原值恢复与固定迁移资产已经复核；一组 legacy 新装与三组 legacy 迁移补齐真实 swap 正常生命周期。详细证据及尚未覆盖的真实内核故障注入见自查记录。该提交保持开发修订效力，不允许同版本覆盖已有安装，不构成公开发布或真实 VPS 验收。
+
+只读 Git 对象比较确认，相关缺陷函数也存在于本地公开 rc.5 tag 和 0.2.0 发布准备 ref。未调查现网是否触发，未改公开/冻结资产或真实主机。下方已完成的历史测试事实保持原义，正式发布前须处置这些已知缺陷及其唯一版本/验证要求；G4/G5 业务与 G6 发布缺口不会因本轮本地修复关闭。
+
+<a id="ubuntu2604-development"></a>
+
+## Ubuntu 26.04 后继开发候选（2026-11-26）
+
+用户批准的 `0.3.0-rc.1` 新装适配已完成工程与隔离功能验证，未公开发布，不扩大下方已冻结0.2.0的支持或验收范围。运行制品提交为 `21cd9998af809eb8281e4f92beebb0d613358737`，测试修订提交为 `0d6baa850ec3dc3734bc770e765e60c391adf2ed`（27项安装制品不变），范围与安装限制见[开发候选说明](releases/v0.3.0-rc.1.md)。
+
+- 本地生成一致性、Bash语法、ShellCheck、10个profile静态检查通过；207项测试中17项按Windows环境跳过。平台选择9项通过，迁移契约13项中5项需Linux/root；文档链接、diff格式与新增内容隐私检查通过。
+- [Linux主CI](https://github.com/alieismy/vps-tuning/actions/runs/45795150805)在测试修订提交上通过：207项测试中6项按条件跳过，另外以root运行恢复22项与迁移13项、安装生命周期、原生tc隔离流量与固定ShellCheck检查。
+- [平台生命周期](https://github.com/alieismy/vps-tuning/actions/runs/45795150884)最终13组成功：Debian12/13、Ubuntu24.04/26.04的amd64与ARM64共8组adaptive新装，加Debian13 amd64 legacy新装1组；Debian固定来源rc.4/rc.5迁移4组（含rc.4 adaptive/无swap）。新装覆盖安装、apply、幂等、重配置、两次真实客体重启、verify与回滚；迁移继续核对来源固定资产、意图和17项恢复原值。
+
+| Ubuntu26.04客体 | 虚拟机资源与执行方式 | 输入与实际缓冲 | 结果 |
+| --- | --- | --- | --- |
+| amd64 | KVM，4vCPU、4096MiB | 2000Mbps、200ms，auto 67108864 bytes（64MiB） | 完整新装生命周期通过 |
+| ARM64 | TCG，2vCPU、1536MiB，`max,pauth-impdef=on` | 2000Mbps、200ms，auto-clamped 47218688 bytes | 完整新装生命周期通过；不是4C4G ARM硬件或性能验收 |
+
+两组均完成10000Mbps重配置及恢复2000Mbps，实际运行Linux7.0.0-43、systemd259.9；stat/readlink/install/chmod/chown/sha256sum为uutils0.10.0，cp/mv为GNU9.7，未替换镜像默认工具。最低384MiB仍只是资源输入门槛，本轮不证明Ubuntu26.04在该内存能完成实际生命周期；2000Mbps输入也不构成2Gbps吞吐验收。
+
+**失败记录与接续。** 首轮两个Ubuntu26.04客体的即时回滚均17项精确一致，但跨启动的内核tcp_rmem默认上限变化32字节，使旧断言失败。测试修订增加只读启动探针，以同次启动默认值精确核对该项，其他16项跨启动比较、17项即时回滚和全部文件/队列恢复断言保留，详见候选说明。修订轮12组直接通过，Ubuntu26.04 ARM64在探针完成后的第二次启动等待BOOT/UEFI设备超时，进入emergency mode；同一提交仅重跑失败任务一次后成功，其他12组沿用同一提交的成功结果。没有修改代码、延长期限或放宽断言；该启动超时未在此次重跑复现，不能据此证明TCG是唯一原因或真实云启动稳定性。
+
+**归档与边界。** 13份最终归档逐项核对GitHub SHA-256、提交、镜像pin、COMPLETED标志、版本、boot ID、网络意图、17项原值和队列恢复；迁移还核对checkpoint COMPLETE及固定来源摘要，adaptive迁移9个无swap检查点全部通过。原失败日志、候选27项回执与最终证据保存在 `.tmp/local/ubuntu2604-adaptive/`。0.2.0冻结bundle的26项摘要全部不变。未连接或变更真实VPS，未创建tag/Release；Ubuntu跨OS迁移、0.2.0受管状态迁入0.3.0、新平台真实云业务/性能均未覆盖，0.2.0原业务与发布门禁保持原记录。
+
+<a id="current-fleet-baseline"></a>
+
+## 当前部署基线（2026-11-24）
+
+用户于 2026-11-24 确认：`vps-doc/providers` 中除 Oracle、AWS 外的 VPS 均已重新安装 `v0.2.0-rc.4`，包含执行 apply 和重启后 verify。按当前手册清点为 VMRack 四台、VMISS 两台、YunYoo、EUGameHost、DMIT 各一台，共九台；链式代理指南引用已有主机，不另计实例。该结论为用户确认的运行基线，本轮未取得逐台新部署的 state、脚本摘要、boot ID 或严格代理/客户端验收归档。旧部署的 rc.2 恢复来源、原值和 checkpoint 不自动适用于重装后的部署。
+
+| 主机组 | 手册资源及套餐输入 | 当前证据 |
+| --- | --- | --- |
+| VMRack 四台 | 1C1G/500 Mbps、1C2G/500 Mbps、1C1G/5000 Mbps、2C2G/500 Mbps | rc.4 apply 与重启后 verify：用户确认；具体 profile/qdisc 待只读盘点 |
+| VMISS 两台 | 1C2G/200 Mbps、1C1G/200 Mbps | 同上；手册为双栈业务 |
+| YunYoo | 1C1G/200 Mbps | 同上；手册为单栈 IPv4 业务 |
+| EUGameHost | 1C1G/1000 Mbps | 同上；手册为单栈 IPv4 业务 |
+| DMIT | 1 vCPU、1 GB RAM、20 GB 存储、1000 Mbps；用户本轮补充 | 同上；手册允许双栈或仅 IPv4 出站，实际选择待盘点 |
+
+手册共同目标为 Debian 13/amd64、原生 systemd 的 3X-UI/Xray；手册声明不替代本机 OS、架构、业务版本和拓扑读回。Oracle、AWS 未纳入2026-11-24的上述九台基线，不据此推断其安装版本，也不因此取消产品已有 Ubuntu/ARM64 平台支持。用户后续单独指定的AWS Lightsail已完成下方记录的正式候选技术验收，不改写原九台基线。rc.5 仍为当前公开预发行版；现网版本与发布版本分别记录。
+
+<a id="stable-release-gates"></a>
+
+## 首次正式版验收基线（2026-12-01 目标同步）
+
+用户已批准首次正式目标从旧冻结0.2.0调整为0.3.0，按[修订方案](stable-release-plan.md)以公开rc.2为基线准备。2026-11-24撤销T1–T10逐台实机门槛的决定继续有效；下方历史候选、实机和发布记录保留原版本效力。生产操作和公开发布仍分别授权。
+
+| 门禁 | 范围与通过条件 | 当前状态及缺口 |
+| --- | --- | --- |
+| G1 支持与契约 | Debian12/13、Ubuntu24.04/26.04、x86_64/aarch64、原生systemd、实际BBR/fq及可恢复拓扑；1–10000Mbps。分开说明新装、迁移、业务与性能证据 | 正式目标、方案和兼容合同已同步；0.2.0/未公开rc.1与跨OS/profile不直迁；不扩为任意发行版、容器或复杂路由 |
+| G2 工程与隔离生命周期 | 准确正式候选通过现有静态、PTY、安装/root恢复、原生tc、ShellCheck、生成和摘要检查，完成九组新装及受影响来源生命周期 | 本地与Linux准确结果见[本轮记录](#stable-030-candidate)；准确Linux及九新装、五个Debian迁移、两个Ubuntu退出新装首次通过，16份归档核验完成；证据绑定189c84c，不借用旧rc.2结果 |
+| G3 RC→正式版迁移 | 承诺来源通过固定资产、完整性、配置意图冻结、恢复、重启、目标应用/验证和失败接续；Ubuntu退出后新装按独立合同验证 | 五组Debian均达到COMPLETE；两个Ubuntu退出后新装、四次重启及目标恢复通过；配置/原值及完整性证据核验完成，不作全排列或自动Ubuntu迁移承诺 |
+| G4 代表性现网验收 | 先只读盘点一台来源受支持、恢复条件清楚、正常业务基线稳定的主机；准确候选迁移/重启、严格服务、管理可达性、真实客户端连接/传输/重连通过 | 代表主机已完成[准确0.3.0退出后新装、两次重启和严格技术验收](#stable-030-real-host)；实际客户端连接/传输/重连及必要面板操作已由用户报告通过，和代理直接采集的技术证据分开记录；G4完成。没有固定2–3台、九台全迁或所有平台云主机要求 |
+| G5 恢复与稳定使用 | 隔离环境覆盖普通回滚、适用purge、重配置及迁移失败接续；代表主机业务通过后至少30分钟实际正常使用，记录起止及无可归因漂移、OOM、异常服务重启/业务故障 | 准确候选隔离恢复已通过；代表主机16:34:24–17:04:27正常使用观察的七份系统采样及终点核验通过，用户确认全程正常无异常，G5完成。正常业务机不承担故障注入；有限窗口不证明长期稳定或性能提升 |
+| G6 发布与维护 | 版本、双语文档、迁移/恢复入口、固定tag/资产、必需CI一致；已知限制处理明确。公开后校验下载、安装、显式跨线update及承诺迁移路径 | 27项运行资产与完整bundle/压缩包及回执已冻结，准确工程/隔离验证通过；实现已提交推送开发分支，文档收尾按准确HEAD Checks核验。G4/G5已完成；用户已接受R1–R3并授权本次正式发布，tag/Release/Latest、27项公开下载与准确tag CI均通过；[公开路径隔离回验](#stable-030-public-release)首次成功且原始归档核验完成，G6闭合。旧公开资产保持不变 |
+
+G2的VM证据支持实际测试的平台功能范围；G4只支持实际主机和业务组合。只有隔离证据不能解释实质拓扑/业务差异时增加代表主机，不以Oracle/AWS或Ubuntu/ARM64云验收作为默认前提。最低资源与输入边界按受影响风险使用现有fixture/隔离验证；未覆盖项明确限制或处理决定。
+
+测量执行、预算、拒绝无效样本和恢复行为需要工程证据；policer拐点、吞吐提升、持久HTB及高流量研究不属于默认发布门禁。rc.2单次低速窗口失败根因仍未知；保持既有阈值，若准确正式检查复现失败须诊断，不以连续重跑放行。真实内核故障注入缺口与替身证据分别说明，不能写成已完成实际故障验收。
+
+<a id="stable-020-freeze"></a>
+
+## 正式 0.2.0 未发布候选冻结（2026-11-26）
+
+冻结实现为 `8ac7ed2d317a4c3ddf303df76d06e878ca397841`；[候选说明](releases/v0.2.0.md)维护安装器/清单/本地包摘要及制品边界。冻结时完成候选工程和隔离验证；后续首台实机技术验收见下方记录。尚无正式tag/Release或客户端业务验收。
+
+- [主 CI 45749936888](https://github.com/alieismy/vps-tuning/actions/runs/45749936888)成功：206 项主回归（非 root 跳过 6 项）、22 项 root 恢复、13 项 root 迁移测试、安装、PTY、原生 tc 和 ShellCheck。新增四个测试调用当前真实迁移器 CLI，保留真实锁/活动登记/摘要/phase；profile 为故障替身、boot ID 模拟，sysctl 仅读取。覆盖来源 rollback 非零后 state 保留/消失接续、apply 无 state/残留 APPLIED 后合法退出重试、严格 verify 非零接续和后期退出目标不能重新 apply；不冒充生产掉电或代理业务测试。
+- [平台 CI 45749936885](https://github.com/alieismy/vps-tuning/actions/runs/45749936885)11/11 全部成功，准确绑定上述提交。11 份归档均下载并校验 GitHub 大小与 SHA-256，归档中目标版本为 0.2.0/VERIFIED；迁移器与目标 profile 摘要匹配冻结 bundle。
+
+| 作业范围 | 已核验证据 |
+| --- | --- |
+| 七组新装 | Debian 12/13、Ubuntu 24.04 的 x86_64/aarch64 adaptive，加 Debian 13 x86_64 legacy；实际架构、两次 boot ID 变化、17 项 sysctl 与 qdisc 回滚/再次重启恢复符合既有断言；客体安装、幂等、重配置与回滚完成 |
+| Debian 13 rc.4/rc.5 fixed 与 Debian 12 rc.5 fixed 三组迁移 | 固定公开来源、5000 Mbps/100 ms、rc.4 auto 与 rc.5 explicit buffer、1024 MiB 项目 swap 保留；来源安装后重启及两次迁移重启完成；COMPLETE、目标自身 rollback、17 项来源/重启后/目标原值一致 |
+| Debian 13 rc.4 adaptive 一组迁移 | 2C/1G、1000 Mbps/200 ms、auto、disabled swap；9 个检查点无实际 swap、项目 swap 文件或 fstab 条目；参数/profile/17 项恢复基线保持，COMPLETE 与目标自身 rollback 完成 |
+
+旧 schema 1、旧来源资产及其证据保留，不由上述结果扩大历史迁移范围。rc.6 来源分支保留但未公开、未端到端验收，不作为已验证公开承诺；Ubuntu/ARM64 迁移未新增验收范围。实际云内核、网卡和代理业务仍以[首台实机方案](first-host-migration-acceptance.md)的当日检查和用户验收为准。用户后续选定的 Lightsail 主机属于原九台之外的样本，不重写原九台部署基线。
+
+本地完整功能检查已执行；可选本地 ShellCheck 收尾因既有 fixture 的 PATH 自赋值报 SC2269，保留非零结果，未放宽规则。按 CI 方法重新提取九份未改写生产 helper 后 ShellCheck 通过，官方 Linux ShellCheck 也通过。详细限制及归档位置见项目备忘。
+
+<a id="stable-020-first-host"></a>
+
+## 首台 Lightsail 实机技术验收（2026-11-26）
+
+用户授权只执行DVT升级、既有受管系统配置及只读服务验证；两次重启由用户手动执行。未操作代理配置、数据库、证书、客户端或云恢复，未运行公网测速。恢复点为用户确认完成的迁移前手动快照，未由代理核验或演练；DVT备份及分阶段checkpoint已离机保存并校验。
+
+| 项目 | 实测结果 |
+| --- | --- |
+| 来源与目标 | Debian13/amd64、2vCPU/约939MiB；rc.4/schema4/VERIFIED → 冻结提交 `8ac7ed2d317a4c3ddf303df76d06e878ca397841` 的0.2.0/schema4/VERIFIED |
+| 固定制品 | 候选26项文件逐一匹配冻结回执；COMPLETE后安装同一bundle，安装目录24项运行资产及manifest匹配，绝对入口 `/usr/local/bin/dvt --version` 为 `controller=0.2.0 release=v0.2.0` |
+| 迁移与重启 | 原checkpoint依次到达两次重启门禁及COMPLETE；三个不同boot ID证明两次实际重启，活动登记已释放，未重建事务或手改状态 |
+| 参数与基线 | `debian13-adaptive`、1000Mbps、200ms、auto-clamped、30769152 bytes保持；来源17项原值=第一次重启后系统基线=目标保存原值 |
+| 无swap | 来源、来源退出、第一次重启后、目标应用后、第二次重启后均无活动swap；后续检查无项目swap文件/符号链接及fstab swap项，SwapTotal=0，目标state created=false/size=0 |
+| 服务与入口 | 最终迁移严格verify及新入口独立严格verify均成功；BBR/fq和受管队列核验通过，fq unit enabled/active/Result=success；x-ui active，LimitNOFILE soft/hard=65536，严格验证包含实际Xray子进程运行证据；SSH重新连接成功 |
+| 内核变化 | 原运行6.12.116，首次重启启用已安装且默认选中的6.12.118，第二次保持6.12.118；用户明确接受，代理未安装内核或修改引导。此结果不能独立归因于DVT或证明性能收益 |
+| 时间与证据 | 首次受管写入16:04:41，最终技术验收16:14:13（Asia/Singapore），两者相隔9分32秒；这是操作时间，不是实测业务中断时长。私有归档 `.tmp/local/lightsail-020-acceptance/final-evidence/` 保存最终日志、状态、boot ID、checkpoint和摘要，公开文档不记录地址或凭据 |
+
+当前结论仅为“首台DVT实机升级及技术验证通过”。客户端连接/传输/重连、面板业务操作和至少30分钟正常使用观察未执行，不记为通过；G4的业务部分、G5稳定使用和G6公开发布继续保留。无新增产品延期或扩大主机矩阵。Windows打包权限造成的prepare首次拒绝已通过root属主及文件权限修正解决，未改变冻结字节，拒绝及接续证据均保留。
+
 <a id="coverage-summary-20261031"></a>
 <a id="measurement-explanation-011-release"></a>
+
+## rc.6 开发候选验证（2026-11-25）
+
+实施与完成记录见[项目备忘](project-memo.md)，契约见[迁移实施设计](stable-migration-design.md)。W0 只读入口为 `tools/collect-migration-inventory.sh`，尚未在原九台 VPS 执行；另有用户本轮指定的 AWS 主机只读样本，见下文。本地候选不是已发布版本，不能借用 rc.5 的 CI 或真实运行记录填为 PASS。
+
+- 新迁移函数与参数反例：`tests/test_stable_migration.py`；其中 root 归属/互斥测试须在 Linux sudo 运行。
+- 历史 schema 1：`tests/fixtures/migration-rc5.sh` 为公开旧工具固定副本，旧恢复与 rc18 fixture 继续核验它；不表示当前新版接受所有历史来源。
+- 真实来源迁移：`tests/platform-vm.py --migration-source ...`，固定 installer/manifest 摘要在 `tests/migration-sources.json`。Debian13 amd64/1C1G 覆盖 rc.4 的 auto 缓冲与 rc.5 的 explicit 缓冲，Debian12 amd64/1C1G 覆盖 rc.5 兼容；均以 5000 Mbps 作为配置输入，不发送公网测速流量。来源安装后一次重启，迁移两次重启，再核验目标回滚。
+- 现有七组新装测试保留；新增路径触发条件已包含 migrator 和资产清单。ARM64 迁移未新增验收承诺。
+
+候选实现 `bb42344a3951fe1ac01a0bc50bebe9b4bb98f93d` 的 [Linux 主检查](https://github.com/alieismy/vps-tuning/actions/runs/45428196095)与[平台生命周期](https://github.com/alieismy/vps-tuning/actions/runs/45428196235)均通过。主检查包括 202 项主回归（2 项 root 用例由后继 sudo 入口覆盖）、22 项 root 恢复、9 项迁移专项、安装、PTY、原生 tc/ShellCheck。平台 10/10 项通过，七组新装归档复核目标 rc.6/VERIFIED、架构、两次重启及 17 项 sysctl 恢复；三组迁移归档复核完整基线、参数和 swap 保留，均 COMPLETE，完成真实重启和目标回滚。初轮发现的 rc.5 只读预检白名单遗漏已修复，未跳过失败场景。
+
+后继 `dc73690` 仅修正 W0 采集服务名和记录，其[主 CI](https://github.com/alieismy/vps-tuning/actions/runs/45431380963)通过；安装资产与上述实现一致。详细来源和归档位置由[项目备忘](project-memo.md)记录。正式目标 0.2.0 尚未冻结，其自身制品与迁移验证仍为 G2/G3 后续门禁。
+
+**额外 AWS 只读样本。** 用户另行指定现有低负载主机并授权只读盘点，未纳入原九台基线或授权迁移。实际为 Debian13/x86_64、2 vCPU/约 939 MiB RAM、rc.4/debian13-adaptive、1000 Mbps/200 ms/auto-clamped，无 swap。状态记录 VERIFIED，17 项原值与完整 TCP 三元组、qdisc 快照及受管文件摘要核对通过；fq 服务 enabled/active/success，实际 mq + 两个 fq 子队列，x-ui/Xray 运行时 NOFILE 65536，盘点前后 state 摘要一致。没有执行 profile verify、迁移、重启或客户端业务测试。对应 adaptive/无 swap 场景已补充下述隔离证据；实际迁移前仍须确认保持无 swap 的策略、控制台、备份、业务基线和维护授权。
+
+### 2026-11-26 adaptive / 无 swap 迁移补证
+
+测试提交 `60f919db83d08103709bb1b956eabd9ac6a83e81` 在原平台矩阵增加 Debian13/amd64、2 vCPU/1024 MiB、固定 rc.4 来源的 adaptive 迁移。新增作业在[平台运行](https://github.com/alieismy/vps-tuning/actions/runs/45739042135)通过；同一提交的[Linux 主 CI](https://github.com/alieismy/vps-tuning/actions/runs/45739042130)通过，本轮完整 CI 状态见[项目备忘](project-memo.md)。运行资产未改变。
+
+- 显式 `--swap-policy disabled`；1000 Mbps、200 ms RTT、auto-clamped 模式及来源计算的缓冲值 31686656 bytes 均保持，profile 始终为 `debian13-adaptive`，来源/目标 VERIFIED，checkpoint COMPLETE。
+- 完成来源安装后重启、两次迁移重启及目标自身 rollback；未重启时的 continue 拒绝及 COMPLETE 重入继续核验。9 个阶段检查点确认运行时无 swap、无项目 swap 文件/符号链接、无 fstab swap 条目；来源/目标 state 均为 created=false、size=0、active=false。
+- 来源 17 项原值、首次迁移重启后基线和目标保存的原值规范化一致，目标自身 rollback 后实际 sysctl 恢复通过。新归档已下载并独立复核上述状态与参数。
+- 客体实际可用内存约 967 MiB、内核 `6.12.107+deb13-amd64`，与只读 VPS 的可用内存和 cloud 内核不同；不要求两者自动缓冲数值相同。客体无代理业务，不复刻 AWS 网卡或云环境，不证明实际主机迁移、服务业务或生产稳定性。
 
 ## 2026-10-31 离线解释工具 0.1.1
 
@@ -17,9 +212,9 @@
 
 <a id="rc2-fleet-acceptance"></a>
 
-## 当前 rc.2 五台迁移与基本业务验收（2026-10-11）
+## 历史 rc.2 五台迁移与基本业务验收（2026-10-11）
 
-本节是当前五台验收结果的汇总入口，接续下方开发、发布及单台历史记录。VPS-02 于 2026-10-09 完成验收，其余四台于 2026-10-11 完成；各轮经过保留在[项目阶段备忘](project-memo.md)。历史记录中的“未迁移”“待验收”“候选未发布”描述当时状态，不覆盖本节的后继结果。
+本节保留当时五台部署的验收结果，接续下方开发、发布及单台历史记录。VPS-02 于 2026-10-09 完成验收，其余四台于 2026-10-11 完成；各轮经过保留在[项目阶段备忘](project-memo.md)。重装后的当前状态见[当前部署基线](#current-fleet-baseline)，本节不证明新部署仍使用原恢复材料。
 
 | 编号 | 提供商 | 档位／带宽 | 来源版本 | 最终受管版本／入口 | TCP 恢复来源 | 迁移／状态 | 严格 x-ui 验证 | 基本业务验收 |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
@@ -42,16 +237,16 @@
 
 | 工作范围 | 判据与当前状态 | 后续处理 |
 | --- | --- | --- |
-| 本次五台升级 | 固定资产、来源与恢复条件、PREPARED、旧版退出、两次重启、目标验证、入口及基本业务确认；已完成 | 保留逐台证据，不因历史矩阵空项重跑升级 |
+| 历史五台 rc.2 升级 | 当时的固定资产、恢复、迁移和基本业务确认已完成 | 保留历史证据；当前重装状态见[部署基线](#current-fleet-baseline) |
 | 发布后文档收尾 | 当前验收记录、中英文入口、发布／验证指针一致，历史状态可辨，文档检查通过，运行资产不变 | 只更新相关文档；本地检查与后续提交／CI 状态分别记录 |
-| rc.5 版本交付 | PR/主线/tag CI、Linux PTY、root 恢复、七平台归档、Pre-release 与 26 项公开回验通过，见[rc.5 发布验证](#rc5-release-validation) | 五台继续 rc.2，存量迁移、真实业务和性能未验收 |
-| rc.4 版本交付 | PR CI、Linux PTY、七组平台归档、合并、tag CI、Pre-release 与 26 项公开回验；已完成，见[rc.4 发布验证](#rc4-release-validation) | 五台主机保持 rc.2；实机菜单、存量迁移和人工终端渲染未验收，不因发布自动启动 |
-| rc.3 版本交付 | PR CI、七组平台归档、合并、tag CI、Pre-release 与 26 项公开回验；已完成，见[rc.3 发布验证](#rc3-release-validation) | `0.2.0-rc.2 → 0.2.0-rc.3` 实机迁移和人工终端渲染矩阵需另行授权，不因发布自动启动 |
-| 稳定版或扩展平台 | 结合明确支持范围，评审 T1–T10 及生命周期／失败场景要求，并将当前 CI、隔离 VM 和实机证据逐项映射 | 既有稳定版要求保留；本轮不批准削减门槛、不将预发行升级为稳定版 |
+| rc.5 版本交付 | PR/主线/tag CI、Linux PTY、root 恢复、七平台归档、Pre-release 与 26 项公开回验通过，见[rc.5 发布验证](#rc5-release-validation) | 未新增 rc.5 实机迁移、业务或性能验收 |
+| rc.4 版本交付 | 固定制品和平台证据见[rc.4 发布验证](#rc4-release-validation)；本轮新增用户确认的新部署基线 | 重新安装不等于历史跨版迁移、全部恢复场景或性能验收 |
+| rc.3 版本交付 | 固定制品和七组平台记录已完成，见[rc.3 发布验证](#rc3-release-validation) | 保留历史范围，不再据此描述当前主机版本 |
+| 首次正式版 | 按[新验收基线 G1–G6](#stable-release-gates)映射候选、隔离环境和代表性实机证据 | T1–T10 发布门槛已撤销；新门禁未完成，不将 rc.5 直接改为正式版 |
 | 性能、判据与整形研究 | 需要可复现症状或明确研究／性能主张、独立环境、预算和停止条件 | 按默认验收路径的研究边界处理；判据校准维持[已延后决定](knee-calibration-design.md#131-延后决定) |
 | 长期稳定性与整机还原演练 | 本次无完整验收证据 | 单独确定观察或演练范围，不作为已闭合迁移的补做指令 |
 
-下方历史表中的 T 编号不是 VPS 编号，不能按顺序或相同规格直接对应。回填通过须同时核对目标环境、操作范围、版本／资产及证据层级；旧记录和待执行项保留，新证据以绑定版本的后继记录补充。首次稳定版的最终适用矩阵和接受条件仍需另行确认，本轮只澄清范围。
+下方历史表中的 T 编号不是当前 VPS 编号，不能按顺序或相同规格直接对应。旧结果保持原版本和证据层级；新候选在 G1–G6 下补充记录，不继续回填已退役的 T1–T10 表。
 
 <a id="rc5-release-validation"></a>
 
@@ -361,11 +556,11 @@ shellcheck -x \
   experiments/htb-aggregate/tests/static-check.sh
 ```
 
-当前主程序发布后必须从公开 Release 下载清单内 24 项运行资产、installer 和清单共 26 个资产，在与仓库不同的独立临时目录复核 installer/manifest 固定摘要并对全部 24 个 manifest 条目执行 `sha256sum -c SHA256SUMS`。五个实验脚本按清单相对路径放入 `experiments/htb-aggregate/`；GitHub 上传资产使用 basename 平铺。公开重下载未完成时，不得把远程资产验证标为通过；发布结果以实际 Release 和后续核验记录为准。历史 rc.18/rc.19 的 19 资产、17 清单项数量保留于各自日期化记录。
+主程序发布后必须从公开 Release 下载该版本 `SHA256SUMS` 列出的全部运行资产，以及 installer 和清单本身，在与仓库不同的独立临时目录复核 installer/manifest 固定摘要，并对全部 manifest 条目执行 `sha256sum -c SHA256SUMS`。0.3.0-rc.2 为25项运行资产、合计27项；冻结0.2.0的24项运行资产、合计26项仍属于其自身版本合同。五个实验脚本按清单相对路径放入 `experiments/htb-aggregate/`；GitHub 上传资产使用 basename 平铺。公开重下载未完成时，不得把远程资产验证标为通过；发布结果以实际 Release 和后续核验记录为准。历史 rc.18/rc.19 的 19 资产、17 清单项数量保留于各自日期化记录。
 
 ## 首发目标机矩阵
 
-下表保留早期稳定版规划的目标和当时版本的结果，不是当前 rc.2 五台迁移的状态表。其稳定版要求尚未由本轮验收全部满足，也未被本次文档收尾取消；适用范围见[当前门禁](#current-validation-gates)。没有对应目标与版本的真实 VPS 证据，不得把状态改为“通过”。
+下表已于 2026-11-24 按用户决定退役，仅保留早期规划和当时版本结果，不再作为首次正式版门槛或现网主机清单。表中的“首要门槛”“待执行”等均属历史语境，不要求补做，也不改写为通过。当前要求见[首次正式版验收基线](#stable-release-gates)。
 
 | ID | 系统 | 资源 | 磁盘/根文件系统 | 端口 | 内核基线 | 定位 | 状态 |
 |---|---|---|---:|---:|---|---|---|
@@ -380,7 +575,7 @@ shellcheck -x \
 | T9 | Debian 12 | 1C512MB | 以实机为准 | 200 Mbps | `6.1.x`，以实机为准 | 最小内存边界 | 待执行 |
 | T10 | Debian 13 | 1C512MB | 以实机为准 | 200 Mbps | `6.12.x`，以实机为准 | 最小内存系统兼容 | 待执行 |
 
-T1、T2 必须通过才能发布首个稳定版；T3、T4 是 Debian 13 稳定版门槛；T5、T6 用于确认 100–1000 Mbps 输入边界，不能用 200 Mbps 的结果代替。T7、T8 用于证明同一 `1c2g` 兼容 profile 在 2 vCPU 下的完整生命周期；T9、T10 用于证明 512 MiB 的缓冲截断、journald、swap 和 3X-UI 生命周期。本地 fixture 不能替代目标机证据。这些门槛验证的是生命周期、恢复和业务可用性，不要求在每台目标机重跑 TcpQuality、HTB reference、candidate sweep 或 A/B/A；只有发布说明准备作出相应性能或整形主张时，才另行要求 L4 研究证据。
+历史规划分别用 T1/T2 覆盖 Debian 12、T3/T4 覆盖 Debian 13、T5/T6 覆盖 100–1000 Mbps 输入、T7/T8 覆盖 2 vCPU、T9/T10 覆盖 512 MiB。这些固定主机要求已由 G1–G6 替代；生命周期、恢复、资源边界和业务可用性仍按当前能力范围验证。性能研究继续以明确主张和独立授权为前提。
 
 上述目标机结果绑定测试时日志中的具体版本与 SHA-256。rc.18 不改变 rc.17 写入的 17 个 sysctl、swap、journald、NOFILE、预算或迁移状态契约，但会修正 `mq 0:` 的 qdisc 句柄处理，且 profile 版本和哈希已经变化，不能继承为 rc.18 目标机通过结论。当前环境没有目标 VPS 的 SSH 凭据，rc.18 最终哈希的首次生命周期、rc.17→rc.18 迁移、真实 OCI `mq 0:` 应用/回滚、重启持久性和真实代理链路均不能由本地或 CI fixture 冒充。
 
@@ -399,7 +594,7 @@ rc.18 保持 rc.17/rc.16/rc.15/rc.14/rc.13/rc.12/rc.11/rc.10 的该矩阵。跨�
 
 ## 每台目标机的生命周期矩阵
 
-下表保留历史 T1–T10 的完整生命周期验证记录。实施获准的目标矩阵时，每行须按适用范围回填“通过/失败/不适用”、执行时间、脚本 SHA-256 和脱敏证据路径；任一失败保留退出码和错误输出。它不是当前五台迁移的逐项欠账：M13/M15 等主动测量按研究条件另行授权，M6/M9–M11/M16–M18 等额外操作不能仅因旧表空项就要求在业务机重复执行。当前已完成范围见[五台验收记录](#rc2-fleet-acceptance)，未覆盖的功能仍保留证据缺口。
+下表保留退役 T1–T10 矩阵的历史生命周期记录。M 编号可用于定位既有测试意图，但历史空项不再构成补做要求；新候选按 G1–G6 记录版本、摘要、环境和结果。M13/M15 等主动测量仍按研究条件另行授权，恢复和故障注入优先使用隔离环境。历史已完成范围见[rc.2 验收记录](#rc2-fleet-acceptance)，当前部署见[最新基线](#current-fleet-baseline)。
 
 | 阶段 | 操作 | 关键判据 | T1 | T2 | T3 | T4 | T5 | T6 | T7 | T8 | T9 | T10 |
 |---|---|---|---|---|---|---|---|---|---|---|---|---|

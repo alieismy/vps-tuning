@@ -1,14 +1,18 @@
 # VPS Tuning
 
+**[v0.3.0 — 首次正式版](https://github.com/alieismy/vps-tuning/releases/tag/v0.3.0)** 已于 2026-12-01 发布并设为 Latest。正式版以公开的 v0.3.0-rc.2 为基线，包含 Ubuntu 26.04 LTS 新装支持及恢复、安装修复，并补齐公开 RC 到正式版的升级路径；保留现有 BBR + fq 调优策略。固定制品与范围见[发布说明](docs/releases/v0.3.0.md)，公开下载、安装、显式跨线更新及迁移结果见[发布验证](docs/validation.md#stable-030-public-release)。
+
+[0.2.0 冻结候选](docs/releases/v0.2.0.md)及未公开的 0.3.0-rc.1 保留历史效力，不纳入直接迁移来源。已公开的旧 tag、Release 和资产保持不变；已有部署按下方[升级与回滚](#升级与回滚)选择适用路径。
+
 [English](README.md) | 简体中文
 
-[![Pre-release](https://img.shields.io/github/v/release/alieismy/vps-tuning?include_prereleases&filter=v*)](https://github.com/alieismy/vps-tuning/releases)
+[![Release](https://img.shields.io/github/v/release/alieismy/vps-tuning?filter=v*)](https://github.com/alieismy/vps-tuning/releases/latest)
 [![shell-static-checks](https://github.com/alieismy/vps-tuning/actions/workflows/shellcheck.yml/badge.svg?branch=master)](https://github.com/alieismy/vps-tuning/actions/workflows/shellcheck.yml)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 
 为 Linux VPS 提供主机网络诊断、有预算的公共 iperf3 自动测量，以及可验证、可回滚的 BBR + fq 配置。测量无需先应用调优或自建对端；临时 HTB 速率阶梯实验用于观察发送速率与重传的关系。
 
-**当前预发行版：[`v0.2.0-rc.5`](https://github.com/alieismy/vps-tuning/releases/tag/v0.2.0-rc.5)（2026-11-23 UTC），尚无正式版。** 已有 DVT 受管状态的主机须先完成跨版本迁移，才能在新版本下执行受管动作，见[升级与回滚](#升级与回滚)。
+**安装前核对平台、来源版本和恢复条件。** 已有受管状态须按支持范围迁移；Ubuntu 的 0.3.0-rc.2 状态须先用固定旧版恢复退出再新装，见[升级与回滚](#升级与回滚)。
 
 ## 功能与边界
 
@@ -27,7 +31,7 @@
 
 | 能力 | 前置条件 |
 |---|---|
-| 持久配置 | Debian 12/13 或 Ubuntu 24.04 LTS，`x86_64`/`aarch64`，原生 systemd；至少 1 个逻辑 CPU、384 MiB RAM；实际可用的 BBR/fq、常规默认路由和可恢复 qdisc |
+| 持久配置 | Debian 12/13 或 Ubuntu 24.04/26.04 LTS，`x86_64`/`aarch64`，原生 systemd；至少 1 个逻辑 CPU、384 MiB RAM；实际可用的 BBR/fq、常规默认路由和可恢复 qdisc |
 | 独立诊断 | Linux、Python 3.9+ 和可用的系统观察命令；无需 root，不可读取项显示 unavailable |
 | 独立测量 | Python 3.9+、Bash、iperf3、iproute2、jq、awk、GNU coreutils、util-linux；实际执行需要 root 和共享预算账本；不按发行版或 CPU/RAM 档位拒绝 |
 | 临时 HTB | 满足测量依赖，另需 HTB/fq、显式接口及完整恢复能力；mq、clsact、ingress、额外 class/filter 或未知 fq 参数会被拒绝 |
@@ -48,30 +52,30 @@
 
 ### 安装
 
-在 root shell 中执行（`id -u` 应为 `0`）。以下命令完整下载固定 `v0.2.0-rc.5` 安装器，验证 SHA-256 后运行；`--no-launch` 只安装，不执行调优或测速。
+以下用于没有 DVT 受管状态的新装主机。在 root 的 Bash 会话中执行：从固定 `v0.3.0` Release 下载安装器，先核对 SHA-256，再安装。已有状态的主机先按[迁移指南](docs/migration.md#migration-v030)准备独立目标入口，保留旧版恢复入口。
 
 ```bash
 (
   set -Eeuo pipefail
-  dvt_i="$(mktemp)"
-  trap 'rm -f -- "$dvt_i"' EXIT
+  test "$(id -u)" -eq 0
+  test ! -e /var/lib/proxy-vps-tuning/state.json
+  test ! -L /var/lib/proxy-vps-tuning/state.json
+  dvt_install_dir="$(mktemp -d)"
+  trap 'rm -rf -- "$dvt_install_dir"' EXIT
   curl --fail --show-error --silent --location \
     --proto '=https' --proto-redir '=https' \
-    --connect-timeout 15 --max-time 120 \
-    -o "$dvt_i" \
-    https://github.com/alieismy/vps-tuning/releases/download/v0.2.0-rc.5/install.sh
+    --connect-timeout 15 --max-time 120 --max-redirs 5 --remove-on-error \
+    --output "$dvt_install_dir/install.sh" \
+    'https://github.com/alieismy/vps-tuning/releases/download/v0.3.0/install.sh'
   printf '%s  %s\n' \
-    'de7967a738fb28d0da24ff70b7928f32aee6d0ad7965d938d4152e2903f0ada0' \
-    "$dvt_i" | sha256sum -c -
-  bash "$dvt_i" --no-launch
+    'e2eb37e237333501291e13eb628d021197cadd3f238efeffaa0f38e74bf9afe5' \
+    "$dvt_install_dir/install.sh" | sha256sum -c -
+  bash "$dvt_install_dir/install.sh" --no-launch
+  test "$(dvt --version)" = 'controller=0.3.0 release=v0.3.0'
 )
 ```
 
-只有命令成功退出后才继续。安装器会校验固定 manifest 和全部运行资产，提供 `/usr/local/bin/dvt`；内容不符时拒绝覆盖。下载不会回退到可变分支、`latest` 或第三方镜像，不采用未经校验的 `curl | bash`。
-
-```bash
-dvt --version
-```
+安装器会核对内置的固定 `SHA256SUMS` 摘要及全部 25 项运行文件。`--no-launch` 只安装入口，不执行调优或测速；成功后 `dvt --version` 应输出 `controller=0.3.0 release=v0.3.0`。需要手动下载或离线安装时，见[操作指南](docs/usage.md)及[完整 bundle 校验步骤](docs/releases/v0.3.0.md#固定候选制品)。
 
 ### 路径 A：只诊断或独立测量
 
@@ -158,7 +162,22 @@ env REQUIRE_PROXY_SERVICE=1 PROXY_SERVICE_UNITS='x-ui.service' dvt verify
 
 ## 升级与回滚
 
-**更新文件入口、迁移 managed state 和业务验收是不同步骤。** 已受管主机要在新版本下执行受管动作，须先通过跨版本迁移及原值完整性门禁：由**旧版固定 Release**按自身状态核验和恢复，再按 checkpoint 完成两次人工重启及目标版本 apply/verify。Ubuntu 和超过 1000 Mbps 的端口仍不在迁移器范围内，新安装支持不扩大迁移支持。当前操作及历史版本附录见[迁移指南](docs/migration.md)。
+**更新文件入口、迁移受管状态（managed state）和业务验收是不同步骤。** 已有状态先准备独立目标入口，不提前替换唯一的旧版恢复入口。按来源选择以下路径，完整操作见[迁移指南](docs/migration.md#migration-v030)。
+
+| 来源 | 进入 v0.3.0 的路径与边界 |
+|---|---|
+| Debian 12/13，同 profile 的 `0.2.0-rc.4`、`0.2.0-rc.5`、`0.3.0-rc.2` | 支持 checkpoint（迁移检查点）流程；由**旧版固定 Release**恢复，保留配置意图、原始恢复值和两次人工重启门禁 |
+| Ubuntu 24.04/26.04 的 `0.3.0-rc.2` | [固定旧版恢复退出后新装](docs/migration.md#ubuntu-rc2-fresh-install)；不走自动 checkpoint，不改写旧 state 版本；退出后重启的实际基线作为新安装基线 |
+| 冻结 `0.2.0` | 不支持直接迁移；[限定退出后新装路径](docs/migration.md#frozen-020-exit-fresh)仅适用于已选定并完成只读资格盘点的代表主机，不能推广到其他同规格主机；完整条件以链接契约为准 |
+| 未公开的 `0.3.0-rc.1`、跨 OS/profile 或其他未列来源 | 不在直接迁移承诺内；未公开 `0.2.0-rc.6` 仅保留代码兼容，不新增来源验收承诺 |
+
+对上表受支持的公开来源检查正式目标时，显式指定版本；以下命令只读，不迁移状态、不应用配置或重启。未公开的冻结 `0.2.0` 使用已保存的本地 bundle 和限定退出流程：
+
+```bash
+dvt update --target v0.3.0
+```
+
+已运行与本次 Release **完全相同的 0.3.0 制品**的主机，无需因正式发布再次 apply、迁移或重启。目标回滚不等于自动降级，仍须满足对应恢复条件。
 
 只有恢复条件完整、入口版本与状态相符时才执行 `dvt rollback`。普通回滚默认保留项目创建的 swap；确需清理时，先确认内存余量，再按[回滚说明](docs/usage.md#回滚)显式 purge。失败保留 state、checkpoint、备份和 ledger；不手工删状态、猜原值或用新版覆盖旧状态。
 
@@ -186,15 +205,17 @@ env REQUIRE_PROXY_SERVICE=1 PROXY_SERVICE_UNITS='x-ui.service' dvt verify
 
 ## 验证状态与已知限制
 
-- `v0.2.0-rc.5` 为 Pre-release，固定资产已完成公开下载回验。持久配置支持 Debian 12/13、Ubuntu 24.04 LTS 的 x86_64/ARM64 主机；独立诊断和测量按实际 Linux 能力检查。
-- 截至 2026-10-11，五台 Debian 13 VPS 已完成 rc.2 迁移和入口安装，均为 `COMPLETE / VERIFIED`、严格 x-ui 验证零警告；面板、真实代理业务及重连由用户逐台确认通过。四台采用新恢复基线、一台采用同部署历史证据，详见[五台验收记录](docs/validation.md#rc2-fleet-acceptance)。这不证明量化性能收益或长期稳定性；五台仍为 rc.2，rc.3/rc.4 尚未在这些主机上迁移或验证。
-- 七组隔离客体生命周期覆盖 Debian 12/13、Ubuntu 24.04 的 x86_64/ARM64 adaptive，以及 Debian 13 x86_64 legacy；包括真实客体重启、幂等、重配置与恢复。ARM64 使用 ARM runner 上的 QEMU/TCG，不能替代特定云厂商硬件验收。
+- **正式发布与公开路径已完成。** [G1–G6](docs/validation.md#stable-release-gates)已闭合；准确发布提交与 tag 的 Linux CI、27 项公开资产下载校验、公开安装、显式跨线 update、迁移及目标恢复均通过，详见[发布验证](docs/validation.md#stable-030-public-release)。
+- **工程与隔离验证已完成。** 九组新装、五组 Debian 固定来源迁移、两组 Ubuntu rc.2 退出后新装共 [16 组作业](docs/validation.md#stable-030-candidate)通过，另有一组[冻结 0.2.0 限定退出后新装](docs/validation.md#frozen-020-exit-fresh-validation)通过；原始归档已核验。ARM64 的 QEMU/TCG 只提供功能证据，不替代特定云硬件或业务验收。
+- **代表主机验收已完成。** 准确 0.3.0 制品通过两次重启、严格服务核验及 30 分钟正常使用观察；七份系统采样和终点核验通过，客户端连接/传输/重连、必要面板操作及全程使用正常由用户报告确认。证据层级见[实机记录](docs/validation.md#stable-030-real-host)，有限窗口不证明长期稳定或性能提升。
+- **发布不代表全量现网升级。** 2026-11-24 的[九台 rc.4 部署基线](docs/validation.md#current-fleet-baseline)和 2026-10-11 的[五台 rc.2 验收](docs/validation.md#rc2-fleet-acceptance)保持原版本效力，不回写为 0.3.0 通过；其他主机按各自来源和恢复条件安排采用。
+- **已接受的剩余限制仍保留。** 短窗口 HTB 曾发生一次无效窗口拒绝，根因未知；真实内核 swap 异常和真实多接口采集失败的故障注入覆盖不足。现有阈值、所有权、失败保全及完整集合守卫不变，详见[R1–R3 风险处置](docs/releases/v0.3.0-release-readiness.md#剩余风险与建议处置)。
 - 公共 IPv4 自动测量、临时 HTB 正常与信号中断恢复有有限 VPS 证据。完整低速扫描曾获得 15 个样本、11 个有效，整轮仍为 `INSUFFICIENT_EVIDENCE`，尚未证明可靠 policer（流量监管）拐点或代理收益。
-- 主要业务验证场景为原生 systemd 的 3X-UI/Xray/VLESS + REALITY + TCP；已记录基线为 3X-UI v3.4.2、Xray-core v26.6.27，其他版本需单独验证。Docker、策略路由、TProxy、网关和复杂 qdisc 的持久配置不在当前支持范围。
+- 主要业务验证场景为原生 systemd 的 3X-UI/Xray/VLESS + REALITY + TCP；历史记录包括 3X-UI v3.4.2、Xray-core v26.6.27，不能据此推定其他业务版本均已验收。Docker、策略路由、TProxy、网关和复杂 qdisc 的持久配置不在当前支持范围。
 - 1–10000 Mbps 是参数范围；更广泛公网平台、IPv6、高速、特定大资源硬件及业务性能仍有未验收项。
 - 仓库原名 `debian-vps-tuning`，2026-10-10 改为现名，旧链接会自动跳转到本仓库；`dvt` 命令、发布资产文件名、安装路径和受管状态路径均保持不变。本版运行资产保留已验证的旧仓库常量，安装器和总控通过 GitHub 重定向访问新仓库；不要在同一账户下重新创建旧名仓库，以免使这些重定向失效。
 
-各版本的变化见 [Releases](https://github.com/alieismy/vps-tuning/releases) 和 [CHANGELOG](CHANGELOG.md)。固定提交、历史失败和详细边界见[平台矩阵](docs/platform-support.md)、[运行证据](docs/validation.md)和[当前发布说明](docs/releases/v0.2.0-rc.5.md)。
+各版本的变化见 [Releases](https://github.com/alieismy/vps-tuning/releases) 和 [CHANGELOG](CHANGELOG.md)。固定提交、历史失败和详细边界见[平台矩阵](docs/platform-support.md)、[运行证据](docs/validation.md)和[当前发布说明](docs/releases/v0.3.0.md)。
 
 ## 文档导航
 
@@ -209,7 +230,7 @@ env REQUIRE_PROXY_SERVICE=1 PROXY_SERVICE_UNITS='x-ui.service' dvt verify
 | 高级显式测量与研究入口 | [高级测量](docs/advanced-measurement.md) |
 | 设计与验证证据 | [设计范围](docs/design-scope.md) · [验证说明](docs/validation.md) |
 | 固定 profile 的离线校准 | [实测校准](docs/measured-calibration.md)；不测速、不应用，暂不接受 adaptive |
-| 版本变化 | [发布记录](docs/releases/) |
+| 版本变化 | [发布记录](docs/releases/) · [v0.3.0 文档修订](docs/releases/docs-v0.3.0.1.md) |
 
 ## 帮助、贡献与安全报告
 
