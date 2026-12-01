@@ -22,7 +22,9 @@ def main():
     parser.add_argument('--platform', choices=['debian12', 'debian13', 'ubuntu2404', 'ubuntu2604'], required=True)
     parser.add_argument('--arch', choices=['amd64', 'arm64'], required=True)
     parser.add_argument('--resource-profile', choices=['adaptive', 'legacy'], default='adaptive')
-    parser.add_argument('--migration-source', choices=['0.2.0-rc.4', '0.2.0-rc.5'])
+    parser.add_argument('--migration-source', choices=['0.2.0-rc.4', '0.2.0-rc.5', '0.3.0-rc.2'])
+    parser.add_argument('--ubuntu-release-upgrade-source', choices=['0.3.0-rc.2'],
+                        help='verify old-version restore and fresh target apply on the same Ubuntu release')
     parser.add_argument('--verify-public-release', action='store_true',
                         help='also verify the checkout-pinned public installer and read-only update in the migration guest')
     args = parser.parse_args()
@@ -33,6 +35,12 @@ def main():
             parser.error('migration fixture requires Debian amd64')
         if args.resource_profile == 'adaptive' and (args.platform != 'debian13' or args.migration_source != '0.2.0-rc.4'):
             parser.error('adaptive no-swap migration fixture requires Debian 13 rc.4')
+    if args.ubuntu_release_upgrade_source:
+        if args.migration_source or args.verify_public_release:
+            parser.error('Ubuntu restore/fresh-apply is separate from checkpoint migration and public-release verification')
+        if args.platform not in ('ubuntu2404', 'ubuntu2604') or args.resource_profile != 'adaptive':
+            parser.error('Ubuntu restore/fresh-apply requires an Ubuntu adaptive profile')
+    source_version = args.migration_source or args.ubuntu_release_upgrade_source
     work = ROOT / '.tmp/platform-vm'
     work.mkdir(parents=True, exist_ok=False)
     evidence = work / 'evidence'
@@ -151,7 +159,10 @@ touch /root/dvt-cloud-ready''']]
         path = evidence / (name + '.log')
         try:
             with path.open('wb') as log:
-                guest_command = 'bash /root/dvt-bundle/tests/' + ('migration-guest.sh' if args.migration_source else 'platform-guest.sh') + ' ' + name
+                guest_script = ('migration-guest.sh' if args.migration_source else
+                                'ubuntu-release-upgrade-guest.sh' if args.ubuntu_release_upgrade_source else
+                                'platform-guest.sh')
+                guest_command = 'bash /root/dvt-bundle/tests/' + guest_script + ' ' + name
                 if args.migration_source:
                     guest_command += ' ' + args.resource_profile
                     if args.verify_public_release:
@@ -175,14 +186,15 @@ touch /root/dvt-cloud-ready''']]
         names = [line.split('  ', 1)[1] for line in (ROOT / 'SHA256SUMS').read_text().splitlines()]
         bundle = work / 'bundle.tar'
         run(['tar', '-cf', str(bundle), 'install.sh', 'SHA256SUMS', 'tests/platform-guest.sh',
-             'tests/platform-htb-native.py', 'tests/migration-guest.sh', *names], cwd=ROOT)
+             'tests/platform-htb-native.py', 'tests/migration-guest.sh',
+             'tests/ubuntu-release-upgrade-guest.sh', *names], cwd=ROOT)
         with bundle.open('rb') as f:
             run(ssh + ['mkdir /root/dvt-bundle && tar --no-same-owner -xf - -C /root/dvt-bundle'], stdin=f)
-        if args.migration_source:
+        if source_version:
             source_dir = work / 'source'
             source_dir.mkdir()
-            pins = json.loads((ROOT / 'tests/migration-sources.json').read_text())[args.migration_source]
-            base_url = 'https://github.com/alieismy/vps-tuning/releases/download/v' + args.migration_source + '/'
+            pins = json.loads((ROOT / 'tests/migration-sources.json').read_text())[source_version]
+            base_url = 'https://github.com/alieismy/vps-tuning/releases/download/v' + source_version + '/'
             def download(name, expected):
                 target = source_dir / name
                 target.parent.mkdir(parents=True, exist_ok=True)
@@ -194,7 +206,7 @@ touch /root/dvt-cloud-ready''']]
                 digest, name = line.split('  ', 1)
                 assert not Path(name).is_absolute() and '..' not in Path(name).parts
                 download(name, digest)
-            (source_dir / 'VERSION').write_text(args.migration_source)
+            (source_dir / 'VERSION').write_text(source_version)
             (evidence / 'source-pins.json').write_text(json.dumps(pins, indent=2))
             source_bundle = work / 'source.tar'
             run(['tar', '-cf', str(source_bundle), '-C', str(source_dir), '.'])
@@ -207,7 +219,12 @@ touch /root/dvt-cloud-ready''']]
             phase('target-apply')
             reboot()
             phase('target-verified')
-            result_label = 'fixed-source migration, three real guest reboots and target rollback'
+            if args.ubuntu_release_upgrade_source:
+                reboot()
+                phase('after-target-rollback-reboot')
+                result_label = 'fixed Ubuntu source restore/fresh target apply, four real guest reboots and target rollback'
+            else:
+                result_label = 'fixed-source migration, three real guest reboots and target rollback'
         else:
             phase('apply')
             reboot()

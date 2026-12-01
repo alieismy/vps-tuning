@@ -672,6 +672,16 @@ grep -Fq '升级检查通过；系统配置未修改。' <<<"$update_output" ||
 if grep -Eq '(^|:)(rollback|apply)( |:|$)' "$update_log"; then
   fail 'read-only update invoked a mutating action'
 fi
+STATE_PROFILE='ubuntu2604-adaptive'
+STATE_VERSION='0.3.0-rc.2'
+resolve_update_release() { UPDATE_TAG_SELECTED='v0.3.0'; }
+: >"$update_log"
+update_output="$(run_update)"
+[ "$(<"$update_log")" = "$expected_update_log" ] || fail 'Ubuntu update changed the read-only sequence'
+grep -Fq 'Ubuntu 不支持 checkpoint 迁移' <<<"$update_output" || fail 'Ubuntu update lost the exit/reinstall boundary'
+if grep -Fq '运行目标总控 migrate prepare' <<<"$update_output"; then
+  fail 'Ubuntu update incorrectly advertised checkpoint migration'
+fi
 unset UPDATE_TEST_LOG
 
 printf 'controller checks passed\n'

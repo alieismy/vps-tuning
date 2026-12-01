@@ -56,6 +56,13 @@ for source_version in 0.2.0-rc.4 0.2.0-rc.5 0.2.0-rc.6; do validate_migration_ed
 for source_version in 0.2.0 0.3.0-rc.1 0.3.0-rc.2; do
   result=0; (validate_migration_edge) || result=$?; [ "$result" = 2 ]
 done
+TOOL_VERSION=0.3.0; target_version=$TOOL_VERSION
+for source_version in 0.2.0-rc.4 0.2.0-rc.5 0.2.0-rc.6 0.3.0-rc.2; do validate_migration_edge; done
+for source_version in 0.2.0 0.3.0-rc.1 0.3.0 0.3.1 0.4.0-rc.1; do
+  result=0; (validate_migration_edge) || result=$?; [ "$result" = 2 ]
+done
+source_version=0.3.0-rc.2; target_version=0.3.1
+result=0; (validate_migration_edge) || result=$?; [ "$result" = 2 ]
 ''')
 
     def freeze(self, data, extra='', expected=0):
@@ -80,6 +87,15 @@ systemctl() { echo loaded; }
         result = json.loads(self.freeze(state()).stdout)
         self.assertEqual(result, dict(port=5000, rtt=100, buffer='auto', swap_policy='create',
                                       swap_mib=1024, proxy_unit='x-ui.service'))
+
+    def test_rc2_source_preserves_explicit_intent(self):
+        data = state()
+        data['script_version'] = '0.3.0-rc.2'
+        data['network']['buffer_mode'] = 'explicit'
+        result = json.loads(self.freeze(data, 'source_version=0.3.0-rc.2').stdout)
+        self.assertEqual(result, dict(port=5000, rtt=100, buffer='16777216',
+                                      swap_policy='create', swap_mib=1024,
+                                      proxy_unit='x-ui.service'))
 
     def test_explicit_buffer_and_unknown_swap_require_choice(self):
         data = state(); data['swap']['created_by_script'] = False

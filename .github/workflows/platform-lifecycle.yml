@@ -10,6 +10,7 @@ on:
       - 'tools/profile-template.sh.in'
       - 'tests/platform-*'
       - 'tests/migration-*'
+      - 'tests/ubuntu-release-upgrade-guest.sh'
       - 'dvt-migrate.sh'
       - 'SHA256SUMS'
       - '.github/workflows/platform-lifecycle.yml'
@@ -67,6 +68,9 @@ jobs:
           - platform: debian13
             source: 0.2.0-rc.5
             resource: legacy
+          - platform: debian13
+            source: 0.3.0-rc.2
+            resource: legacy
           - platform: debian12
             source: 0.2.0-rc.5
             resource: legacy
@@ -88,6 +92,34 @@ jobs:
         if: always()
         with:
           name: migration-${{ matrix.platform }}-${{ matrix.source }}-${{ matrix.resource }}
+          path: .tmp/platform-vm/evidence/
+          retention-days: 14
+
+  ubuntu-release-upgrade:
+    if: ${{ !inputs.verify_public_release }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - platform: ubuntu2404
+            arch: amd64
+          - platform: ubuntu2604
+            arch: arm64
+    runs-on: ${{ matrix.arch == 'arm64' && 'ubuntu-24.04-arm' || 'ubuntu-24.04' }}
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install isolated Ubuntu runner
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y qemu-system-x86 qemu-system-arm qemu-efi-aarch64 qemu-utils cloud-image-utils
+          if test -e /dev/kvm; then sudo chmod a+rw /dev/kvm; fi
+      - name: Verify fixed Ubuntu RC restore and fresh formal target
+        run: python3 tests/platform-vm.py --platform '${{ matrix.platform }}' --arch '${{ matrix.arch }}' --resource-profile adaptive --ubuntu-release-upgrade-source 0.3.0-rc.2
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ubuntu-release-upgrade-${{ matrix.platform }}-${{ matrix.arch }}-rc2
           path: .tmp/platform-vm/evidence/
           retention-days: 14
 

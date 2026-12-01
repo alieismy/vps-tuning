@@ -50,7 +50,7 @@ PY
 verify_public_update() {
   local release_tag installer_sha suffix
   release_tag="$(sed -n "s/^RELEASE_TAG='\([^']*\)'$/\1/p" install.sh)"
-  [[ "$release_tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+-rc\.[0-9]+$ ]]
+  [[ "$release_tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-rc\.[0-9]+)?$ ]]
   public_readonly_snapshot before
   curl --fail --show-error --silent --location --proto '=https' --proto-redir '=https' \
     --connect-timeout 15 --max-time 120 --max-redirs 5 --remove-on-error \

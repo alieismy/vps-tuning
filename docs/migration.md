@@ -1,8 +1,8 @@
 # 升级、旧状态与历史恢复
 
-本页当前目标为 `v0.3.0-rc.2` Pre-release 制品。发布状态见 [GitHub Release](https://github.com/alieismy/vps-tuning/releases/tag/v0.3.0-rc.2)，准确版本验证与公开下载回验见[统一验证记录](validation.md#rc2-030-release-validation)；新装见 [README](../README.zh-CN.md#安装)，版本范围见[rc.2 说明](releases/v0.3.0-rc.2.md)。历史目标的范围、命令与摘要保留，不直接换版本号套用。
+当前首次正式目标为 **尚未发布的 `v0.3.0` 候选**，以公开0.3.0-rc.2为基线。范围、准确本地制品及验证状态见[候选说明](releases/v0.3.0.md)和[验证记录](validation.md#stable-030-candidate)。本轮授权实现、开发分支提交推送及隔离验证，不操作真实VPS或公开发布；下面维护步骤是获授权操作者后续使用的流程，不构成本轮执行授权。0.3.0尚无公开下载入口，不能使用其Release URL安装或在线update。公开rc.2及更早目标的命令、摘要保留原效力，不直接替换版本号套用。
 
-**历史问题（2026-10-04）：** 已发布 rc.1 的目标 profile 会把旧 schema 4 的版本不一致报告为笼统状态错误；旧版 verify 成功不能解除此拒绝。[rc.2 预发行版](releases/v0.2.0-rc.2.md)修复只读预检，仍保留恢复完整性门禁。当前 rc.2 仍保留原值完整性门禁；下方历史 rc.5 及更早目标的固定资产说明仅用于接续原任务，不替代 rc.2 的准确版本验证。
+**历史问题（2026-10-04）：** 已发布 rc.1 的目标 profile 会把旧 schema 4 的版本不一致报告为笼统状态错误；旧版 verify 成功不能解除此拒绝。[rc.2 预发行版](releases/v0.2.0-rc.2.md)修复只读预检，仍保留恢复完整性门禁。当前正式候选继续保留原值完整性门禁；下方历史 rc.5 及更早目标的固定资产说明仅用于接续原任务，不替代 rc.2 的准确版本验证。
 
 盘点原值时应直接读取受管状态，而不是当前内核的调优值。下面命令只输出非敏感摘要，不修改状态：
 
@@ -15,6 +15,73 @@ jq '{schema_version,script_version,state,profile_id:.profile.id,
 ```
 
 两项原值各须为完整的三个整数。若各只有 `4096`，即使目标预检通过，仍应停在恢复证据核查；`ALLOW_EMPTY_STATE_RECOVERY=1` 不适用于有效旧状态的缺失三元组。历史完整三元组只有在能证明对应同一主机、本次部署的应用前状态及其间配置连续性时，才能作为恢复依据。对于明确接受新恢复语义的历史 rc.5 目标任务，rc.5 完整源码另提供[带来源的 TCP 基线恢复工具](tcp-baseline-recovery.md)：保留原件，区分历史证据与替代值，再接续迁移；该工具不由安装器部署，不属于下面命令的通用强制选项，其归档只被同版本迁移器接受，不能交给 rc.2 迁移器解除缺失原值门禁。
+
+<a id="migration-v030"></a>
+
+## 迁移或安全退出后新装到 v0.3.0
+
+### 适用范围和固定材料
+
+| 来源 | 目标路径 | 边界 |
+|---|---|---|
+| Debian12/13 `0.2.0-rc.4` / `0.2.0-rc.5` / `0.3.0-rc.2` | 0.3.0 schema2 checkpoint迁移 | 同OS/架构/profile，来源VERIFIED，保存输入1–10000Mbps、完整17项原值和恢复材料；两次人工重启 |
+| Ubuntu24.04/26.04 `0.3.0-rc.2` | 固定旧版安全退出、重启后全新应用0.3.0 | 同OS/架构/profile；不转换旧state，不调用自动checkpoint迁移 |
+| 未公开 `0.2.0-rc.6` | 只保留Debian代码兼容 | 没有新增真实来源端到端承诺 |
+| 冻结 `0.2.0`、未公开 `0.3.0-rc.1`、更早来源、跨OS/profile或OS原地升级 | 不在本次直接迁入范围 | 保留对应原工具、状态与恢复路径，另作采用决定 |
+
+先确认控制台/救援、系统与代理业务备份、SSH、实际服务及适用swapoff内存余量。保存完整来源bundle、state、qdisc/厂商文件恢复材料、boot ID和网络意图；放在受管状态树外root-only目录并核对摘要。未知文件、预算ledger和checkpoint不得留在受管清理树内，也不能删除来绕过门禁。目标必须是[候选说明](releases/v0.3.0.md)所列完整固定bundle；不能从可变分支直接执行。
+
+### Debian：未发布候选的本地 bundle 流程
+
+以下示例约定准确候选bundle已保存在 `/root/dvt-0.3.0-bundle`，且 `/root/dvt-target-0.3.0`、checkpoint路径尚不存在；不是下载命令。先按候选回执核对安装器和清单摘要，再安装独立入口，不提前切换全局dvt：
+
+```bash
+bash /root/dvt-0.3.0-bundle/install.sh \
+  --source-dir /root/dvt-0.3.0-bundle --prefix /root/dvt-target-0.3.0 --no-launch
+```
+
+来源先使用其固定旧profile执行 `verify`。目标未公开，跳过依赖公开0.3.0 Release的在线 `update --target`，直接使用本地完整目标总控的prepare；它仍解析公开固定来源资产并执行来源核验、目标预检和恢复完整性检查。来源下载或校验失败即停止，没有分支回退：
+
+```bash
+bash /root/dvt-target-0.3.0/lib/debian-vps-tuning/0.3.0/debian-vps-tuning.sh \
+  migrate prepare --checkpoint /var/lib/debian-vps-tuning-migrations/to-0.3.0
+bash /var/lib/debian-vps-tuning-migrations/to-0.3.0/dvt-migrate.sh status \
+  --checkpoint /var/lib/debian-vps-tuning-migrations/to-0.3.0 |
+  jq -e 'select(.phase=="PREPARED" and .target_version=="0.3.0") | {phase,source_version,target_version,profile_id,intent}'
+```
+
+上例不带swap参数，仅适用于已创建项目swap、迁移器保留原大小的来源。未创建项目swap时，prepare必须追加 `--swap-policy disabled` 或明确的 `--swap-policy create --swap-mib N`（512–4096，仍受资源/文件系统/磁盘检查）。不从created=false推断用户意图。自定义服务可加 `--proxy-unit NAME.service`；未指定时发现已加载x-ui.service则绑定。port、RTT、auto/explicit buffer与swap意图须逐项核对；auto-clamped保留auto意图，不将当前字节强行固化。
+
+只有PREPARED且意图正确，才在获授权窗口执行以下三个阶段；每段是独立人工步骤，必须重新确认主机可达后继续，不将其拼成无人值守脚本：
+
+1. 固定checkpoint工具执行 `rollback --checkpoint /var/lib/debian-vps-tuning-migrations/to-0.3.0`。来源旧版按自身状态恢复并purge项目swap，外部swap不归其删除。成功到达第一次重启门禁后人工重启；失败保全来源state/checkpoint及输出，不提前重启。
+2. 重连后用同一工具执行 `continue --checkpoint /var/lib/debian-vps-tuning-migrations/to-0.3.0`。它要求boot ID变化、17项原值精确恢复和目标预检通过，才按冻结意图apply。到达 `TARGET_APPLIED_REBOOT_REQUIRED` 后第二次人工重启。
+3. 重连后再次continue，目标严格验证通过才达到COMPLETE。用status核对目标0.3.0和COMPLETE，随后用同一bundle运行 `bash /root/dvt-0.3.0-bundle/install.sh --source-dir /root/dvt-0.3.0-bundle --no-launch` 切换全局入口；不要再次apply。核对 `dvt --version`、status、verify及适用严格服务，并完成管理和客户端业务验收。
+
+准备撤销只允许PREPARED且来源未变时使用checkpoint内固定工具cancel；旧checkpoint始终用原工具。失败接续遵循[实施契约](stable-migration-design.md#阶段及恢复)：不改phase/版本、不删active登记、不另建checkpoint绕过。COMPLETE重复continue不再次apply，完成技术事务不代表业务通过。来源恢复仍由固定旧版执行，0.3.0修复不会追溯改写其行为。
+
+<a id="ubuntu-rc2-fresh-install"></a>
+
+### Ubuntu rc.2：安全退出后新装
+
+此流程只重建本工具管理的配置，不升级Ubuntu版本。开始前固定同一主机的profile、来源完整bundle和新目标bundle，将完整恢复材料与配置意图归档至受管树外；逐台维护与重启另行授权。它没有迁移checkpoint的自动续跑保证，每个成功或失败阶段均须保存记录。
+
+1. **来源核验与意图记录。** 用完整固定rc.2的对应Ubuntu profile执行verify，确认VERIFIED、无活动重配置/HTB/迁移。记录port、RTT、buffer_mode及explicit值、swap实际归属/大小、代理unit、17项原值、队列与厂商配置恢复材料。created=false时另行确认目标是否创建swap，不能据此推断disabled。
+2. **固定旧版退出。** 用该rc.2 profile执行rollback。有项目swap需完全退出时使用 `PURGE_CREATED_SWAP=1 bash /absolute/rc2-bundle/ubuntu2604-adaptive-vps-tuning.sh rollback`；24.04选择其对应文件。这里 `/absolute/rc2-bundle` 为已经核对的实际目录占位，不能直接照抄。没有项目swap时普通rollback即可，外部swap保留。确认命令成功、state正常清理、受管文件无残留、厂商文件及qdisc已恢复、项目swap的活动项/路径/fstab项已清理。任何失败停止并保全，不删除state或用新版卸载旧状态。
+3. **即时恢复核验。** 从树外归档source-state读取17项原值，与当前 `sysctl -n KEY` 按空白规范化后逐项精确比较；核对完整来源队列拓扑与选项、受管文件清单和厂商文件摘要/权限。源state消失本身不证明恢复。保存核验结果后才人工重启。
+4. **重启和新装基线。** 确认boot ID变化、SSH/控制台可用、来源受管配置无残留；核对重启后恢复基线并归档全部17项。Ubuntu26.04的内核tcp_rmem默认上限可能随启动变化，因此本次全新安装保存本次启动实际基线，不声称该值仍等于旧state原值。只有来源即时17项已精确恢复、其余16项及队列/文件检查通过、tcp_rmem本次默认值有可核验依据时继续；隔离验证使用systemd-sysctl前只读启动探针精确对照。无法解释的差异停止，不改sysctl迎合比较，不放宽Debian自动迁移门禁。
+5. **按意图应用正式候选。** 在完整0.3.0本地bundle使用对应Ubuntu profile先preflight、再apply：显式传入 `PORT_SPEED_MBPS`、`BUFFER_TARGET_RTT_MS`、`BUF_MAX`、`ENABLE_SWAP` 和适用的 `SWAP_MB`。`BUF_MAX=auto`保留auto/auto-clamped意图；explicit使用原显式值，新资源上限不允许时停止。值须来自步骤1已核验的意图，不继承不明shell环境。目标state必须VERIFIED，且17项original_sysctls与步骤4新基线一致。auto计算字节变化须由资源/内核变化解释，不能强行改显式值迎合旧结果。
+6. **第二次重启与业务。** 人工重启，确认boot ID变化后，用固定目标profile执行verify；按来源服务选择显式严格服务核验，核对网络/swap意图及实际队列。通过后安装同一0.3.0 bundle的全局入口并核对版本，完成客户端新建连接/重连、小量传输及至少30分钟正常使用观察。记录“rc.2安全退出、0.3.0全新应用”，不记录旧state迁移COMPLETE。
+
+目标已写入后失败使用目标自己的恢复路径；返回rc.2需要先可靠退出目标，再另行确认以固定旧bundle重应用来源意图并核验，不能复制归档state作为回退。两版完整bundle和恢复归档保留至维护验收及保留期完成。测试入口见[实施契约](stable-migration-design.md#验证责任与完成边界)，测试脚本只用于可丢弃客体，不是生产执行器。
+
+### 发布后的在线路径
+
+当前尚未发布，以下是待执行责任：获发布授权并公开准确0.3.0资产后，核验固定URL/摘要链及在线安装，用独立prefix运行显式 `update --target v0.3.0`，确认只读检查前后state、入口、sysctl和qdisc不变，再回验承诺的公开来源迁移路径。0.2→0.3跨minor不会由默认update自动选择，必须明确目标。发布后回验不能预记为通过。
+
+## 历史公开 rc.2 目标
+
+以下完整rc.2命令仅用于该固定目标或接续原任务，不是未发布0.3.0的下载入口。
 
 <a id="migration-v030-rc2"></a>
 

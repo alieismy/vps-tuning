@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.3.0] - Unreleased
+
+- 首次正式目标改为0.3.0，以公开rc.2为基线准备唯一正式候选；不修改公开tag/资产或旧冻结0.2.0。准确状态见[候选说明](docs/releases/v0.3.0.md)与[验证记录](docs/validation.md#stable-030-candidate)。
+- Debian12/13同profile迁移新增公开0.3.0-rc.2来源，保留rc.4/rc.5及原恢复/意图/两次重启门禁；只读预检接受rc.2，但普通受管动作仍拒绝旧版本state。
+- Ubuntu rc.2采用旧版恢复退出后新装，更新检查明确提示该边界；增加两组隔离验证入口，不放宽自动checkpoint迁移到Ubuntu。
+- 同步主程序、生成profile、安装器、迁移器、离线校准版本消费者及摘要链。既有9新装/4迁移保留，新增1组Debian rc.2迁移和2组Ubuntu退出后新装；尚不代表新增隔离或实机验收已通过。
+
 ## [0.3.0-rc.2] - 2026-11-30
 
 - 作为独立 Pre-release 制品交付；发布状态及准确版本 CI/隔离验证、公开下载回验由[验证记录](docs/validation.md#rc2-030-release-validation)维护，范围见[发布说明](docs/releases/v0.3.0-rc.2.md)。不发布稳定版，不改写既有公开或冻结资产。

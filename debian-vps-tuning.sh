@@ -6,8 +6,8 @@ IFS=$'\n\t'
 PATH='/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin'
 export PATH
 
-CONTROLLER_VERSION='0.3.0-rc.2'
-RELEASE_TAG='v0.3.0-rc.2'
+CONTROLLER_VERSION='0.3.0'
+RELEASE_TAG='v0.3.0'
 REPOSITORY='alieismy/debian-vps-tuning'
 RELEASE_BASE_URL="https://github.com/${REPOSITORY}/releases/download/${RELEASE_TAG}"
 
@@ -1392,7 +1392,11 @@ run_update() {
   printf '  目标总控 URL：%s\n' "$target_url"
   printf '  目标总控 SHA-256：%s\n' "$UPDATE_CONTROLLER_SHA256"
   printf '  端口带宽：%s Mbps\n' "$STATE_PORT_SPEED_MBPS"
-  printf '请先按迁移指南运行目标总控 migrate prepare；只有 checkpoint 为 PREPARED 才可进入 rollback → reboot → 目标 preflight/apply → reboot → verify。TCP 原值不完整时停止，不执行旧版 rollback。\n'
+  if [[ "$STATE_PROFILE" = ubuntu* ]]; then
+    printf 'Ubuntu 不支持 checkpoint 迁移；只读检查通过不授权接管旧状态。请按迁移指南用旧版固定 bundle 恢复退出，核验恢复后重启，再按新装流程应用目标并重启验证。\n'
+  else
+    printf '请先按迁移指南运行目标总控 migrate prepare；只有 checkpoint 为 PREPARED 才可进入 rollback → reboot → 目标 preflight/apply → reboot → verify。TCP 原值不完整时停止，不执行旧版 rollback。\n'
+  fi
 }
 
 run_migrate() {

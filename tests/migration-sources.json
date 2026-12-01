@@ -6,5 +6,9 @@
   "0.2.0-rc.5": {
     "install.sh": "de7967a738fb28d0da24ff70b7928f32aee6d0ad7965d938d4152e2903f0ada0",
     "SHA256SUMS": "72ebf9f7d95ce4a94561d8330ba6509c8d4ebba8192332cf24b33d263e1e6a9b"
+  },
+  "0.3.0-rc.2": {
+    "install.sh": "762a8de6ded091b5d43fb8fc0155eec9dc87eb17e0bc8ce432f95d4ee7d7ba72",
+    "SHA256SUMS": "efad54cb0a14d33cd2435896c0746ae08a8ef30c02e7beb4f8bb85a188c1f045"
   }
 }

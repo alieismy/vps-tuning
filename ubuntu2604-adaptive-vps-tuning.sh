@@ -7,7 +7,7 @@ IFS=$'\n\t'
 PATH='/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin'
 export PATH
 
-SCRIPT_VERSION='0.3.0-rc.2'
+SCRIPT_VERSION='0.3.0'
 STATE_SCHEMA_VERSION=4
 LEGACY_STATE_SCHEMA_VERSION=3
 NAMESPACE='proxy-vps'
@@ -354,7 +354,7 @@ state_file_path_is_valid() {
       (if .schema_version == $schema then
         (.script_version == $version or
           ($update_preflight == 1 and
-            (.script_version | test("^(0\\.1\\.0-rc\\.([1-9]|1[0-9])|0\\.2\\.0-rc\\.[23456])$")))) and
+            (.script_version | test("^(0\\.1\\.0-rc\\.([1-9]|1[0-9])|0\\.2\\.0-rc\\.[23456]|0\\.3\\.0-rc\\.2)$")))) and
         (.provider_sysctl_transfer | type == "object") and
         (.provider_sysctl_transfer.required | type == "boolean") and
         (.provider_sysctl_transfer.source_path == $provider_file) and
@@ -406,7 +406,7 @@ validate_state_file() {
     saved_version="$(jq -er -s --arg profile "$PROFILE_ID" --argjson schema "$STATE_SCHEMA_VERSION" '
       select(length == 1) | .[0] |
       select(.schema_version == $schema and .profile.id == $profile) |
-      .script_version | select(type == "string" and test("^[0-9]+\\.[0-9]+\\.[0-9]+-rc\\.[0-9]+$"))
+      .script_version | select(type == "string" and test("^[0-9]+\\.[0-9]+\\.[0-9]+(-rc\\.[0-9]+)?$"))
     ' "$STATE_FILE" 2>/dev/null || true)"
     if [ -n "$saved_version" ] && [ "$saved_version" != "$SCRIPT_VERSION" ]; then
       die "$EXIT_CONFLICT" "状态属于版本 ${saved_version}，当前脚本为 ${SCRIPT_VERSION}；请使用固定目标总控执行 update 只读升级检查，保留旧状态并使用对应来源版本处理恢复。"

@@ -6,7 +6,7 @@ IFS=$'\n\t'
 PATH='/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin'
 export PATH
 
-TOOL_VERSION='0.3.0-rc.2'
+TOOL_VERSION='0.3.0'
 STATE_FILE="${DVT_STATE_FILE:-/var/lib/proxy-vps-tuning/state.json}"
 
 action=''
@@ -75,8 +75,9 @@ validate_migration_edge() {
   [[ "$target_version" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-rc\.[0-9]+)?$ ]] || die 'target version 格式无效。'
   [ "$target_version" = "$TOOL_VERSION" ] || die '目标必须与迁移器版本一致。'
   case "$source_version:$target_version" in
-    0.2.0-rc.[45]:0.2.0-rc.6 | 0.2.0-rc.[456]:0.2.0 | 0.2.0-rc.[456]:0.3.0-rc.2) ;;
-    *) die '本版迁移器仅接受明确支持的 rc.4/rc.5→rc.6 或 rc.4/rc.5/rc.6→0.2.0/0.3.0-rc.2；不接受 Ubuntu 跨OS迁移或0.2.0已受管状态。' ;;
+    0.2.0-rc.[45]:0.2.0-rc.6 | 0.2.0-rc.[456]:0.2.0 | 0.2.0-rc.[456]:0.3.0-rc.2 | \
+    0.2.0-rc.[456]:0.3.0 | 0.3.0-rc.2:0.3.0) ;;
+    *) die '来源/目标不在迁移白名单。0.3.0 接受 Debian 的 0.2.0-rc.4/rc.5/rc.6 或 0.3.0-rc.2；不接受 0.2.0、0.3.0-rc.1 或跨 OS/profile。' ;;
   esac
 }
 
@@ -273,7 +274,7 @@ prepare() {
   [ ! -e "$checkpoint" ] && [ ! -L "$checkpoint" ] || die 'checkpoint 已存在，拒绝覆盖。'
   validate_file source-profile "$source_profile"; validate_file target-profile "$target_profile"
   validate_migration_edge
-  [[ "$profile_id" =~ ^debian1[23]-(1c512m|1c1g|1c2g|adaptive)$ ]] || die 'profile-id 不在当前 Debian 迁移范围。'
+  [[ "$profile_id" =~ ^debian1[23]-(1c512m|1c1g|1c2g|adaptive)$ ]] || die 'profile-id 不在当前 Debian 迁移范围；Ubuntu 请按迁移指南使用旧版恢复退出后新装，不执行 checkpoint 迁移。'
   [[ "$port_mbps" =~ ^[0-9]{1,5}$ ]] && [ "$((10#$port_mbps))" -ge 1 ] && [ "$((10#$port_mbps))" -le 10000 ] || die 'port 必须是 1..10000。'
   port_mbps="$((10#$port_mbps))"
   [[ "$state_sha256" =~ ^[0-9a-f]{64}$ ]] || die 'state-sha256 格式无效。'

@@ -1,8 +1,8 @@
 # VPS Tuning
 
-本说明对应 **v0.3.0-rc.2 Pre-release 制品**，包含 Ubuntu 26.04 LTS 新装支持及已评审的恢复/安装修复。发布状态见 [GitHub Release](https://github.com/alieismy/vps-tuning/releases/tag/v0.3.0-rc.2)，准确版本验证见[验证记录](docs/validation.md#rc2-030-release-validation)，范围见[发布说明](docs/releases/v0.3.0-rc.2.md)。
+本说明对应 **v0.3.0 未发布正式候选**，以已公开的 [v0.3.0-rc.2](https://github.com/alieismy/vps-tuning/releases/tag/v0.3.0-rc.2) 为基线。用户已批准将首次正式目标调整为0.3.0；这不是公开正式版，不能使用尚不存在的0.3.0 Release URL。准确候选验证见[验证记录](docs/validation.md#stable-030-candidate)，制品及实机待办见[候选说明](docs/releases/v0.3.0.md)。
 
-[0.2.0 未发布候选](docs/releases/v0.2.0.md)保留其历史资产与验收记录；已确认的恢复/安装缺陷须另行处置。本次预发行版不授权覆盖既有版本目录，也不关闭正式版的业务验收门禁。
+[0.2.0 冻结候选](docs/releases/v0.2.0.md)及旧rc.1资产保留历史效力，不原地覆盖，也不纳入本候选的直接迁移来源。公开rc.2及更早资产保持不变。
 
 [English](README.md) | 简体中文
 
@@ -12,7 +12,7 @@
 
 为 Linux VPS 提供主机网络诊断、有预算的公共 iperf3 自动测量，以及可验证、可回滚的 BBR + fq 配置。测量无需先应用调优或自建对端；临时 HTB 速率阶梯实验用于观察发送速率与重传的关系。
 
-**本版本为 Pre-release。** 已有 DVT 受管状态的主机须先完成跨版本迁移，才能在新版本下执行受管动作，见[升级与回滚](#升级与回滚)。
+**本候选尚未完成正式发布门禁。** 已有受管状态须按支持范围迁移，Ubuntu来源须先用旧版恢复退出再新装；见[升级与回滚](#升级与回滚)。
 
 ## 功能与边界
 
@@ -52,30 +52,26 @@
 
 ### 安装
 
-在 root shell 中执行（`id -u` 应为 `0`）。以下命令使用固定 `v0.3.0-rc.2` URL 下载安装器，验证 SHA-256 后运行；资产可用状态以 [GitHub Release](https://github.com/alieismy/vps-tuning/releases/tag/v0.3.0-rc.2) 为准。`--no-launch` 只安装，不执行调优或测速。
+以下仅用于已获授权的隔离全新环境。先取得完整、匹配下列固定摘要的本地候选 bundle；`/absolute/path/to/v0.3.0-bundle` 是需要替换的占位路径。不要从可变分支拼装文件，也不要用候选覆盖已有受管状态。发布前在线 `update --target v0.3.0` 尚不可用。
 
 ```bash
+id -u  # 应为 0
+dvt_bundle=/absolute/path/to/v0.3.0-bundle
 (
   set -Eeuo pipefail
-  dvt_i="$(mktemp)"
-  trap 'rm -f -- "$dvt_i"' EXIT
-  curl --fail --show-error --silent --location \
-    --proto '=https' --proto-redir '=https' \
-    --connect-timeout 15 --max-time 120 \
-    -o "$dvt_i" \
-    https://github.com/alieismy/vps-tuning/releases/download/v0.3.0-rc.2/install.sh
-  printf '%s  %s\n' \
-    '762a8de6ded091b5d43fb8fc0155eec9dc87eb17e0bc8ce432f95d4ee7d7ba72' \
-    "$dvt_i" | sha256sum -c -
-  bash "$dvt_i" --no-launch
+  test "$(id -u)" -eq 0
+  test ! -e /var/lib/proxy-vps-tuning/state.json
+  test ! -L /var/lib/proxy-vps-tuning/state.json
+  cd "$dvt_bundle"
+  printf '%s  SHA256SUMS\n' '1eb584965fcde48a4e86d84f917033c85f8f539a2bc3bb3575f26cc43e93ac61' | sha256sum -c -
+  printf '%s  install.sh\n' 'e2eb37e237333501291e13eb628d021197cadd3f238efeffaa0f38e74bf9afe5' | sha256sum -c -
+  sha256sum -c SHA256SUMS
+  bash install.sh --source-dir "$dvt_bundle" --no-launch
 )
+dvt --version  # controller=0.3.0 release=v0.3.0
 ```
 
-只有命令成功退出后才继续。安装器会校验固定 manifest 和全部运行资产，提供 `/usr/local/bin/dvt`；内容不符时拒绝覆盖。下载不会回退到可变分支、`latest` 或第三方镜像，不采用未经校验的 `curl | bash`。
-
-```bash
-dvt --version
-```
+`--no-launch` 只安装入口，不执行调优或测速。已有状态的Debian主机先按[迁移指南](docs/migration.md)使用完整本地bundle准备checkpoint；Ubuntu使用其中的旧版退出后新装流程。完成工程/实机门禁并获得发布授权后，才开放正式在线安装指引。
 
 ### 路径 A：只诊断或独立测量
 
@@ -162,7 +158,7 @@ env REQUIRE_PROXY_SERVICE=1 PROXY_SERVICE_UNITS='x-ui.service' dvt verify
 
 ## 升级与回滚
 
-**更新文件入口、迁移 managed state 和业务验收是不同步骤。** 已受管主机要在新版本下执行受管动作，须先通过跨版本迁移及原值完整性门禁：由**旧版固定 Release**按自身状态核验和恢复，再按 checkpoint 完成两次人工重启及目标版本 apply/verify。当前公开来源迁移合同为 Debian 12/13 的 `0.2.0-rc.4` 或 `0.2.0-rc.5`、同 profile、已保存带宽输入 1–10000 Mbps。`0.2.0-rc.6` 仅保留未公开来源的代码兼容，不承诺额外来源验收。不支持 Ubuntu 受管迁移、跨 OS/profile 迁移，也不支持 `0.2.0` 或 `0.3.0-rc.1` 受管状态直迁。跨发布线的只读升级检查须显式指定 `--target v0.3.0-rc.2`。当前操作及历史版本附录见[迁移指南](docs/migration.md)。
+**更新文件入口、迁移 managed state 和业务验收是不同步骤。** Debian12/13同profile来源 `0.2.0-rc.4`、`0.2.0-rc.5`、`0.3.0-rc.2` 可按候选契约迁入0.3.0：由**旧版固定 Release**恢复，checkpoint保留配置意图、原始恢复值和两次人工重启。rc.6仅保留未公开来源代码兼容；准确正式目标的隔离验证状态见验证记录。Ubuntu24.04/26.04的rc.2使用旧版恢复退出后新装，不走checkpoint，不承诺跨OS/profile升级。0.2.0和未公开rc.1不在直接迁移范围。发布前使用本地目标总控；公开后跨版本线只读检查显式指定 `--target v0.3.0`。完整步骤和历史附录见[迁移指南](docs/migration.md)。
 
 只有恢复条件完整、入口版本与状态相符时才执行 `dvt rollback`。普通回滚默认保留项目创建的 swap；确需清理时，先确认内存余量，再按[回滚说明](docs/usage.md#回滚)显式 purge。失败保留 state、checkpoint、备份和 ledger；不手工删状态、猜原值或用新版覆盖旧状态。
 
@@ -190,15 +186,15 @@ env REQUIRE_PROXY_SERVICE=1 PROXY_SERVICE_UNITS='x-ui.service' dvt verify
 
 ## 验证状态与已知限制
 
-- `v0.3.0-rc.2` 为 Pre-release；准确版本的工程/隔离验证及公开下载回验统一由[验证记录](docs/validation.md#rc2-030-release-validation)维护。持久配置范围为 Debian 12/13、Ubuntu 24.04/26.04 LTS 的 x86_64/ARM64 主机；独立诊断和测量按实际 Linux 能力检查。公开 rc.5 及更早资产保持不可变。
+- `v0.3.0` 是未发布候选，准确版本工程、隔离和实机门禁由[验证记录](docs/validation.md#stable-030-candidate)维护；rc.2已通过的结果仍属于rc.2。持久配置范围保持Debian12/13、Ubuntu24.04/26.04两架构；公开rc.2及更早资产不可变。
 - 2026-11-24，用户确认除 Oracle、AWS 外的现网 VPS 已重新安装 rc.4，包含 apply 与重启后 verify；按手册清点为九台，详见[当前部署基线](docs/validation.md#current-fleet-baseline)。这是用户确认的运行状态，本轮未取得逐台新部署归档，不等于 rc.5 或正式候选验收。2026-10-11 的[五台 rc.2 验收](docs/validation.md#rc2-fleet-acceptance)保留为历史部署证据，不外推到重装后的恢复基线、量化性能或长期稳定性。首次正式版按[能力验收门禁](docs/validation.md#stable-release-gates)收敛，旧 T1–T10 实机发布要求已撤销。
-- 既有隔离矩阵为九组新装：Debian 12/13、Ubuntu 24.04/26.04 的 x86_64/ARM64 adaptive，以及 Debian 13 x86_64 legacy；另有四组承诺 rc.4/rc.5 来源迁移，检查真实客体重启与恢复。此前开发修订的成功记录仍绑定其自身字节，不能替代 rc.2 验证。ARM64 使用 ARM runner 上的 QEMU/TCG，不能替代特定云厂商硬件或业务验收。
+- 候选沿用九组新装和四组旧来源迁移，新增一组Debian rc.2迁移、两组Ubuntu rc.2退出后新装，共16组隔离作业；是否已执行以准确候选验证记录为准。ARM64的QEMU/TCG只提供功能证据，不替代特定云硬件或业务验收。
 - 公共 IPv4 自动测量、临时 HTB 正常与信号中断恢复有有限 VPS 证据。完整低速扫描曾获得 15 个样本、11 个有效，整轮仍为 `INSUFFICIENT_EVIDENCE`，尚未证明可靠 policer（流量监管）拐点或代理收益。
 - 主要业务验证场景为原生 systemd 的 3X-UI/Xray/VLESS + REALITY + TCP；已记录基线为 3X-UI v3.4.2、Xray-core v26.6.27，其他版本需单独验证。Docker、策略路由、TProxy、网关和复杂 qdisc 的持久配置不在当前支持范围。
 - 1–10000 Mbps 是参数范围；更广泛公网平台、IPv6、高速、特定大资源硬件及业务性能仍有未验收项。
 - 仓库原名 `debian-vps-tuning`，2026-10-10 改为现名，旧链接会自动跳转到本仓库；`dvt` 命令、发布资产文件名、安装路径和受管状态路径均保持不变。本版运行资产保留已验证的旧仓库常量，安装器和总控通过 GitHub 重定向访问新仓库；不要在同一账户下重新创建旧名仓库，以免使这些重定向失效。
 
-各版本的变化见 [Releases](https://github.com/alieismy/vps-tuning/releases) 和 [CHANGELOG](CHANGELOG.md)。固定提交、历史失败和详细边界见[平台矩阵](docs/platform-support.md)、[运行证据](docs/validation.md)和[当前发布说明](docs/releases/v0.3.0-rc.2.md)。
+各版本的变化见 [Releases](https://github.com/alieismy/vps-tuning/releases) 和 [CHANGELOG](CHANGELOG.md)。固定提交、历史失败和详细边界见[平台矩阵](docs/platform-support.md)、[运行证据](docs/validation.md)和[当前发布说明](docs/releases/v0.3.0.md)。
 
 ## 文档导航
 
