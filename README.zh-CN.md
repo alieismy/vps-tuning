@@ -113,6 +113,8 @@ dvt report --input-dir /root/dvt-measure-01
 dvt preflight --port 200
 ```
 
+若预检报告 `/etc/sysctl.d/99-bbr-network.conf` 等外部文件存在 sysctl 冲突，先按[外部 sysctl 冲突处理](docs/usage.md#external-sysctl-conflicts)核对归属与内容，备份后仅注释已确认交由 DVT 管理的冲突项，再用相同带宽重跑预检。保留文件中的其他配置；已完成 apply 且重启后 verify 正常的主机无需补做此步骤。
+
 预检通过并确认写入范围后执行：
 
 ```bash

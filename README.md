@@ -113,6 +113,8 @@ For a new host without old managed state, replace `200` with the provider plan l
 dvt preflight --port 200
 ```
 
+If preflight reports sysctl conflicts in an external file such as `/etc/sysctl.d/99-bbr-network.conf`, follow [External sysctl conflicts (Chinese)](docs/usage.md#external-sysctl-conflicts): check ownership and contents, back up the file, comment out only the conflicting entries you have chosen to let DVT manage, and rerun preflight with the same bandwidth. Preserve all other settings. Hosts that have already completed apply and passed verify after reboot do not need to repeat this procedure.
+
 After preflight passes and you have reviewed the write scope:
 
 ```bash
