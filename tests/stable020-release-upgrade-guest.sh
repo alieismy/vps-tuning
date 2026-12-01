@@ -127,7 +127,14 @@ keys = re.search(r'PROFILE_SYSCTL_KEYS=\((.*?)\n\)', source, re.S)[1].split()
 p = pathlib.Path('/root/dvt-evidence')
 values = {key: ' '.join(subprocess.check_output(['sysctl', '-n', key], text=True).split()) for key in keys}
 (p / (sys.argv[1] + '.sysctl.json')).write_text(json.dumps(values, sort_keys=True))
-(p / (sys.argv[1] + '.qdisc.json')).write_text(subprocess.check_output(['tc', '-j', 'qdisc', 'show', 'dev', 'dvt-mq'], text=True))
+query = ['tc', '-j', 'qdisc', 'show', 'dev', 'dvt-mq']
+rows = json.loads(subprocess.check_output(query, text=True))
+# 定向tc输出可省略dev；接口身份来自明确的查询参数，显式冲突仍拒绝。
+for row in rows:
+    assert row.get('dev', 'dvt-mq') == 'dvt-mq', 'qdisc query interface mismatch'
+    row['dev'] = 'dvt-mq'
+(p / (sys.argv[1] + '.qdisc.json')).write_text(json.dumps(rows, sort_keys=True))
+(p / (sys.argv[1] + '.qdisc-query.json')).write_text(json.dumps({'interface':'dvt-mq','query':query,'identity_origin':'explicit query argument; missing row dev bound to query'},sort_keys=True))
 # 只保留接口名、类型、queue数量和默认接口；不采集地址。
 links = json.loads(subprocess.check_output(['ip', '-j', '-d', 'link', 'show', 'dev', 'dvt-mq'], text=True))
 (p / (sys.argv[1] + '.topology.json')).write_text(json.dumps({'default_interface':'dvt-mq','links':[{k:x[k] for k in ('ifname','link_type','num_tx_queues','num_rx_queues') if k in x} for x in links]},sort_keys=True))
