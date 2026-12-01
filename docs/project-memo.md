@@ -10,6 +10,13 @@
 
 阅读说明：各轮记录按新到旧排列，同日记录也按此顺序接续；“尚未迁移”“待验收”“未提交”等表述描述该轮结束时的状态。当前状态以顶部阶段说明及最新相关记录为准，后继完成记录补充历史结果，不改写原始执行证据。
 
+## 本轮发布完成：2026-12-01（docs-v0.3.0.1）
+
+- **提交、推送与发行。** Conventional Commit `08a97cd2dace10710849ce0ba91a24b6c8d1dd2c` 已推送既有 `codex/ubuntu2604-adaptive`，annotated tag `docs-v0.3.0.1` 固定于该提交；独立文档版于23:05（Asia/Singapore）[公开发布](https://github.com/alieismy/vps-tuning/releases/tag/docs-v0.3.0.1)，非预发行、不设Latest。只发布完整源码ZIP、发行说明与SHA256SUMS三项资产，主程序/受管状态仍为0.3.0。
+- **验证与保留。** [提交CI 46672197532](https://github.com/alieismy/vps-tuning/actions/runs/46672197532)和[tag CI 46673400905](https://github.com/alieismy/vps-tuning/actions/runs/46673400905)均首次通过，静态/生成、root安装恢复、原生HTB及ShellCheck完成。源码ZIP的161个文件逐项匹配Git对象，27项运行资产与v0.3.0不变；三项上传及无认证公开下载均逐字节一致。Latest仍为v0.3.0，实际Release列表验证稳定/RC通道均忽略文档tag；旧21个Release身份/发行属性、360项资产标识/大小/摘要及旧tag引用保持。
+- **过程与边界。** 本地版本选择预检首次因总控重置PATH而找不到Windows jq，定位后发现原生jq默认CRLF输出不等于Linux行为；验证调用使用已安装jq的-b选项后通过，产品源码未改。一次过长的本地命令在创建进程前被Windows拒绝，改为在本地读取API结果后完成，无部分发布写入。私有状态、原备忘备份、日志、制品和回执保存在 `.tmp/local/readme-release-20261201/`；固定公开对象不因结果补记而改变。没有真实VPS、主程序升级、默认分支合并或新性能/故障注入工作。
+- **收尾、门禁与成熟度。** 本轮发布说明及结果备忘随后按独立文档提交推送；准确收尾提交CI以该提交GitHub Checks及私有回执为准，不冒充发行tag验证。既有33行历史备忘原文保留且不纳入提交。独立文档发行及公开下载门禁已闭合，无新增延期事项；首次正式主程序v0.3.0既有G1–G6及已接受限制保持。
+
 ## 本轮发布准备：2026-12-01（docs-v0.3.0.1 独立文档版）
 
 - **授权与版本决定。** 用户明确授权本轮本地 Conventional Commit、推送 GitHub 和新版本发布，并选择独立文档版 docs-v0.3.0.1。主程序仍为0.3.0，文档版不设Latest、不进入dvt update；不合并默认分支、不操作真实VPS或覆盖旧发行对象。
