@@ -7,6 +7,39 @@ cd /root/dvt-bundle
 evidence=/root/dvt-evidence
 state=/var/lib/proxy-vps-tuning/state.json
 mkdir -p "$evidence"
+
+capture_failure() {
+  local rc="$1" location="$2" command="$3"
+  trap - ERR
+  set +e
+  printf 'exit=%s location=%s command=%s\n' "$rc" "$location" "$command" >"$evidence/failure.txt"
+  printf 'FAIL guest command at %s (exit %s): %s\n' "$location" "$rc" "$command" >&2
+  systemctl show dvt-ci-mq-topology.service dvt-ci-mq-route.service \
+    -p Id -p ActiveState -p SubState -p Result -p ExecMainStatus >"$evidence/fixture-units-show.txt" 2>&1
+  systemctl status --no-pager --full dvt-ci-mq-topology.service dvt-ci-mq-route.service \
+    >"$evidence/fixture-units-status.txt" 2>&1
+  journalctl -b --no-pager -n 100 -u dvt-ci-mq-topology.service -u dvt-ci-mq-route.service \
+    >"$evidence/fixture-units-journal.txt" 2>&1
+  # 失败诊断只记录默认路由的接口和属性，不保存地址/网关。
+  python3 - <<'PY'
+import json, pathlib, subprocess
+rows=[]
+for family in ('4','6'):
+    result=subprocess.run(['ip','-j','-'+family,'route','show','default'],capture_output=True,text=True)
+    if result.returncode:
+        rows.append({'family':family,'query_exit':result.returncode})
+    else:
+        rows.extend({'family':family,**{key:r[key] for key in ('dev','protocol','scope','type') if key in r}} for r in json.loads(result.stdout))
+p=pathlib.Path('/root/dvt-evidence')
+(p/'failure-default-interfaces.json').write_text(json.dumps(rows,sort_keys=True))
+result=subprocess.run(['ip','-j','-d','link','show','dev','dvt-mq'],capture_output=True,text=True)
+if result.returncode==0:
+    (p/'failure-topology.json').write_text(json.dumps([{key:r[key] for key in ('ifname','link_type','flags','operstate','num_tx_queues','num_rx_queues') if key in r} for r in json.loads(result.stdout)],sort_keys=True))
+PY
+  cat "$evidence/fixture-units-show.txt" "$evidence/failure-default-interfaces.json" >&2
+  exit "$rc"
+}
+trap 'capture_failure "$?" "${BASH_SOURCE[0]}:$LINENO" "$BASH_COMMAND"' ERR
 # shellcheck disable=SC1091
 . /etc/os-release
 test "$ID:$VERSION_ID:$(uname -m)" = debian:13:x86_64

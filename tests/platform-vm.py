@@ -137,10 +137,13 @@ touch /root/dvt-cloud-ready''']]
     qemu += ['-smp', str(vcpus), '-m', str(ram_mib), '-nographic',
              '-drive', f'file={work / "disk.qcow2"},if=virtio,format=qcow2',
              '-drive', f'file={work / "seed.img"},if=virtio,format=raw',
-             '-nic', 'user,model=virtio-net-pci,hostfwd=tcp:127.0.0.1:2222-:22']
+             '-nic', ('user,ipv6=off,model=virtio-net-pci,hostfwd=tcp:127.0.0.1:2222-:22'
+                      if args.frozen_stable020_exit_source else
+                      'user,model=virtio-net-pci,hostfwd=tcp:127.0.0.1:2222-:22')]
     (evidence / 'hypervisor.json').write_text(json.dumps({'arch': args.arch, 'acceleration': 'kvm' if kvm else 'tcg',
                                                        'vcpus': vcpus, 'ram_mib': ram_mib,
-                                                       'resource_profile': args.resource_profile, 'cpu': cpu}))
+                                                       'resource_profile': args.resource_profile, 'cpu': cpu,
+                                                       'user_network_ipv6': not args.frozen_stable020_exit_source}))
     serial = (evidence / 'serial.log').open('wb')
     vm = subprocess.Popen(qemu, stdout=serial, stderr=subprocess.STDOUT)
 
