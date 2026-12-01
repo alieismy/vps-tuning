@@ -64,6 +64,72 @@ BBR + 根 `fq` 是本项目的目标状态，不代表必须覆盖厂商配置�
 buffer、swap、journald、NOFILE、状态验证和回滚时，才应接管所有权。不得让厂商文件和项目
 文件长期共同定义同一 sysctl key；厂商品牌不构成 profile 维度。
 
+<a id="external-sysctl-conflicts"></a>
+
+### 预检遇到外部 sysctl 文件冲突
+
+适用于 v0.3.0 首次 apply 前、没有 DVT 受管状态的主机。新装系统也可能包含镜像预置或其他工具写入的配置；文件名不能证明其来源。若已完成 apply、重启后 `dvt verify` 正常，无需补做本节，保留原备份并继续使用 `status`/`verify` 日常检查即可。已有 DVT 状态且验证异常时，先保留输出并用 `dvt status` 核对版本和事务状态，再选择对应的恢复或迁移流程，不运行下面的新装接管命令。
+
+例如，`dvt preflight --port 1000` 报告 `/etc/sysctl.d/99-bbr-network.conf` 已定义 `net.core.default_qdisc`、`net.ipv4.tcp_congestion_control` 和 `vm.swappiness`。这是配置归属冲突；即使前两项的值已为 `fq`、`bbr`，也不满足上方限定在 `/etc/sysctl.conf` 的自动迁移例外。`vm.swappiness` 不在该例外内。
+
+#### 1. 读取原文件与运行值，确认是否接管
+
+在 root Bash 会话中执行：
+
+```bash
+ls -l /etc/sysctl.d/99-bbr-network.conf
+cat /etc/sysctl.d/99-bbr-network.conf
+sysctl net.core.default_qdisc \
+       net.ipv4.tcp_congestion_control \
+       vm.swappiness
+```
+
+确认这些参数可以交由 DVT 管理后再继续。若文件由其他管理工具持续生成，应先在该工具中停用对应设置，避免后续写回。文件里的其他参数保持不变；若实际报错来自其他文件或其他键，先逐项核对，不把下面示例机械扩展到整个目录。
+
+#### 2. 备份原文件，仅注释这三项，再预检
+
+下面以普通、非符号链接的 `/etc/sysctl.d/99-bbr-network.conf` 和 **1000 Mbps 套餐上限**为例。按实际套餐修改最后一行的带宽；后续 apply 必须使用相同值。命令检查是否已有受管状态，在 `/root` 下建立独立备份目录，并打印原文件恢复命令。
+
+```bash
+bash <<'BASH'
+set -eu
+
+conf=/etc/sysctl.d/99-bbr-network.conf
+state=/var/lib/proxy-vps-tuning/state.json
+
+if [ -e "$state" ] || [ -L "$state" ]; then
+    printf '停止：已有 DVT 受管状态，请按验证或恢复流程处理。\n' >&2
+    exit 1
+fi
+if [ ! -f "$conf" ] || [ -L "$conf" ]; then
+    printf '停止：目标不是普通文件，或是符号链接，请先核对实际来源。\n' >&2
+    exit 1
+fi
+
+backup_dir="$(mktemp -d /root/dvt-sysctl-backup.XXXXXX)"
+backup_file="$backup_dir/99-bbr-network.conf"
+cp -a -- "$conf" "$backup_file"
+
+printf '\n备份文件：%s\n' "$backup_file"
+printf '尚未执行 apply 时，可用下面的命令恢复原文件：\n'
+printf 'cp -a -- %q %q\n\n' "$backup_file" "$conf"
+
+sed -i -E \
+  '/^[[:space:]]*(net\.core\.default_qdisc|net\.ipv4\.tcp_congestion_control|vm\.swappiness)[[:space:]]*=/s/^/# Disabled before DVT takeover: /' \
+  "$conf"
+
+dvt preflight --port 1000
+BASH
+```
+
+本步骤只修改该文件中的三项持久化定义，不立即改变内核运行值，也不执行 apply。此时无需运行 `sysctl --system` 或重启。若仍有其他冲突或能力检查失败，保存完整输出并停止，不继续 apply。
+
+#### 3. 预检通过后应用；不接管时恢复原文件
+
+预检通过且确认写入范围后，按本页[持久配置与验证](#持久配置与验证)执行 apply、重启后 verify/status，并完成适用的代理服务和客户端业务检查。上例对应 `dvt apply --port 1000`；不要在返回其他示例时改回默认的 200 Mbps。预检通过只表明当前检查通过，不等于业务、性能或长期稳定性验收。
+
+保存打印出的备份路径。若决定暂不接管且尚未执行 apply，用打印出的 `cp -a` 命令恢复原文件，再结束本次操作。若已执行 apply，应先按[恢复与回滚](#回滚)完成 DVT 退出与恢复核验，再核对是否恢复这份手工备份，避免外部文件与 DVT 管理文件重新同时定义相同参数。**DVT 不会自动恢复这份手工备份。** 原文件在此期间如有其他合法修改，应逐项合并，不能用旧备份整份覆盖。
+
 ### 预检、独立 profile 与代理服务验证
 
 以下独立脚本示例从完整且已校验的同版本 bundle 根目录执行；文件名须匹配目标系统与资源。安装后的日常操作优先使用 `dvt`。
