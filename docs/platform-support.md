@@ -2,7 +2,7 @@
 
 日期：2026-12-01。本页当前支持合同对应**尚未发布的0.3.0正式候选**，用户已批准以公开rc.2为基线收敛首次正式版。准确本地制品、验证完成状态和剩余门禁分别见[候选说明](releases/v0.3.0.md)和[验证记录](validation.md#stable-030-candidate)，不提供未存在的正式Release下载入口。
 
-公开 [0.3.0-rc.2](releases/v0.3.0-rc.2.md)及更早tag/Release/资产保持不可变；其[准确验证](validation.md#rc2-030-release-validation)保留原字节效力，下方历史矩阵不自动证明0.3.0已验收。旧冻结 [0.2.0](releases/v0.2.0.md)及未公开rc.1的资产/state不直接迁入，仍由对应原工具和恢复材料处置。
+公开 [0.3.0-rc.2](releases/v0.3.0-rc.2.md)及更早tag/Release/资产保持不可变；其[准确验证](validation.md#rc2-030-release-validation)保留原字节效力，下方历史矩阵不自动证明0.3.0已验收。旧冻结 [0.2.0](releases/v0.2.0.md)及未公开rc.1的资产/state不直接迁入，仍由对应原工具和恢复材料处置。用户另行批准的限定0.2.0来源可按[旧版退出后新装](migration.md#frozen-020-exit-fresh)准备，不放开生产迁移白名单。
 
 ## 平台与资源选择
 
@@ -39,6 +39,8 @@ schema 4 的 `profile` 增加 `os_id`/`os_version` 描述字段；Debian 保留 
 
 Ubuntu rc.2须由固定旧版先verify/rollback，立即核对17项原值、原队列/文件与完整清理，重启后以经核验的新启动基线全新应用0.3.0并再次重启验证，详见[Ubuntu退出后新装](migration.md#ubuntu-rc2-fresh-install)。Ubuntu26.04的tcp_rmem默认值可能随内核启动变化；该路径不放宽Debian迁移的17项跨启动原值检查，不宣称旧state原值迁移。预算ledger和未知材料先核验迁到树外，不能删除来绕过恢复门禁。
 
+新增限定冻结0.2.0路径仅适用于已只读确认的Debian13/amd64、2CPU/约1GiB、debian13-adaptive、无swap、单默认接口且恢复证据完整的来源。固定旧版先verify、树外备份及确认控制台恢复点，再rollback核对17项原值/完整mq两fq_codel叶/受管清理；重启后再次精确核对，才按原1000Mbps、RTT200ms、auto buffer、无swap意图全新应用目标并再次重启严格verify。其[限定契约](stable-migration-design.md#frozen-020-exit-fresh)不转换旧state、不生成checkpoint，不覆盖旧版swap/查询、多接口或安装器缺陷，也不扩展到其他0.2.0主机。用户确认恢复点、控制台、业务备份已具备且客户端正常，代理尚未独立验证；生产写入/重启仍待具体维护方案确认。
+
 现网重装状态见[当前部署基线](validation.md#current-fleet-baseline)。是否采用须结合恢复缺陷、维护窗口及逐台条件；隔离 CI 不证明真实客户端业务，历史 checkpoint 及 TCP 基线恢复归档只由对应固定原工具接续，不跨目标复用。
 
 本轮发现更早版本可能只保存 `tcp_rmem/tcp_wmem` 的第一项。缺少另外两项时，新迁移器拒绝创建 checkpoint，新回滚路径保留状态并拒绝写入。即使项目文件已经消失，仍不能据此证明内核原值已恢复，因此完整性检查也不为“仅清理残留状态”跳过。这是有意保留的恢复边界。
@@ -49,7 +51,7 @@ Ubuntu rc.2须由固定旧版先verify/rollback，立即核对17项原值、原�
 
 ### 0.3.0 正式候选验证
 
-准确版本状态见[验证记录](validation.md#stable-030-candidate)。必要范围为九组新装、既有四组rc.4/rc.5来源迁移、新增Debian13 amd64 rc.2 legacy迁移，以及Ubuntu24.04 amd64/26.04 ARM64的旧版退出后新装两组。新增入口或本地fixture成功不计为Linux/真实客体通过；未执行部分保持待验证，不借用rc.2或0.2.0的旧结果。代表实机业务及至少30分钟正常使用、正式公开发布/回验另行记录。
+准确版本状态见[验证记录](validation.md#stable-030-candidate)。必要范围为九组新装、既有四组rc.4/rc.5来源迁移、新增Debian13 amd64 rc.2 legacy迁移，以及Ubuntu24.04 amd64/26.04 ARM64的旧版退出后新装两组。新增入口或本地fixture成功不计为Linux/真实客体通过；未执行部分保持待验证，不借用rc.2或0.2.0的旧结果。在原16组之外新增的一组限定冻结0.2.0退出后新装测试状态见[独立记录](validation.md#frozen-020-exit-fresh-validation)，当前待运行，不借原结果计为通过。该组仅原生veth双tx显式mq100根两fq_codel叶，不是云NIC或mq0原生覆盖；mq0的既有fixture和限定实机验收保持独立。代表实机业务及至少30分钟正常使用、正式公开发布/回验另行记录。
 
 ### 0.3.0-rc.2 验证
 

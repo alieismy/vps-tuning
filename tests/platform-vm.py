@@ -25,6 +25,8 @@ def main():
     parser.add_argument('--migration-source', choices=['0.2.0-rc.4', '0.2.0-rc.5', '0.3.0-rc.2'])
     parser.add_argument('--ubuntu-release-upgrade-source', choices=['0.3.0-rc.2'],
                         help='verify old-version restore and fresh target apply on the same Ubuntu release')
+    parser.add_argument('--frozen-stable020-exit-source', action='store_true',
+                        help='verify only frozen 0.2.0 Debian 13 amd64 adaptive/no-swap exit and fresh apply')
     parser.add_argument('--verify-public-release', action='store_true',
                         help='also verify the checkout-pinned public installer and read-only update in the migration guest')
     args = parser.parse_args()
@@ -40,7 +42,12 @@ def main():
             parser.error('Ubuntu restore/fresh-apply is separate from checkpoint migration and public-release verification')
         if args.platform not in ('ubuntu2404', 'ubuntu2604') or args.resource_profile != 'adaptive':
             parser.error('Ubuntu restore/fresh-apply requires an Ubuntu adaptive profile')
-    source_version = args.migration_source or args.ubuntu_release_upgrade_source
+    if args.frozen_stable020_exit_source:
+        if args.migration_source or args.ubuntu_release_upgrade_source or args.verify_public_release:
+            parser.error('frozen 0.2.0 exit/fresh-apply cannot be combined with another source mode')
+        if (args.platform, args.arch, args.resource_profile) != ('debian13', 'amd64', 'adaptive'):
+            parser.error('frozen 0.2.0 exit/fresh-apply requires Debian 13 amd64 adaptive')
+    source_version = args.migration_source or args.ubuntu_release_upgrade_source or ('0.2.0' if args.frozen_stable020_exit_source else None)
     work = ROOT / '.tmp/platform-vm'
     work.mkdir(parents=True, exist_ok=False)
     evidence = work / 'evidence'
@@ -124,7 +131,7 @@ touch /root/dvt-cloud-ready''']]
     vcpus, ram_mib = (4, 4096) if kvm else (2, 1536)
     if args.resource_profile == 'legacy':
         vcpus, ram_mib = 1, 1024
-    elif args.migration_source:
+    elif args.migration_source or args.frozen_stable020_exit_source:
         # 对应首台只读样本的 2C/约 1G adaptive + 无 swap；不模拟云厂商硬件。
         vcpus, ram_mib = 2, 1024
     qemu += ['-smp', str(vcpus), '-m', str(ram_mib), '-nographic',
@@ -159,7 +166,8 @@ touch /root/dvt-cloud-ready''']]
         path = evidence / (name + '.log')
         try:
             with path.open('wb') as log:
-                guest_script = ('migration-guest.sh' if args.migration_source else
+                guest_script = ('stable020-release-upgrade-guest.sh' if args.frozen_stable020_exit_source else
+                                'migration-guest.sh' if args.migration_source else
                                 'ubuntu-release-upgrade-guest.sh' if args.ubuntu_release_upgrade_source else
                                 'platform-guest.sh')
                 guest_command = 'bash /root/dvt-bundle/tests/' + guest_script + ' ' + name
@@ -187,18 +195,26 @@ touch /root/dvt-cloud-ready''']]
         bundle = work / 'bundle.tar'
         run(['tar', '-cf', str(bundle), 'install.sh', 'SHA256SUMS', 'tests/platform-guest.sh',
              'tests/platform-htb-native.py', 'tests/migration-guest.sh',
-             'tests/ubuntu-release-upgrade-guest.sh', *names], cwd=ROOT)
+             'tests/ubuntu-release-upgrade-guest.sh', 'tests/stable020-release-upgrade-guest.sh', *names], cwd=ROOT)
         with bundle.open('rb') as f:
             run(ssh + ['mkdir /root/dvt-bundle && tar --no-same-owner -xf - -C /root/dvt-bundle'], stdin=f)
         if source_version:
             source_dir = work / 'source'
             source_dir.mkdir()
-            pins = json.loads((ROOT / 'tests/migration-sources.json').read_text())[source_version]
-            base_url = 'https://github.com/alieismy/vps-tuning/releases/download/v' + source_version + '/'
+            if args.frozen_stable020_exit_source:
+                frozen = json.loads((ROOT / 'tests/frozen-stable020-source.json').read_text())
+                assert frozen['version'] == source_version and len(frozen['commit']) == 40
+                pins = frozen['files']
+                base_url = 'https://raw.githubusercontent.com/alieismy/vps-tuning/' + frozen['commit'] + '/'
+                (evidence / 'frozen-source.json').write_text(json.dumps(frozen, indent=2))
+            else:
+                pins = json.loads((ROOT / 'tests/migration-sources.json').read_text())[source_version]
+                base_url = 'https://github.com/alieismy/vps-tuning/releases/download/v' + source_version + '/'
             def download(name, expected):
                 target = source_dir / name
                 target.parent.mkdir(parents=True, exist_ok=True)
-                urllib.request.urlretrieve(base_url + Path(name).name, target)
+                url_name = name if args.frozen_stable020_exit_source else Path(name).name
+                urllib.request.urlretrieve(base_url + url_name, target)
                 assert hashlib.sha256(target.read_bytes()).hexdigest() == expected, ('source checksum', name)
             for name, digest in pins.items():
                 download(name, digest)
@@ -219,10 +235,10 @@ touch /root/dvt-cloud-ready''']]
             phase('target-apply')
             reboot()
             phase('target-verified')
-            if args.ubuntu_release_upgrade_source:
+            if args.ubuntu_release_upgrade_source or args.frozen_stable020_exit_source:
                 reboot()
                 phase('after-target-rollback-reboot')
-                result_label = 'fixed Ubuntu source restore/fresh target apply, four real guest reboots and target rollback'
+                result_label = ('fixed frozen 0.2.0 Debian source restore/fresh target apply' if args.frozen_stable020_exit_source else 'fixed Ubuntu source restore/fresh target apply') + ', four real guest reboots and target rollback'
             else:
                 result_label = 'fixed-source migration, three real guest reboots and target rollback'
         else:

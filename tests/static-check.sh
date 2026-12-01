@@ -48,6 +48,7 @@ bash -n "${scripts[@]}" "$controller" "$tcpquality_tool" "$installer" "$probe_to
   dvt-measure-runtime.sh \
   tests/static-check.sh tests/controller-check.sh tests/installer-check.sh tests/rc18-check.sh \
   tests/temporary-htb-check.sh tests/migration-guest.sh tests/ubuntu-release-upgrade-guest.sh \
+  tests/stable020-release-upgrade-guest.sh \
   tools/collect-migration-inventory.sh
 
 bash tests/controller-check.sh

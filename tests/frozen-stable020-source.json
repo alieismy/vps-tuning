@@ -1,0 +1,9 @@
+{
+  "version": "0.2.0",
+  "commit": "8ac7ed2d317a4c3ddf303df76d06e878ca397841",
+  "transport": "fixed-git-commit-raw-blobs",
+  "files": {
+    "install.sh": "b062c3031046d9d0c989e8efcc4b436872b00e5d94f966a9210e64b39d21ab78",
+    "SHA256SUMS": "803b371b754757e054faeadfb08fa3d03036e927a89c3cc2c108fed40c7fcc0b"
+  }
+}

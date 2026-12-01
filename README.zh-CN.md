@@ -158,7 +158,7 @@ env REQUIRE_PROXY_SERVICE=1 PROXY_SERVICE_UNITS='x-ui.service' dvt verify
 
 ## 升级与回滚
 
-**更新文件入口、迁移 managed state 和业务验收是不同步骤。** Debian12/13同profile来源 `0.2.0-rc.4`、`0.2.0-rc.5`、`0.3.0-rc.2` 可按候选契约迁入0.3.0：由**旧版固定 Release**恢复，checkpoint保留配置意图、原始恢复值和两次人工重启。rc.6仅保留未公开来源代码兼容；准确正式目标的隔离验证状态见验证记录。Ubuntu24.04/26.04的rc.2使用旧版恢复退出后新装，不走checkpoint，不承诺跨OS/profile升级。0.2.0和未公开rc.1不在直接迁移范围。发布前使用本地目标总控；公开后跨版本线只读检查显式指定 `--target v0.3.0`。完整步骤和历史附录见[迁移指南](docs/migration.md)。
+**更新文件入口、迁移 managed state 和业务验收是不同步骤。** Debian12/13同profile来源 `0.2.0-rc.4`、`0.2.0-rc.5`、`0.3.0-rc.2` 可按候选契约迁入0.3.0：由**旧版固定 Release**恢复，checkpoint保留配置意图、原始恢复值和两次人工重启。rc.6仅保留未公开来源代码兼容；准确正式目标的隔离验证状态见验证记录。Ubuntu24.04/26.04的rc.2使用旧版恢复退出后新装，不走checkpoint，不承诺跨OS/profile升级。0.2.0和未公开rc.1不在直接迁移范围；用户另行批准的限定Debian13/amd64/adaptive、无swap的冻结0.2.0代表主机采用[固定旧版退出后新装](docs/migration.md#frozen-020-exit-fresh)，其新增隔离验证单独记录。发布前使用本地目标总控；公开后跨版本线只读检查显式指定 `--target v0.3.0`。完整步骤和历史附录见[迁移指南](docs/migration.md)。
 
 只有恢复条件完整、入口版本与状态相符时才执行 `dvt rollback`。普通回滚默认保留项目创建的 swap；确需清理时，先确认内存余量，再按[回滚说明](docs/usage.md#回滚)显式 purge。失败保留 state、checkpoint、备份和 ledger；不手工删状态、猜原值或用新版覆盖旧状态。
 

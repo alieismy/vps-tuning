@@ -11,6 +11,8 @@ on:
       - 'tests/platform-*'
       - 'tests/migration-*'
       - 'tests/ubuntu-release-upgrade-guest.sh'
+      - 'tests/stable020-release-upgrade-guest.sh'
+      - 'tests/frozen-stable020-source.json'
       - 'dvt-migrate.sh'
       - 'SHA256SUMS'
       - '.github/workflows/platform-lifecycle.yml'
@@ -20,13 +22,31 @@ on:
         description: 'Only verify the current checkout release through public downloads and a Debian 13 migration guest'
         type: boolean
         default: false
+      verify_frozen_stable020_exit:
+        description: 'Only verify frozen 0.2.0 Debian 13 amd64 adaptive/no-swap exit and fresh target apply'
+        type: boolean
+        default: false
 
 permissions:
   contents: read
 
 jobs:
+  dispatch-contract:
+    if: ${{ github.event_name == 'workflow_dispatch' }}
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Reject mixed targeted modes
+        env:
+          PUBLIC: ${{ inputs.verify_public_release }}
+          FROZEN: ${{ inputs.verify_frozen_stable020_exit }}
+        run: |
+          if [ "$PUBLIC" = true ] && [ "$FROZEN" = true ]; then
+            echo 'Select only one targeted verification mode.' >&2
+            exit 2
+          fi
+
   guest:
-    if: ${{ !inputs.verify_public_release }}
+    if: ${{ !inputs.verify_public_release && !inputs.verify_frozen_stable020_exit }}
     strategy:
       fail-fast: false
       matrix:
@@ -57,7 +77,7 @@ jobs:
           retention-days: 14
 
   migration:
-    if: ${{ !inputs.verify_public_release }}
+    if: ${{ !inputs.verify_public_release && !inputs.verify_frozen_stable020_exit }}
     strategy:
       fail-fast: false
       matrix:
@@ -96,7 +116,7 @@ jobs:
           retention-days: 14
 
   ubuntu-release-upgrade:
-    if: ${{ !inputs.verify_public_release }}
+    if: ${{ !inputs.verify_public_release && !inputs.verify_frozen_stable020_exit }}
     strategy:
       fail-fast: false
       matrix:
@@ -123,8 +143,28 @@ jobs:
           path: .tmp/platform-vm/evidence/
           retention-days: 14
 
+  frozen-stable020-exit:
+    if: ${{ inputs.verify_frozen_stable020_exit && !inputs.verify_public_release }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install isolated frozen-source runner
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y qemu-system-x86 qemu-utils cloud-image-utils
+          if test -e /dev/kvm; then sudo chmod a+rw /dev/kvm; fi
+      - name: Verify frozen source exit and fresh target with native two-queue mq
+        run: python3 tests/platform-vm.py --platform debian13 --arch amd64 --resource-profile adaptive --frozen-stable020-exit-source
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: frozen-stable020-exit-debian13-amd64-adaptive
+          path: .tmp/platform-vm/evidence/
+          retention-days: 14
+
   public-release:
-    if: ${{ inputs.verify_public_release }}
+    if: ${{ inputs.verify_public_release && !inputs.verify_frozen_stable020_exit }}
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     steps:

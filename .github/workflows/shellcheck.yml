@@ -87,6 +87,7 @@ jobs:
             tests/platform-guest.sh \
             tests/migration-guest.sh \
             tests/ubuntu-release-upgrade-guest.sh \
+            tests/stable020-release-upgrade-guest.sh \
             tools/collect-migration-inventory.sh \
             experiments/htb-aggregate/tests/static-check.sh \
             .tmp/ci-helpers/*.helper
