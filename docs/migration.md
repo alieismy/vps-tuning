@@ -93,7 +93,7 @@ bash /var/lib/debian-vps-tuning-migrations/to-0.3.0/dvt-migrate.sh status \
 
 中断后先核查当前state/版本、boot ID、队列/文件和已保存阶段记录，不盲目继续或重跑apply。目标已写入后失败，先用固定目标rollback并确认其新安装基线恢复；来源恢复失败或未知结果保留现场，使用已确认控制台恢复路径。重新部署旧0.2.0需要独立决定，不以复制归档state/文件充当回退。旧版swap/查询、多接口及安装器风险没有被本合同修复，限定前提变化就停止，不能扩大为一般0.2.0升级指南。
 
-新增一组隔离验证在原生veth双tx队列配置显式mq `100:` 根及两条fq_codel叶，不是云NIC或mq `0:` 原生复现；mq `0:` 的既有fixture和后续限定实机验收分别记录。实际状态见[验证记录](validation.md#frozen-020-exit-fresh-validation)，尚未执行的检查不记为PASS；真实维护方案和业务验收另行记录。
+新增一组隔离验证在原生veth双tx队列配置显式mq `100:` 根及两条fq_codel叶，不是云NIC或mq `0:` 原生复现；mq `0:` 的既有fixture和后续限定实机验收分别记录。新增限定VM已通过，准确修订、归档、原失败记录和独立主CI状态见[验证记录](validation.md#frozen-020-exit-fresh-validation)；真实维护方案和业务验收仍待确认与执行。
 
 ### 发布后的在线路径
 

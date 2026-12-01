@@ -51,7 +51,7 @@ Ubuntu rc.2须由固定旧版先verify/rollback，立即核对17项原值、原�
 
 ### 0.3.0 正式候选验证
 
-准确版本状态见[验证记录](validation.md#stable-030-candidate)。必要范围为九组新装、既有四组rc.4/rc.5来源迁移、新增Debian13 amd64 rc.2 legacy迁移，以及Ubuntu24.04 amd64/26.04 ARM64的旧版退出后新装两组。新增入口或本地fixture成功不计为Linux/真实客体通过；未执行部分保持待验证，不借用rc.2或0.2.0的旧结果。在原16组之外新增的一组限定冻结0.2.0退出后新装测试状态见[独立记录](validation.md#frozen-020-exit-fresh-validation)，当前待运行，不借原结果计为通过。该组仅原生veth双tx显式mq100根两fq_codel叶，不是云NIC或mq0原生覆盖；mq0的既有fixture和限定实机验收保持独立。代表实机业务及至少30分钟正常使用、正式公开发布/回验另行记录。
+准确版本状态见[验证记录](validation.md#stable-030-candidate)。必要范围为九组新装、既有四组rc.4/rc.5来源迁移、新增Debian13 amd64 rc.2 legacy迁移，以及Ubuntu24.04 amd64/26.04 ARM64的旧版退出后新装两组。新增入口或本地fixture成功不计为Linux/真实客体通过；未执行部分保持待验证，不借用rc.2或0.2.0的旧结果。在原16组之外新增的一组限定冻结0.2.0退出后新装测试状态见[独立记录](validation.md#frozen-020-exit-fresh-validation)，新增限定VM已经通过，准确测试修订、归档、原失败记录和独立主CI状态由该记录维护，不借原结果替代。该组仅原生veth双tx显式mq100根两fq_codel叶，不是云NIC或mq0原生覆盖；mq0的既有fixture和限定实机验收保持独立。代表实机业务及至少30分钟正常使用、正式公开发布/回验另行记录。
 
 ### 0.3.0-rc.2 验证
 
