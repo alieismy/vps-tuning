@@ -86,6 +86,13 @@ sysctl net.core.default_qdisc \
 
 确认这些参数可以交由 DVT 管理后再继续。若文件由其他管理工具持续生成，应先在该工具中停用对应设置，避免后续写回。文件里的其他参数保持不变；若实际报错来自其他文件或其他键，先逐项核对，不把下面示例机械扩展到整个目录。
 
+**执行下面命令前，还需人工检查 v0.3.0 预检的两处覆盖边界：**
+
+- 当前冲突扫描只读取 `/etc/sysctl.conf` 和 `/etc/sysctl.d/*.conf`。还应检查 `/run/sysctl.d/`、`/usr/local/lib/sysctl.d/`、`/usr/lib/sysctl.d/` 中的 `.conf` 文件是否定义了这三个参数；发现时，先核对同名文件的覆盖关系、文件加载顺序和配置来源，再决定如何处理，不直接改写软件包维护的文件。
+- 当前扫描和下方 `sed` 示例只识别点分键名加 `=` 的普通赋值。读取文件时也要检查 `-net.ipv4.tcp_congestion_control=cubic`、`net/ipv4/tcp_congestion_control=cubic` 等等价写法；`-` 前缀不是注释。若存在这三项的此类定义，先备份并逐项确认、处理，不能依赖下方命令自动消除它们。
+
+以上目录和语法均来自 [systemd sysctl.d(5)](https://www.freedesktop.org/software/systemd/man/257/sysctl.d.html)。存在未解决或归属不明的定义时，停止本节操作，不继续 apply；预检通过不能代替这些人工核对。
+
 #### 2. 备份原文件，仅注释这三项，再预检
 
 下面以普通、非符号链接的 `/etc/sysctl.d/99-bbr-network.conf` 和 **1000 Mbps 套餐上限**为例。按实际套餐修改最后一行的带宽；后续 apply 必须使用相同值。命令检查是否已有受管状态，在 `/root` 下建立独立备份目录，并打印原文件恢复命令。
