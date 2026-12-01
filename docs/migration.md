@@ -1,8 +1,8 @@
 # 升级、旧状态与历史恢复
 
-当前首次正式目标为 **尚未发布的 `v0.3.0` 候选**，以公开0.3.0-rc.2为基线。范围、准确本地制品及验证状态见[候选说明](releases/v0.3.0.md)和[验证记录](validation.md#stable-030-candidate)。本轮授权实现、开发分支提交推送及隔离验证；用户后续选择的冻结0.2.0代表主机已完成只读资格盘点，新增限定退出后新装合同及隔离测试已获批准。用户随后确认恢复点、控制台、业务备份已具备且客户端正常，代理尚未独立验证；实际写入/重启仍待具体维护方案确认，公开发布未授权；下面流程不构成额外生产操作授权。0.3.0尚无公开下载入口，不能使用其Release URL安装或在线update。公开rc.2及更早目标的命令、摘要保留原效力，不直接替换版本号套用。
+**`v0.3.0` 首次正式版已于 2026-12-01 发布并设为 Latest**，以公开 0.3.0-rc.2 为基线。范围及固定制品见[发布说明](releases/v0.3.0.md)，公开下载、安装、显式跨线 update 和迁移回验见[发布验证](validation.md#stable-030-public-release)。选定的冻结 0.2.0 代表主机已完成限定退出后新装及技术、业务和正常使用验收，见[实机记录](validation.md#stable-030-real-host)；该结果不自动授权其他主机的写入或重启。下面保留完整固定 bundle 和独立目标入口流程；公开 rc.2 及更早目标的命令、摘要仍只适用于对应版本，不直接替换版本号套用。
 
-**历史问题（2026-10-04）：** 已发布 rc.1 的目标 profile 会把旧 schema 4 的版本不一致报告为笼统状态错误；旧版 verify 成功不能解除此拒绝。[rc.2 预发行版](releases/v0.2.0-rc.2.md)修复只读预检，仍保留恢复完整性门禁。当前正式候选继续保留原值完整性门禁；下方历史 rc.5 及更早目标的固定资产说明仅用于接续原任务，不替代 rc.2 的准确版本验证。
+**历史问题（2026-10-04）：** 已发布 rc.1 的目标 profile 会把旧 schema 4 的版本不一致报告为笼统状态错误；旧版 verify 成功不能解除此拒绝。[rc.2 预发行版](releases/v0.2.0-rc.2.md)修复只读预检，仍保留恢复完整性门禁。当前正式版继续保留原值完整性门禁；下方历史 rc.5 及更早目标的固定资产说明仅用于接续原任务，不替代当前目标的准确版本验证。
 
 盘点原值时应直接读取受管状态，而不是当前内核的调优值。下面命令只输出非敏感摘要，不修改状态：
 
@@ -30,18 +30,18 @@ jq '{schema_version,script_version,state,profile_id:.profile.id,
 | 限定冻结 `0.2.0` Debian13/amd64/adaptive、2CPU/约1GiB、无swap | [旧版退出后新装](#frozen-020-exit-fresh) | 单默认接口、完整原值/队列/文件证据；不走checkpoint，生产白名单仍拒绝0.2.0 |
 | 其他 `0.2.0`、未公开 `0.3.0-rc.1`、更早来源、跨OS/profile或OS原地升级 | 不在本次直接迁入范围 | 保留对应原工具、状态与恢复路径，另作采用决定 |
 
-先确认控制台/救援、系统与代理业务备份、SSH、实际服务及适用swapoff内存余量。保存完整来源bundle、state、qdisc/厂商文件恢复材料、boot ID和网络意图；放在受管状态树外root-only目录并核对摘要。未知文件、预算ledger和checkpoint不得留在受管清理树内，也不能删除来绕过门禁。目标必须是[候选说明](releases/v0.3.0.md)所列完整固定bundle；不能从可变分支直接执行。
+先确认控制台/救援、系统与代理业务备份、SSH、实际服务及适用swapoff内存余量。保存完整来源bundle、state、qdisc/厂商文件恢复材料、boot ID和网络意图；放在受管状态树外root-only目录并核对摘要。未知文件、预算ledger和checkpoint不得留在受管清理树内，也不能删除来绕过门禁。目标必须是[发布说明](releases/v0.3.0.md)所列完整固定bundle；可按[下载、目录还原与校验步骤](usage.md#下载与校验)从公开 Release 准备，不能从可变分支直接执行。
 
-### Debian：未发布候选的本地 bundle 流程
+### Debian：固定 bundle 与独立入口流程
 
-以下示例约定准确候选bundle已保存在 `/root/dvt-0.3.0-bundle`，且 `/root/dvt-target-0.3.0`、checkpoint路径尚不存在；不是下载命令。先按候选回执核对安装器和清单摘要，再安装独立入口，不提前切换全局dvt：
+以下示例约定完整 v0.3.0 bundle 已保存在 `/root/dvt-0.3.0-bundle`，且 `/root/dvt-target-0.3.0`、checkpoint路径尚不存在；不是下载命令。先按发布说明核对安装器、清单摘要及全部运行文件，再安装独立入口，不提前切换全局dvt：
 
 ```bash
 bash /root/dvt-0.3.0-bundle/install.sh \
   --source-dir /root/dvt-0.3.0-bundle --prefix /root/dvt-target-0.3.0 --no-launch
 ```
 
-来源先使用其固定旧profile执行 `verify`。目标未公开，跳过依赖公开0.3.0 Release的在线 `update --target`，直接使用本地完整目标总控的prepare；它仍解析公开固定来源资产并执行来源核验、目标预检和恢复完整性检查。来源下载或校验失败即停止，没有分支回退：
+来源先使用其固定旧profile执行 `verify`。对本节支持的公开来源，可用来源入口执行 `dvt update --target v0.3.0` 做只读检查；该命令不安装目标或迁移状态。随后使用独立目标总控的prepare；它解析公开固定来源资产并执行来源核验、目标预检和恢复完整性检查。来源下载或校验失败即停止，没有分支回退：
 
 ```bash
 bash /root/dvt-target-0.3.0/lib/debian-vps-tuning/0.3.0/debian-vps-tuning.sh \
@@ -71,7 +71,7 @@ bash /var/lib/debian-vps-tuning-migrations/to-0.3.0/dvt-migrate.sh status \
 2. **固定旧版退出。** 用该rc.2 profile执行rollback。有项目swap需完全退出时使用 `PURGE_CREATED_SWAP=1 bash /absolute/rc2-bundle/ubuntu2604-adaptive-vps-tuning.sh rollback`；24.04选择其对应文件。这里 `/absolute/rc2-bundle` 为已经核对的实际目录占位，不能直接照抄。没有项目swap时普通rollback即可，外部swap保留。确认命令成功、state正常清理、受管文件无残留、厂商文件及qdisc已恢复、项目swap的活动项/路径/fstab项已清理。任何失败停止并保全，不删除state或用新版卸载旧状态。
 3. **即时恢复核验。** 从树外归档source-state读取17项原值，与当前 `sysctl -n KEY` 按空白规范化后逐项精确比较；核对完整来源队列拓扑与选项、受管文件清单和厂商文件摘要/权限。源state消失本身不证明恢复。保存核验结果后才人工重启。
 4. **重启和新装基线。** 确认boot ID变化、SSH/控制台可用、来源受管配置无残留；核对重启后恢复基线并归档全部17项。Ubuntu26.04的内核tcp_rmem默认上限可能随启动变化，因此本次全新安装保存本次启动实际基线，不声称该值仍等于旧state原值。只有来源即时17项已精确恢复、其余16项及队列/文件检查通过、tcp_rmem本次默认值有可核验依据时继续；隔离验证使用systemd-sysctl前只读启动探针精确对照。无法解释的差异停止，不改sysctl迎合比较，不放宽Debian自动迁移门禁。
-5. **按意图应用正式候选。** 在完整0.3.0本地bundle使用对应Ubuntu profile先preflight、再apply：显式传入 `PORT_SPEED_MBPS`、`BUFFER_TARGET_RTT_MS`、`BUF_MAX`、`ENABLE_SWAP` 和适用的 `SWAP_MB`。`BUF_MAX=auto`保留auto/auto-clamped意图；explicit使用原显式值，新资源上限不允许时停止。值须来自步骤1已核验的意图，不继承不明shell环境。目标state必须VERIFIED，且17项original_sysctls与步骤4新基线一致。auto计算字节变化须由资源/内核变化解释，不能强行改显式值迎合旧结果。
+5. **按意图应用正式版。** 在完整0.3.0本地bundle使用对应Ubuntu profile先preflight、再apply：显式传入 `PORT_SPEED_MBPS`、`BUFFER_TARGET_RTT_MS`、`BUF_MAX`、`ENABLE_SWAP` 和适用的 `SWAP_MB`。`BUF_MAX=auto`保留auto/auto-clamped意图；explicit使用原显式值，新资源上限不允许时停止。值须来自步骤1已核验的意图，不继承不明shell环境。目标state必须VERIFIED，且17项original_sysctls与步骤4新基线一致。auto计算字节变化须由资源/内核变化解释，不能强行改显式值迎合旧结果。
 6. **第二次重启与业务。** 人工重启，确认boot ID变化后，用固定目标profile执行verify；按来源服务选择显式严格服务核验，核对网络/swap意图及实际队列。通过后安装同一0.3.0 bundle的全局入口并核对版本，完成客户端新建连接/重连、小量传输及至少30分钟正常使用观察。记录“rc.2安全退出、0.3.0全新应用”，不记录旧state迁移COMPLETE。
 
 目标已写入后失败使用目标自己的恢复路径；返回rc.2需要先可靠退出目标，再另行确认以固定旧bundle重应用来源意图并核验，不能复制归档state作为回退。两版完整bundle和恢复归档保留至维护验收及保留期完成。测试入口见[实施契约](stable-migration-design.md#验证责任与完成边界)，测试脚本只用于可丢弃客体，不是生产执行器。
@@ -82,7 +82,7 @@ bash /var/lib/debian-vps-tuning-migrations/to-0.3.0/dvt-migrate.sh status \
 
 仅适用于用户选定并已完成只读资格盘点的Debian13/amd64、2CPU/约1GiB、`debian13-adaptive`、无swap、单默认接口主机。固定来源提交、安装器/清单摘要及完整守卫由[限定实施契约](stable-migration-design.md#frozen-020-exit-fresh)维护；来源未公开，必须使用已保存且逐项校验的完整冻结bundle，不能编造Release URL或从可变分支取得替代字节。目标使用本页已冻结0.3.0完整bundle及独立入口，27项运行字节不变。
 
-这不是 `migrate prepare` 路径，生产工具继续拒绝0.2.0直迁。以下是分阶段维护方案的控制顺序；用户批准的是合同、隔离验证及开发分支提交推送，具体rollback、两次重启和apply尚未执行，须先确认该主机的维护窗口与恢复点。
+这不是 `migrate prepare` 路径，生产工具继续拒绝0.2.0直迁。选定代表主机已按单独批准的维护方案完成rollback、两次重启和apply；以下保留实际采用的分阶段控制顺序，不能据此重复执行已完成的维护或推广到其他主机。
 
 1. 用来源固定 `debian13-adaptive-vps-tuning.sh verify` 核验；核对24项清单运行资产、5项受管文件摘要、完整17项原值及当前运行值，保存的mq根/两fq_codel叶恢复材料与其摘要、当前mq根/两fq叶及默认接口集合。确认无swap、项目路径/fstab项，无其他活动受管事务；来源或现场与只读盘点不同就停止。
 2. 将原bundle、state、qdisc/厂商配置恢复实体、受管文件清单、17项原值/运行值、boot ID、1000Mbps/RTT200ms/auto buffer/无swap及服务意图备份至root-only树外目录并核对副本，用户已确认恢复点、控制台与业务备份具备、客户端正常，代理尚未独立验证；维护前核对实际恢复材料、管理通道及客户端基线并保存记录。保留固定来源恢复入口，目标独立prefix不提前替代它。
@@ -93,15 +93,15 @@ bash /var/lib/debian-vps-tuning-migrations/to-0.3.0/dvt-migrate.sh status \
 
 中断后先核查当前state/版本、boot ID、队列/文件和已保存阶段记录，不盲目继续或重跑apply。目标已写入后失败，先用固定目标rollback并确认其新安装基线恢复；来源恢复失败或未知结果保留现场，使用已确认控制台恢复路径。重新部署旧0.2.0需要独立决定，不以复制归档state/文件充当回退。旧版swap/查询、多接口及安装器风险没有被本合同修复，限定前提变化就停止，不能扩大为一般0.2.0升级指南。
 
-新增一组隔离验证在原生veth双tx队列配置显式mq `100:` 根及两条fq_codel叶，不是云NIC或mq `0:` 原生复现；mq `0:` 的既有fixture和后续限定实机验收分别记录。新增限定VM已通过，准确修订、归档、原失败记录和独立主CI状态见[验证记录](validation.md#frozen-020-exit-fresh-validation)；真实维护方案和业务验收仍待确认与执行。
+新增一组隔离验证在原生veth双tx队列配置显式mq `100:` 根及两条fq_codel叶，不是云NIC或mq `0:` 原生复现；mq `0:` 的既有fixture和已完成的限定实机验收分别记录。新增限定VM已通过，准确修订、归档、原失败记录和独立主CI状态见[验证记录](validation.md#frozen-020-exit-fresh-validation)；代表主机技术证据、用户报告的客户端业务及30分钟正常使用验收见[实机记录](validation.md#stable-030-real-host)。
 
 ### 发布后的在线路径
 
-当前尚未发布，以下是待执行责任：获发布授权并公开准确0.3.0资产后，核验固定URL/摘要链及在线安装，用独立prefix运行显式 `update --target v0.3.0`，确认只读检查前后state、入口、sysctl和qdisc不变，再回验承诺的公开来源迁移路径。0.2→0.3跨minor不会由默认update自动选择，必须明确目标。发布后回验不能预记为通过。
+固定 v0.3.0 URL、27项公开资产摘要及在线安装已核验；公开路径隔离回验完成了独立prefix安装、来源/目标两端显式 `update --target v0.3.0`、rc.5来源迁移与目标恢复，只读检查前后state、入口、sysctl和qdisc不变。该组及其他来源的证据边界见[发布验证](validation.md#stable-030-public-release)，不承诺所有来源重新执行公开路径测试。0.2→0.3跨minor不会由默认update自动选择，必须明确目标；未公开的冻结0.2.0继续使用本地固定来源及上方限定退出流程。
 
 ## 历史公开 rc.2 目标
 
-以下完整rc.2命令仅用于该固定目标或接续原任务，不是未发布0.3.0的下载入口。
+以下完整rc.2命令仅用于该固定目标或接续原任务，不是正式0.3.0的下载入口。
 
 <a id="migration-v030-rc2"></a>
 
