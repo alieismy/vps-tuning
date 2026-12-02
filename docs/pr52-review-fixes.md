@@ -33,7 +33,7 @@
 
 - [备忘迁移范围歧义](https://github.com/alieismy/vps-tuning/pull/55#discussion_r4765432283)：明确旧列表仅描述 `v0.3.0` 正式版，并链接RC新增的Debian/Ubuntu `0.3.0` 来源范围。
 
-运行复审5条线程（包括已修正的非root夹具）已闭合。修复已固定在公开预发布 `v0.3.1-rc.1` 的 `7a4e502`；准确CI、18组生命周期及公开安装/迁移回验均通过，详见 [RC验证状态](releases/v0.3.1-rc.1.md#验证状态)。测试替身与原生权限/ACL证据分别记录；默认分支集成及原PR剩余线程接续见 [PR #55](https://github.com/alieismy/vps-tuning/pull/55)。
+原PR #52的15条线程及PR #55的6条复审线程（5条运行/测试意见及1条文档意见）均已闭合。修复已固定在公开预发布 `v0.3.1-rc.1` 的 `7a4e502`，并通过 [PR #55](https://github.com/alieismy/vps-tuning/pull/55) 合并到master `3de1a70`；准确CI、18组生命周期及公开安装/迁移回验均通过，详见 [RC验证状态](releases/v0.3.1-rc.1.md#验证状态)。测试替身与原生权限/ACL证据分别记录；合并后独立触发的检查见 [master核验](releases/v0.3.1-rc.1.md#master-合并后核验)。
 
 ## 版本及证据边界
 
