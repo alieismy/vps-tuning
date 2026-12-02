@@ -2,6 +2,36 @@
 
 `v0.3.1-rc.1` 的 PR #52 修复、准确 Linux/隔离客体和公开路径状态由 [RC 验证记录](releases/v0.3.1-rc.1.md#验证状态)维护；它与下面 `v0.3.0` 的正式版实机/业务验收分别记录，不自动继承正式版成熟度。
 
+<a id="stable-031-candidate"></a>
+
+## v0.3.1 正式候选验证（2026-12-02）
+
+用户已授权正式v0.3.1发布、真实代表主机灰度及中英文README更新。目标以不可变v0.3.1-rc.1的修复为基线，仅推进版本和公开RC1来源迁移；旧tag/Release/资产不改写。固定候选与来源范围见 [v0.3.1说明](releases/v0.3.1.md)。
+
+- **准确工程验证：通过。** 固定运行提交 `f4d4d97dfc4410bde100811e8ac69e4fb9947a68` 的 [Linux CI](https://github.com/alieismy/vps-tuning/actions/runs/46831779083) attempt1 成功：常规 Python251项（7项非root条件skip），sudo TCP恢复22/22、迁移19/19、含原生ACL的profile恢复19/19零skip；安装器、原生HTB及ShellCheck0.11.0通过。Windows完整入口251项（20项平台条件skip）及实验入口通过，不能替代Linux/root证据。双语命令块一致、82个Bash块语法及348个本地引用检查通过；27项冻结资产与提交逐字节相同。
+- **隔离门禁：21项通过（20首轮＋1复验）。** [平台run46831779197](https://github.com/alieismy/vps-tuning/actions/runs/46831779197)覆盖9新装、8Debian迁移、4Ubuntu退出新装；21份成功原件核对准确版本、profile、配置意图、重启与恢复。首轮Ubuntu26.04 ARM64的rc.2退出后重启发生BOOT/UEFI设备等待超时并进入emergency，目标尚未apply；udev启动滞后，但缺少该次fstab直接摘要和udev事件轨迹，具体根因未证明。相同镜像/QEMU/源流程的既有成功支持一次非确定性设备发现假设复验：仅该job重跑一次后通过，5次启动均挂载两分区、4次重启与全部恢复断言通过；没有改运行代码、期限或豁免断言。全部22份artifact（含失败原件）及对应job日志均核对API大小/摘要/checkout，按20份attempt1及1份attempt2建立索引；首轮失败不抹去、不记为首次全通过。
+- **边界。** schema4、17项受管sysctl、BBR+fq、BDP和非持久HTB不变；既有内核swap异常、断电和真实多接口故障注入边界不因版本推进消失，不新增公网性能campaign。
+
+<a id="stable-031-real-host"></a>
+
+## v0.3.1 代表主机灰度（2026-12-02）
+
+用户明确选择此前完成0.3.0验收的Debian13/amd64、2vCPU、约939MiB、debian13-adaptive、无swap代表主机，并授权本轮迁移与必要重启。准确冻结27项资产与运行提交 `f4d4d97dfc4410bde100811e8ac69e4fb9947a68` 逐字节一致。
+
+- **写前资格与保全：通过。** 来源0.3.0/schema4/VERIFIED，25项安装运行资产、5份受管文件和17项生效值匹配；没有swap和未完成迁移。准确来源严格verify通过；树外root-only来源bundle、state、原qdisc、fstab和受管文件恢复归档已下载，逐项核对摘要、属主和模式。厂商sysctl文件原本不存在，按缺席保留。
+- **执行排序与证据边界。** Linux/root/ACL、9组新装及8组Debian迁移准确原件全部通过后，选定Debian灰度与Ubuntu26.04 ARM旧版设备发现失败的唯一一次隔离复验并行。该失败在旧版退出后、目标apply前，不能记为0.3.1通过；完整发布仍等待全部21组闭合。Debian13 0.3.0 adaptive来源另核对了相同1000/200/auto/无swap意图、17原值、qdisc和迁移历史，未以其他平台替代该来源。
+- **来源退出及第一次重启：通过。** PREPARED固定公开来源与目标profile、工具、恢复清单及来源state；checkpoint归档已下载校验。旧版rollback退出0，即时和新启动后各16项现场检查通过：17原始值、完整mq及两个fq_codel叶、受管文件及状态树清理一致，fstab不变。第一轮SSH重连成功，systemd running。
+- **目标应用及第二次重启：通过。** 同一checkpoint按冻结意图preflight/apply，目标0.3.1/schema4/VERIFIED；保持1000Mbps、RTT200ms、BDP1/1、auto-clamped30769152 bytes和无swap。第二次重启后严格x-ui服务verify通过，checkpoint达到COMPLETE并释放active登记。三份非空唯一boot ID证明两次实机重启，两个重连均为systemd running；完整阶段历史、恢复清单和源/目标摘要绑定已另行归档校验。
+- **技术终点与入口：通过。** 15:59:43（Asia/Singapore）完成最终25项检查：17项实际配置、原值保存、mq两fq叶、5受管文件摘要、x-ui/Xray实际NOFILE65536、无内核OOM或异常服务重启。用同一固定bundle切换全局dvt入口至0.3.1，25项安装资产和manifest逐项匹配，state字节不变，没有重复apply。
+- **客户端业务：用户报告通过。** 用户本轮确认新建连接、少量传输、断开后重连及必要面板操作均正常；与代理采集的技术结果分开记录。
+- **正常使用观察及最终回执：通过。** 16:00:13–16:30:16（Asia/Singapore）实际1802.728秒，7份系统样本全部通过：boot/state、17项配置、完整qdisc和受管文件无漂移，x-ui/Xray及NOFILE正常，无内核OOM、异常服务重启或新增swap。终点再次用已安装全局dvt严格verify退出0，state字节不变，并通过25项现场检查。用户明确确认全程正常、无新增异常；技术采样与用户业务报告分别成立。完整来源、PREPARED、COMPLETE及终点归档留存；原SSH密钥/hash/ACL未变，临时身份副本已移除。该有限窗口不证明长期稳定或性能收益。
+
+<a id="stable-031-public-release"></a>
+
+## v0.3.1 固定发布与公开回验
+
+尚未创建v0.3.1公开tag/Release或改变Latest。完成准确候选及灰度门禁后按已授权流程固定27项资产，核对tag CI、匿名下载和准确tag公开路径隔离回验；实际结果在此接续记录，准备状态不等于已公开。
+
 <a id="stable-030-public-release"></a>
 
 ## v0.3.0 正式发布与公开路径验收（2026-12-01）

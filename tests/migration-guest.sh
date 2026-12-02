@@ -88,7 +88,7 @@ case "$1" in
     bash /root/dvt-source/install.sh --source-dir /root/dvt-source --no-launch
     env BUFFER_TARGET_RTT_MS="$rtt" BUF_MAX="$buffer" ENABLE_SWAP="$enable_swap" SWAP_MB=1024 dvt apply --port "$port"
     if [ "$resource" = adaptive ]; then
-      test "$source_version" = 0.2.0-rc.4
+      case "$source_version" in 0.2.0-rc.4 | 0.3.0) ;; *) exit 2 ;; esac
       test "$(nproc)" = 2
       jq -e '.profile.id=="debian13-adaptive" and .network.port_speed_mbps==1000 and
         .network.target_rtt_ms==200 and .network.buffer_mode=="auto-clamped"' "$state" >/dev/null

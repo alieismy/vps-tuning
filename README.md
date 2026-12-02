@@ -1,8 +1,8 @@
 # VPS Tuning
 
-**Prerelease testing:** [v0.3.1-rc.1](docs/releases/v0.3.1-rc.1.md) fixes the recovery, swap, migration and collection issues reviewed in PR #52. It requires explicit selection; the stable installation entry below remains unchanged. Existing 0.3.0 state requires the documented migration or exit-and-fresh-install path before using the new version. The latest stable-release documentation is pinned in [docs-v0.3.0.2](https://github.com/alieismy/vps-tuning/releases/tag/docs-v0.3.0.2), which excludes the subsequent runtime fixes.
+**v0.3.1 — recovery and migration fixes.** This version carries forward the recovery, swap, migration and collection fixes in [v0.3.1-rc.1](docs/releases/v0.3.1-rc.1.md), adds a controlled path from that RC to stable, and retains BBR + fq, the 17 sysctl keys and schema 4. See the [release notes (Chinese)](docs/releases/v0.3.1.md) for exact artifacts and validation. Before using the pinned online commands below, check the [public-download verification record](https://github.com/alieismy/vps-tuning/blob/master/docs/validation.md#stable-031-public-release), which is updated separately after publication.
 
-**[v0.3.0 — First stable release](https://github.com/alieismy/vps-tuning/releases/tag/v0.3.0)** was published on 2026-12-01 and marked Latest. Based on the public v0.3.0-rc.2, it includes Ubuntu 26.04 LTS fresh-install support, recovery and installer fixes, and upgrade paths from supported public RCs to the stable release. The existing BBR + fq tuning policy is retained. See the [release notes](docs/releases/v0.3.0.md) for pinned artifacts and scope, and [release validation](docs/validation.md#stable-030-public-release) for public downloads, installation, explicit cross-line update checks and migration results.
+[v0.3.0](https://github.com/alieismy/vps-tuning/releases/tag/v0.3.0) is the first stable release. [docs-v0.3.0.2](https://github.com/alieismy/vps-tuning/releases/tag/docs-v0.3.0.2) pins its documentation and excludes subsequent runtime fixes. Existing tags, Releases and assets retain their original bytes.
 
 The [frozen 0.2.0 candidate](docs/releases/v0.2.0.md) and unpublished 0.3.0-rc.1 retain their historical status and are not direct migration sources. Previously published tags, Releases and assets remain unchanged. For existing deployments, choose the applicable path under [Upgrades and rollback](#upgrades-and-rollback).
 
@@ -16,7 +16,7 @@ Host network diagnostics, budgeted automatic measurement with public iperf3 endp
 
 > This README is translated from the [Chinese README](README.zh-CN.md). The guides under `docs/` are in Chinese. Where the two READMEs differ, the Chinese README prevails.
 
-**Check the platform, source version and recovery prerequisites before installation.** Existing state requires a supported migration. Ubuntu 0.3.0-rc.2 state must be restored and removed with the fixed old version before a fresh install; see [Upgrades and rollback](#upgrades-and-rollback).
+**Check the platform, source version and recovery prerequisites before installation.** Existing state requires a supported migration. Ubuntu 0.3.0-rc.2, 0.3.0 and 0.3.1-rc.1 state must be restored and removed with its own fixed old version before a fresh install; see [Upgrades and rollback](#upgrades-and-rollback).
 
 ## Capabilities and effects
 
@@ -54,7 +54,9 @@ Original Debian resource tiers keep their policies; other supported combinations
 
 ### Installation
 
-Use this on a fresh host without DVT managed state. In a root Bash session, download the installer from the fixed `v0.3.0` Release, verify its SHA-256, then install. Hosts with existing state must first prepare a separate target entrypoint under the [migration guide](docs/migration.md#migration-v030), retaining the old entrypoint for recovery.
+The checksums below bind the fixed 0.3.1 artifacts. Confirm the [public-download verification record](https://github.com/alieismy/vps-tuning/blob/master/docs/validation.md#stable-031-public-release) before using these online paths. The [fixed v0.3.0 installation notes](https://github.com/alieismy/vps-tuning/blob/v0.3.0/README.md#installation) retain that version's commands and checksums.
+
+Use this on a fresh host without DVT managed state. In a root Bash session, download the installer from the fixed `v0.3.1` Release, verify its SHA-256, then install. Hosts with existing state must first prepare a separate target entrypoint under the [migration guide](docs/migration.md#migration-v031), retaining the old entrypoint for recovery.
 
 ```bash
 (
@@ -68,16 +70,16 @@ Use this on a fresh host without DVT managed state. In a root Bash session, down
     --proto '=https' --proto-redir '=https' \
     --connect-timeout 15 --max-time 120 --max-redirs 5 --remove-on-error \
     --output "$dvt_install_dir/install.sh" \
-    'https://github.com/alieismy/vps-tuning/releases/download/v0.3.0/install.sh'
+    'https://github.com/alieismy/vps-tuning/releases/download/v0.3.1/install.sh'
   printf '%s  %s\n' \
-    'e2eb37e237333501291e13eb628d021197cadd3f238efeffaa0f38e74bf9afe5' \
+    '3d5a322e5f27aa2d94d424788df15817b583182120fcc629b5754ee885fda6a4' \
     "$dvt_install_dir/install.sh" | sha256sum -c -
   bash "$dvt_install_dir/install.sh" --no-launch
-  test "$(dvt --version)" = 'controller=0.3.0 release=v0.3.0'
+  test "$(dvt --version)" = 'controller=0.3.1 release=v0.3.1'
 )
 ```
 
-The installer checks its pinned `SHA256SUMS` hash and all 25 runtime files. `--no-launch` installs only, without tuning or measurement traffic. After success, `dvt --version` should print `controller=0.3.0 release=v0.3.0`. For manual downloads or offline installation, see the [operations guide](docs/usage.md) and [complete bundle verification steps](docs/releases/v0.3.0.md#固定候选制品).
+The installer checks its pinned `SHA256SUMS` hash and all 25 runtime files. `--no-launch` installs only, without tuning or measurement traffic. After success, `dvt --version` should print `controller=0.3.1 release=v0.3.1`. For manual downloads or offline installation, see the [operations guide](docs/usage.md) and [complete bundle verification steps](docs/releases/v0.3.1.md#固定制品).
 
 ### Path A: diagnostics or independent measurement
 
@@ -166,22 +168,22 @@ Persistent installation and migration use fixed-asset verification, preflight, a
 
 ## Upgrades and rollback
 
-**Updating executable files, migrating managed state and business acceptance are separate steps.** With existing state, prepare a separate target entrypoint first and keep the sole old-version recovery entrypoint intact. Choose the path for your source below; full steps are in the [migration guide](docs/migration.md#migration-v030).
+**Updating executable files, migrating managed state and business acceptance are separate steps.** With existing state, prepare a separate target entrypoint first and keep the sole old-version recovery entrypoint intact. Choose the path for your source below; full steps are in the [migration guide](docs/migration.md#migration-v031).
 
-| Source | Path to v0.3.0 and boundaries |
+| Source | Path to v0.3.1 and boundaries |
 |---|---|
-| Debian 12/13, same profile, `0.2.0-rc.4`, `0.2.0-rc.5` or `0.3.0-rc.2` | Supported checkpoint workflow; the **fixed old Release** restores the source, preserving configuration intent, original recovery values and two manual reboot gates |
-| Ubuntu 24.04/26.04, `0.3.0-rc.2` | [Restore and exit with the fixed old version, then install fresh](docs/migration.md#ubuntu-rc2-fresh-install); no automatic checkpoint or old state version rewrite; the actual baseline after the exit reboot becomes the fresh-install baseline |
-| Frozen `0.2.0` | No direct migration; the [bounded exit and fresh-install path](docs/migration.md#frozen-020-exit-fresh) applies only to the selected representative host whose read-only qualification inventory is complete, not other hosts with the same specifications; the linked contract defines all prerequisites |
+| Debian 12/13, same profile, `0.2.0-rc.4`, `0.2.0-rc.5`, `0.3.0-rc.2`, `0.3.0` or `0.3.1-rc.1` | Supported checkpoint workflow; the **fixed old Release** restores the source, preserving configuration intent, original recovery values and two manual reboot gates |
+| Ubuntu 24.04/26.04, `0.3.0-rc.2`, `0.3.0` or `0.3.1-rc.1` | [Restore and exit with the fixed old version, then install fresh](docs/migration.md#ubuntu-v031-exit-fresh); no automatic checkpoint or old state version rewrite; the actual baseline after the exit reboot becomes the fresh-install baseline |
+| Frozen `0.2.0` | No direct migration to v0.3.1; the [original bounded exit contract](docs/migration.md#frozen-020-exit-fresh) retains its historical 0.3.0 target and selected-host scope, without extending to this target or other similar hosts |
 | Unpublished `0.3.0-rc.1`, cross-OS/profile changes or other unlisted sources | Outside the direct migration commitment; unpublished `0.2.0-rc.6` retains code compatibility only, without an additional source-validation commitment |
 
-For the supported public sources listed above, specify the stable target explicitly when checking for an update. This command is read-only: it does not migrate state, apply configuration or reboot. The unpublished frozen `0.2.0` instead uses its saved local bundle and bounded exit procedure:
+Use this command only after v0.3.1 is public and its downloads are verified. For the supported public sources listed above, specify the stable target explicitly when checking for an update. This command is read-only: it does not migrate state, apply configuration or reboot. Frozen `0.2.0` is outside this target; its saved bundle and bounded 0.3.0 exit contract retain their historical scope:
 
 ```bash
-dvt update --target v0.3.0
+dvt update --target v0.3.1
 ```
 
-Hosts already running **exactly the same 0.3.0 artifacts** as this Release need no additional apply, migration or reboot because of publication. Target rollback is not an automatic downgrade and still requires the applicable recovery prerequisites.
+Existing `0.3.0` or `0.3.1-rc.1` state still belongs to its source version: use the corresponding path above, never direct stable apply or a state-version rewrite. Only a host that has already completed the exact 0.3.1 canary with the same frozen artifacts needs no repeated apply, migration or reboot at publication. Target rollback is not an automatic downgrade and still requires the applicable recovery prerequisites.
 
 Run `dvt rollback` only when restoration conditions are complete and the entrypoint matches the state version. Normal rollback keeps project-created swap; confirm memory headroom before an explicit purge as described in the [rollback guide (Chinese)](docs/usage.md#回滚). On failure, retain state, checkpoints, backups and the ledger. Never delete state, guess original values or overwrite old state with new apply.
 
@@ -209,9 +211,11 @@ Apply and reboot for tuning only after the hardening is confirmed: a reboot befo
 
 ## Validation status and limitations
 
-- **Stable publication and public-path checks are complete.** [G1–G6](docs/validation.md#stable-release-gates) are closed. Linux CI for the exact release commit and tag, verification of all 27 public assets, public installation, explicit cross-line update checks, migration and target recovery passed; see [release validation](docs/validation.md#stable-030-public-release).
-- **Engineering and isolated validation are complete.** [16 jobs](docs/validation.md#stable-030-candidate) passed: nine fresh installs, five Debian migrations from fixed sources and two Ubuntu rc.2 exit/fresh-install jobs. One additional [bounded frozen 0.2.0 exit/fresh-install job](docs/validation.md#frozen-020-exit-fresh-validation) also passed, and the original archives were verified. ARM64 QEMU/TCG provides functional evidence, not cloud-hardware or business acceptance.
-- **Representative-host acceptance is complete.** The exact 0.3.0 artifacts passed two reboots, strict service verification and a 30-minute normal-use observation. Seven system samples and the final checks passed; the user reported successful client connection/transfer/reconnection, necessary panel operations and normal use throughout. See the [host record](docs/validation.md#stable-030-real-host) for evidence levels. This limited window does not prove long-term stability or performance gains.
+- **Exact-version engineering and platform checks passed.** Local checks and Linux/root/ACL CI passed for the fixed 0.3.1 bytes. All 21 platform cases were verified from their raw artifacts: 9 fresh lifecycles, 8 Debian migrations and 4 Ubuntu exit/fresh installs, with 20 initial successes and one success after a single isolated retry. See the [engineering record](docs/validation.md#stable-031-candidate) and [release notes](docs/releases/v0.3.1.md#验证状态与放行条件).
+- **The selected real-host canary passed.** The Debian 13/amd64 adaptive host completed 0.3.0 → 0.3.1 migration, two reboots, strict service verification, COMPLETE and 25 final technical checks. Observation from 16:00:13 to 16:30:16 (Asia/Singapore, about 1803 seconds) passed all 7 technical samples and the final 25 checks; strict verification returned 0 and state bytes were unchanged. Separately, the user confirmed normal connections, small transfers, reconnections and panel operations, with no new issues throughout the window. See the [real-host record](docs/validation.md#stable-031-real-host).
+- **Public paths have a separate receipt.** Publication, tag/Release/Latest, all 27 downloads and public installation/update/migration checks are recorded after publication in the [current public-release record](https://github.com/alieismy/vps-tuning/blob/master/docs/validation.md#stable-031-public-release).
+- **The RC fixes have independent evidence.** Linux/root/ACL tests, 18 lifecycle jobs and public installation/migration for v0.3.1-rc.1 are documented in the [RC notes](docs/releases/v0.3.1-rc.1.md#验证状态). They bind the exact RC bytes and do not establish acceptance of the new stable-source paths or real-host adoption.
+- **Historical stable evidence retains its scope.** v0.3.0 gates, representative-host acceptance and public paths remain tied to the [original record](docs/validation.md#stable-030-public-release), not v0.3.1.
 - **Publication does not mean a fleet-wide upgrade.** The [nine-host rc.4 deployment baseline](docs/validation.md#current-fleet-baseline) from 2026-11-24 and [five-host rc.2 acceptance](docs/validation.md#rc2-fleet-acceptance) from 2026-10-11 remain evidence for their original versions, not 0.3.0. Other hosts require adoption based on their own source and recovery prerequisites.
 - **Accepted limitations remain.** One short HTB measurement window was rejected as invalid, with its root cause unresolved. Fault-injection coverage for real-kernel swap failures and real multi-interface collection failures is incomplete. Existing thresholds, ownership checks, failure preservation and complete-set guards remain unchanged; see [R1–R3 risk treatment](docs/releases/v0.3.0-release-readiness.md#剩余风险与建议处置).
 - Public IPv4 measurement and temporary HTB normal/signal-interrupted restoration have bounded VPS evidence. One complete low-rate sweep had 15 samples, 11 eligible, and still returned `INSUFFICIENT_EVIDENCE`. Reliable policer (traffic policing) detection and proxy benefits remain unproven.
@@ -219,7 +223,7 @@ Apply and reboot for tuning only after the hardening is confirmed: a reboot befo
 - 1–10000 Mbps is an input range. Broader public-path platform coverage, IPv6, high rates, specific large-resource hardware and business performance still have unvalidated areas.
 - The repository was renamed from `debian-vps-tuning` on 2026-10-10, and old links redirect here automatically. The `dvt` command, release asset file names, installation paths and managed-state paths are unchanged. These verified runtime assets retain the old repository constant; the installer and controller reach the renamed repository through GitHub redirects. Do not recreate the old repository name in the same account, as that would disable those redirects.
 
-Changes in each version are listed under [Releases](https://github.com/alieismy/vps-tuning/releases) and in the [CHANGELOG](CHANGELOG.md). Pinned commits, historical failures and detailed limits are recorded in the [platform matrix](docs/platform-support.md), [validation record](docs/validation.md) and [release notes](docs/releases/v0.3.0.md), currently in Chinese.
+Changes in each version are listed under [Releases](https://github.com/alieismy/vps-tuning/releases) and in the [CHANGELOG](CHANGELOG.md). Pinned commits, historical failures and detailed limits are recorded in the [platform matrix](docs/platform-support.md), [validation record](docs/validation.md) and [release notes](docs/releases/v0.3.1.md), currently in Chinese.
 
 ## Documentation
 
@@ -236,7 +240,7 @@ The guides are in Chinese.
 | Advanced explicit measurement and research | [Advanced measurement](docs/advanced-measurement.md) |
 | Design and validation evidence | [Design scope](docs/design-scope.md) · [Validation](docs/validation.md) |
 | Offline calibration for fixed profiles | [Measured calibration](docs/measured-calibration.md); no traffic/apply, adaptive inputs not yet accepted |
-| Version changes | [Release history](docs/releases/) · [v0.3.0 documentation revision](docs/releases/docs-v0.3.0.1.md) |
+| Version changes | [v0.3.1 release notes](docs/releases/v0.3.1.md) · [Release history](docs/releases/) · [0.3.0 documentation release](docs/releases/docs-v0.3.0.2.md) |
 
 ## Help, contributing and security
 

@@ -94,6 +94,12 @@ jobs:
           - platform: debian13
             source: 0.3.0
             resource: legacy
+          - platform: debian13
+            source: 0.3.1-rc.1
+            resource: legacy
+          - platform: debian13
+            source: 0.3.0
+            resource: adaptive
           - platform: debian12
             source: 0.2.0-rc.5
             resource: legacy
@@ -133,6 +139,9 @@ jobs:
           - platform: ubuntu2404
             arch: amd64
             source: 0.3.0
+          - platform: ubuntu2404
+            arch: amd64
+            source: 0.3.1-rc.1
     runs-on: ${{ matrix.arch == 'arm64' && 'ubuntu-24.04-arm' || 'ubuntu-24.04' }}
     timeout-minutes: 60
     steps:
