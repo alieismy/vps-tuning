@@ -31,7 +31,9 @@
 - [purge 所有权读取错误](https://github.com/alieismy/vps-tuning/pull/55#discussion_r4764902808)：在任何 swapoff 前读取一次并验证 fstab 所有权，读/解析错误停止；历史缺失字段可按未拥有处理，错误不能当作 false。
 - [保留 staging 的提示](https://github.com/alieismy/vps-tuning/pull/55#discussion_r4764902816)：当前构建留下暂存材料时报告准确路径，失败处理不再声称已清理，原失败退出码保留。
 
-复审5条线程（包括已修正的非root夹具）已闭合。修复已固定在公开预发布 `v0.3.1-rc.1` 的 `7a4e502`；准确CI、18组生命周期及公开安装/迁移回验均通过，详见 [RC验证状态](releases/v0.3.1-rc.1.md#验证状态)。测试替身与原生权限/ACL证据分别记录；默认分支集成及原PR剩余线程接续见 [PR #55](https://github.com/alieismy/vps-tuning/pull/55)。
+- [备忘迁移范围歧义](https://github.com/alieismy/vps-tuning/pull/55#discussion_r4765432283)：明确旧列表仅描述 `v0.3.0` 正式版，并链接RC新增的Debian/Ubuntu `0.3.0` 来源范围。
+
+运行复审5条线程（包括已修正的非root夹具）已闭合。修复已固定在公开预发布 `v0.3.1-rc.1` 的 `7a4e502`；准确CI、18组生命周期及公开安装/迁移回验均通过，详见 [RC验证状态](releases/v0.3.1-rc.1.md#验证状态)。测试替身与原生权限/ACL证据分别记录；默认分支集成及原PR剩余线程接续见 [PR #55](https://github.com/alieismy/vps-tuning/pull/55)。
 
 ## 版本及证据边界
 
