@@ -22,8 +22,8 @@ def main():
     parser.add_argument('--platform', choices=['debian12', 'debian13', 'ubuntu2404', 'ubuntu2604'], required=True)
     parser.add_argument('--arch', choices=['amd64', 'arm64'], required=True)
     parser.add_argument('--resource-profile', choices=['adaptive', 'legacy'], default='adaptive')
-    parser.add_argument('--migration-source', choices=['0.2.0-rc.4', '0.2.0-rc.5', '0.3.0-rc.2'])
-    parser.add_argument('--ubuntu-release-upgrade-source', choices=['0.3.0-rc.2'],
+    parser.add_argument('--migration-source', choices=['0.2.0-rc.4', '0.2.0-rc.5', '0.3.0-rc.2', '0.3.0'])
+    parser.add_argument('--ubuntu-release-upgrade-source', choices=['0.3.0-rc.2', '0.3.0'],
                         help='verify old-version restore and fresh target apply on the same Ubuntu release')
     parser.add_argument('--frozen-stable020-exit-source', action='store_true',
                         help='verify only frozen 0.2.0 Debian 13 amd64 adaptive/no-swap exit and fresh apply')

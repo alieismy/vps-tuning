@@ -189,7 +189,7 @@ qdisc_counter_snapshot() {
           emitted++
         }
         END {if (emitted == 0) exit 47}
-      '
+      ' || return 1
   done <"$ifaces_file"
 }
 

@@ -7,7 +7,7 @@ IFS=$'\n\t'
 PATH='/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin'
 export PATH
 
-SCRIPT_VERSION='0.3.0'
+SCRIPT_VERSION='0.3.1-rc.1'
 STATE_SCHEMA_VERSION=4
 LEGACY_STATE_SCHEMA_VERSION=3
 NAMESPACE='proxy-vps'
@@ -65,6 +65,7 @@ ROOT_FS_TYPE=''
 SWAP_CREATE_ALLOWED='1'
 SWAP_SKIP_REASON=''
 STATE_DIR_CREATED=0
+INITIAL_STATE_STAGING_DIR=''
 QDISC_MATCH_REASON=''
 POLICY_ROUTING_IPV4_STATE='unavailable'
 POLICY_ROUTING_IPV6_STATE='unavailable'
@@ -348,13 +349,14 @@ state_file_path_is_valid() {
       (.qdisc.file | type == "string") and
       (.qdisc.sha256 | type == "string" and test("^[0-9a-f]{64}$")) and
       (.swap | type == "object") and
+      ((.swap | has("fstab_entry_created") | not) or (.swap.fstab_entry_created | type == "boolean")) and
       (.managed_files | type == "array") and
       (.timestamps | type == "object") and
       ((has("rollback_cleanup_ready") | not) or (.rollback_cleanup_ready | type == "boolean")) and
       (if .schema_version == $schema then
         (.script_version == $version or
           ($update_preflight == 1 and
-            (.script_version | test("^(0\\.1\\.0-rc\\.([1-9]|1[0-9])|0\\.2\\.0-rc\\.[23456]|0\\.3\\.0-rc\\.2)$")))) and
+            (.script_version | test("^(0\\.1\\.0-rc\\.([1-9]|1[0-9])|0\\.2\\.0-rc\\.[23456]|0\\.3\\.0-rc\\.2|0\\.3\\.0)$")))) and
         (.provider_sysctl_transfer | type == "object") and
         (.provider_sysctl_transfer.required | type == "boolean") and
         (.provider_sysctl_transfer.source_path == $provider_file) and
@@ -973,12 +975,10 @@ original_sysctls_json() {
   done | jq -Rn '[inputs | split("\t") | {(.[0]): (.[1:] | join("\t"))}] | add'
 }
 
-write_initial_state() {
+write_initial_state_files() {
+  local final_state_dir="$1" final_qdisc_file="$2"
   local original qhash now tmp provider_file provider_backup provider_hash='' provider_uid=0 provider_gid=0 provider_mode='000'
   local provider_required=false provider_state='NOT_REQUIRED' provider_keys='[]'
-  mkdir -- "$STATE_DIR" || return 1
-  STATE_DIR_CREATED=1
-  chmod 0700 "$STATE_DIR" || return 1
   write_qdisc_snapshot || return 1
   if ! original="$(original_sysctls_json)"; then
     error '无法采集原始 sysctl 状态。'
@@ -987,7 +987,7 @@ write_initial_state() {
   qhash="$(sha256sum "$QDISC_STATE_FILE" | awk '{print $1}')"
   now="$(date -u +'%Y-%m-%dT%H:%M:%SZ')"
   provider_file="${SYSCTL_SCAN_ROOT}/sysctl.conf"
-  provider_backup="${STATE_DIR}/provider-sysctl.conf.original"
+  provider_backup="${final_state_dir}/provider-sysctl.conf.original"
   if [ "$PROVIDER_SYSCTL_TRANSFER_REQUIRED" -eq 1 ]; then
     [ -f "$provider_file" ] && [ ! -L "$provider_file" ] || return 1
     provider_hash="$(sha256sum "$provider_file" | awk '{print $1}')" || return 1
@@ -1015,7 +1015,7 @@ write_initial_state() {
     --argjson buf "$BUF_MAX" --arg mode "$BUF_MAX_MODE" \
     --argjson target_numerator "$BUFFER_TARGET_NUMERATOR" \
     --argjson target_denominator "$BUFFER_TARGET_DENOMINATOR" \
-    --arg qfile "$QDISC_STATE_FILE" --arg qhash "$qhash" --arg now "$now" \
+    --arg qfile "$final_qdisc_file" --arg qhash "$qhash" --arg now "$now" \
     --argjson original "$original" --argjson provider_required "$provider_required" \
     --arg provider_file "$provider_file" --arg provider_backup "$provider_backup" \
     --arg provider_hash "$provider_hash" --argjson provider_uid "$provider_uid" \
@@ -1025,7 +1025,7 @@ write_initial_state() {
       profile:{id:$profile,label:$profile_label,os_id:$os_id,os_version:$os_version,debian_version:(if $os_id=="debian" then $debian else null end),architecture:$arch,kernel_release:$kernel,memory_mib:$mem},
        network:{port_speed_mbps:$port,target_rtt_ms:$rtt,buffer_target_numerator:$target_numerator,buffer_target_denominator:$target_denominator,buffer_max_bytes:$buf,buffer_mode:$mode},
        original_sysctls:$original,qdisc:{file:$qfile,sha256:$qhash},
-       swap:{created_by_script:false,path:"/swapfile-proxy",size_mib:0,device:0,inode:0,active:false},
+       swap:{created_by_script:false,path:"/swapfile-proxy",size_mib:0,device:0,inode:0,active:false,fstab_entry_created:false},
        provider_sysctl_transfer:{required:$provider_required,source_path:$provider_file,backup_path:$provider_backup,
          original_sha256:(if $provider_required then $provider_hash else null end),backup_sha256:null,transferred_sha256:null,
           original_uid:(if $provider_required then $provider_uid else null end),
@@ -1038,7 +1038,40 @@ write_initial_state() {
     error '无法创建有效的初始事务状态；未提交空状态文件。'
     return 1
   fi
-  state_file_is_valid || { error '初始事务状态写入后校验失败。'; return 1; }
+  # 构造发生在暂存目录，持久引用和验证合同始终绑定最终目录。
+  ( STATE_DIR="$final_state_dir" state_file_is_valid ) || {
+    error '初始事务状态写入后校验失败。'; return 1; }
+}
+
+write_initial_state() {
+  local staging_dir final_state_dir="$STATE_DIR" final_qdisc_file="$QDISC_STATE_FILE"
+  [ ! -e "$STATE_DIR" ] && [ ! -L "$STATE_DIR" ] || return 1
+  staging_dir="$(mktemp -d "${STATE_DIR}.init.XXXXXX")" || return 1
+  INITIAL_STATE_STAGING_DIR="$staging_dir"
+  # 同一文件系统完成所有只读采集和状态校验后再发布目录；强杀留下的
+  # staging 保留作证据，不占用最终路径，也不据此删除其他未知目录。
+  if ! (
+    STATE_DIR="$staging_dir" \
+    STATE_FILE="${staging_dir}/state.json" \
+    QDISC_STATE_FILE="${staging_dir}/qdisc-original.json" \
+    write_initial_state_files "$final_state_dir" "$final_qdisc_file"
+  ); then
+    rm -f -- "${staging_dir}/qdisc-original.json" "${staging_dir}/state.json" "${staging_dir}/state.json.tmp."*
+    if rmdir -- "$staging_dir"; then
+      INITIAL_STATE_STAGING_DIR=''
+    else
+      error "初始事务暂存材料已保留：${staging_dir}"
+    fi
+    return 1
+  fi
+  if [ -e "$STATE_DIR" ] || [ -L "$STATE_DIR" ] ||
+    ! mv -nT -- "$staging_dir" "$STATE_DIR" || [ -e "$staging_dir" ]; then
+    error "初始状态目录发布失败；暂存材料已保留：${staging_dir}；不覆盖已有目标。"
+    return 1
+  fi
+  STATE_DIR_CREATED=1
+  INITIAL_STATE_STAGING_DIR=''
+  state_file_is_valid || return 1
 }
 
 set_provider_sysctl_transfer_state() {
@@ -1105,7 +1138,14 @@ transfer_provider_sysctl_ownership() {
 }
 
 cleanup_uncommitted_state() {
-  [ "$STATE_DIR_CREATED" -eq 1 ] || return 1
+  if [ -n "${INITIAL_STATE_STAGING_DIR:-}" ] &&
+    { [ -e "$INITIAL_STATE_STAGING_DIR" ] || [ -L "$INITIAL_STATE_STAGING_DIR" ]; }; then
+    return 1
+  fi
+  if [ "$STATE_DIR_CREATED" -ne 1 ]; then
+    [ ! -e "$STATE_DIR" ] && [ ! -L "$STATE_DIR" ]
+    return
+  fi
   [ ! -e "$STATE_FILE" ] && [ ! -L "$STATE_FILE" ] || return 1
   rm -f -- "$QDISC_STATE_FILE" "${STATE_FILE}.tmp."*
   rmdir -- "$STATE_DIR"
@@ -1442,9 +1482,33 @@ state_set_swap_created() {
   state_file_is_valid || { error 'swap 所有权更新后状态校验失败。'; return 1; }
 }
 
+state_set_fstab_swap_owned() {
+  local tmp
+  tmp="$(mktemp "${STATE_FILE}.tmp.XXXXXX")" || return 1
+  if ! jq '.swap.fstab_entry_created=true' "$STATE_FILE" >"$tmp" ||
+    ! atomic_json_commit "$STATE_FILE" "$tmp"; then
+    rm -f -- "$tmp"
+    return 1
+  fi
+  state_file_is_valid
+}
+
 ensure_fstab_swap_line() {
-  local line="${SWAP_FILE} none swap sw 0 0"
-  grep -Fqx "$line" "$FSTAB_FILE" 2>/dev/null || printf '%s\n' "$line" >>"$FSTAB_FILE"
+  local line="${SWAP_FILE} none swap sw 0 0" last_byte separator='' count
+  [ -f "$FSTAB_FILE" ] && [ ! -L "$FSTAB_FILE" ] || return 1
+  count="$(grep -Fxc "$line" "$FSTAB_FILE")" || [ "$count" = 0 ] || return 1
+  case "$count" in
+    1) return 0 ;;
+    0) ;;
+    *) return 1 ;;
+  esac
+  # 文件所有权不代表 fstab 行所有权。仅对原来不存在的行预登记计划，
+  # 发布后中断仍可清理；已有管理员行从不登记为本项目创建。
+  state_set_fstab_swap_owned || return 1
+  last_byte="$(tail -c 1 -- "$FSTAB_FILE")" || return 1
+  [ -z "$last_byte" ] || separator=$'\n'
+  # 原 inode 上一次追加保留访问 ACL，也不会覆盖其他写入者新增的行。
+  printf '%s%s\n' "$separator" "$line" >>"$FSTAB_FILE" || return 1
   [ "$(grep -Fxc "$line" "$FSTAB_FILE")" -eq 1 ]
 }
 
@@ -2148,8 +2212,7 @@ remove_fstab_swap_line() {
     return 1
   fi
   if grep -Fqx "$line" "$tmp" ||
-    ! chown --reference="$fstab_file" "$tmp" ||
-    ! chmod --reference="$fstab_file" "$tmp" ||
+    ! cp --attributes-only --preserve=mode,ownership -- "$fstab_file" "$tmp" ||
     ! mv -fT -- "$tmp" "$fstab_file"; then
     rm -f -- "$tmp"
     return 1
@@ -2157,7 +2220,7 @@ remove_fstab_swap_line() {
 }
 
 purge_owned_swap() {
-  local owned swaps
+  local owned swaps fstab_owned
   owned="$(jq -r '.swap.created_by_script' "$STATE_FILE")" || return 1
   case "$owned" in
     true) ;;
@@ -2170,11 +2233,19 @@ purge_owned_swap() {
     *) return 1 ;;
   esac
   [ "$(state_get '.swap.path')" = "$SWAP_FILE" ] || return 1
+  fstab_owned="$(jq -r '
+    if (.swap | has("fstab_entry_created")) then
+      .swap.fstab_entry_created | if type == "boolean" then . else error("invalid fstab ownership") end
+    else false end
+  ' "$STATE_FILE")" || return 1
+  case "$fstab_owned" in true | false) ;; *) return 1 ;; esac
   swaps="$(swapon --show=NAME --noheadings)" || { error '无法查询活动 swap；拒绝删除。'; return 1; }
   if [ ! -e "$SWAP_FILE" ]; then
     [ ! -L "$SWAP_FILE" ] || return 1
     if awk '{$1=$1;print}' <<<"$swaps" | grep -Fx -- "$SWAP_FILE" >/dev/null; then return 1; fi
-    remove_fstab_swap_line || return 1
+    if [ "$fstab_owned" = true ]; then
+      remove_fstab_swap_line || return 1
+    fi
     return 0
   fi
   [ -f "$SWAP_FILE" ] && [ ! -L "$SWAP_FILE" ] || return 1
@@ -2183,7 +2254,9 @@ purge_owned_swap() {
   if awk '{$1=$1;print}' <<<"$swaps" | grep -Fx -- "$SWAP_FILE" >/dev/null; then
     swapoff "$SWAP_FILE" || return 1
   fi
-  remove_fstab_swap_line || return 1
+  if [ "$fstab_owned" = true ]; then
+    remove_fstab_swap_line || return 1
+  fi
   rm -f -- "$SWAP_FILE"
 }
 
@@ -2511,7 +2584,7 @@ rollback_internal() {
   fi
   if [ "$phase" = 'SWAP_RETAINED' ]; then
     if [ "$force_purge" = '1' ] || [ "$PURGE_CREATED_SWAP" = '1' ]; then
-      purge_owned_swap || { state_set_phase 'DEGRADED' || true; return 1; }
+      purge_owned_swap || return 1
       remove_managed_state || return 1
       info '保留的应急 swap 已清理，管理状态已删除。'
     else
@@ -2727,6 +2800,9 @@ apply_failure_handler() {
     error '自动回滚完成。'
   elif ! state_exists && cleanup_uncommitted_state; then
     error '事务状态尚未提交，未写入系统配置；不完整状态已清理。'
+  elif [ -n "${INITIAL_STATE_STAGING_DIR:-}" ] &&
+    { [ -e "$INITIAL_STATE_STAGING_DIR" ] || [ -L "$INITIAL_STATE_STAGING_DIR" ]; }; then
+    error "初始事务未发布；请保留暂存材料：${INITIAL_STATE_STAGING_DIR}"
   else
     error "自动回滚不完整；请保留 ${STATE_DIR} 并执行 status。"
   fi

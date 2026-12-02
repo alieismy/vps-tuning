@@ -164,6 +164,14 @@ run_network_benchmark() { die 98 UNEXPECTED_OTHER_ACTION; }
                 state['profile']['id'] = 'debian12-adaptive'
                 self.assertEqual(self.run_profile(state, profile=profile).returncode, 4)
 
+    def test_public_stable_source_is_read_only_compatible(self):
+        for profile in ('debian13-1c1g', 'ubuntu2404-adaptive', 'ubuntu2604-adaptive'):
+            with self.subTest(profile=profile):
+                state = state_fixture(version='0.3.0', profile=profile, port=5000)
+                self.assertEqual(self.run_profile(state, profile=profile).returncode, 0)
+                result = self.run_profile(state, action='validate-state', update=0, profile=profile)
+                self.assertEqual(result.returncode, 4)
+
     def test_unapproved_stable_and_rc1_states_remain_rejected(self):
         for version in ('0.2.0', '0.3.0-rc.1', '0.3.1'):
             with self.subTest(version=version):

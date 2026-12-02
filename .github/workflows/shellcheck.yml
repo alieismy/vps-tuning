@@ -24,6 +24,9 @@ jobs:
           sudo bash tests/rc18-check.sh
           sudo python3 -B -m unittest discover -s tests -p 'test_tcp_baseline_recovery.py'
           sudo python3 -B -m unittest discover -s tests -p 'test_stable_migration.py'
+          sudo apt-get update -qq
+          sudo apt-get install -y acl
+          sudo python3 -B -m unittest discover -s tests -p 'test_profile_recovery.py'
 
       - name: Check temporary HTB with native tc and isolated traffic
         run: |

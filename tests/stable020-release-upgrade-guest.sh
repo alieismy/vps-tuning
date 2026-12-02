@@ -150,11 +150,13 @@ assert_managed_mq() {
 
 assert_clean() {
   local saved="$1"
-  test ! -e "$state" && test ! -L "$state"
-  test ! -e /var/lib/proxy-vps-tuning && test ! -L /var/lib/proxy-vps-tuning
+  test ! -e "$state" && test ! -L "$state" || return 1
+  test ! -e /var/lib/proxy-vps-tuning && test ! -L /var/lib/proxy-vps-tuning || return 1
   jq -r '.managed_files[].path' "$saved" |
-    while IFS= read -r path; do test ! -e "$path" && test ! -L "$path"; done
-  test ! -e /swapfile-proxy && test ! -L /swapfile-proxy
+    while IFS= read -r path; do
+      test ! -e "$path" && test ! -L "$path" || return 1
+    done || return 1
+  test ! -e /swapfile-proxy && test ! -L /swapfile-proxy || return 1
   test -z "$(swapon --show=NAME --noheadings)"
   test "$(awk '$1=="SwapTotal:" {print $2}' /proc/meminfo)" = 0
   test -z "$(awk '$1 !~ /^#/ && ($3=="swap" || $1=="/swapfile-proxy") {print}' /etc/fstab)"
@@ -266,7 +268,7 @@ baseline=json.loads((p/'target-before.sysctl.json').read_text())
 assert {k:' '.join(v.split()) for k,v in target['original_sysctls'].items()}==baseline
 assert target['network']==source['network']
 assert target['profile']['id']==source['profile']['id']=='debian13-adaptive'
-assert target['script_version']=='0.3.0' and target['state']=='VERIFIED'
+assert target['script_version']=='0.3.1-rc.1' and target['state']=='VERIFIED'
 assert target['swap']['created_by_script']==False
 PY
     cat /proc/sys/kernel/random/boot_id >"$evidence/target-boot-before"
@@ -281,7 +283,7 @@ PY
     snapshot target-reboot-verified
     # 第二次重启核验通过后才切全局入口，不再次apply。
     bash install.sh --source-dir /root/dvt-bundle --no-launch
-    test "$(dvt --version)" = 'controller=0.3.0 release=v0.3.0'
+    test "$(dvt --version)" = 'controller=0.3.1-rc.1 release=v0.3.1-rc.1'
     dvt verify
     dvt rollback
     assert_clean "$evidence/target-state.json"

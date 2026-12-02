@@ -91,6 +91,9 @@ jobs:
           - platform: debian13
             source: 0.3.0-rc.2
             resource: legacy
+          - platform: debian13
+            source: 0.3.0
+            resource: legacy
           - platform: debian12
             source: 0.2.0-rc.5
             resource: legacy
@@ -106,7 +109,7 @@ jobs:
           sudo apt-get update -qq
           sudo apt-get install -y qemu-system-x86 qemu-utils cloud-image-utils
           if test -e /dev/kvm; then sudo chmod a+rw /dev/kvm; fi
-      - name: Verify pinned RC migration with real reboots
+      - name: Verify pinned source migration with real reboots
         run: python3 tests/platform-vm.py --platform '${{ matrix.platform }}' --arch amd64 --resource-profile '${{ matrix.resource }}' --migration-source '${{ matrix.source }}'
       - uses: actions/upload-artifact@v4
         if: always()
@@ -123,8 +126,13 @@ jobs:
         include:
           - platform: ubuntu2404
             arch: amd64
+            source: 0.3.0-rc.2
           - platform: ubuntu2604
             arch: arm64
+            source: 0.3.0-rc.2
+          - platform: ubuntu2404
+            arch: amd64
+            source: 0.3.0
     runs-on: ${{ matrix.arch == 'arm64' && 'ubuntu-24.04-arm' || 'ubuntu-24.04' }}
     timeout-minutes: 60
     steps:
@@ -134,12 +142,12 @@ jobs:
           sudo apt-get update -qq
           sudo apt-get install -y qemu-system-x86 qemu-system-arm qemu-efi-aarch64 qemu-utils cloud-image-utils
           if test -e /dev/kvm; then sudo chmod a+rw /dev/kvm; fi
-      - name: Verify fixed Ubuntu RC restore and fresh formal target
-        run: python3 tests/platform-vm.py --platform '${{ matrix.platform }}' --arch '${{ matrix.arch }}' --resource-profile adaptive --ubuntu-release-upgrade-source 0.3.0-rc.2
+      - name: Verify fixed Ubuntu source restore and fresh target
+        run: python3 tests/platform-vm.py --platform '${{ matrix.platform }}' --arch '${{ matrix.arch }}' --resource-profile adaptive --ubuntu-release-upgrade-source '${{ matrix.source }}'
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: ubuntu-release-upgrade-${{ matrix.platform }}-${{ matrix.arch }}-rc2
+          name: ubuntu-release-upgrade-${{ matrix.platform }}-${{ matrix.arch }}-${{ matrix.source }}
           path: .tmp/platform-vm/evidence/
           retention-days: 14
 
@@ -175,10 +183,10 @@ jobs:
           sudo apt-get install -y qemu-system-x86 qemu-utils cloud-image-utils
           if test -e /dev/kvm; then sudo chmod a+rw /dev/kvm; fi
       - name: Verify public installer and read-only update in the guest
-        run: python3 tests/platform-vm.py --platform debian13 --arch amd64 --resource-profile legacy --migration-source 0.2.0-rc.5 --verify-public-release
+        run: python3 tests/platform-vm.py --platform debian13 --arch amd64 --resource-profile legacy --migration-source 0.3.0 --verify-public-release
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: public-release-debian13-rc5
+          name: public-release-debian13-stable030
           path: .tmp/platform-vm/evidence/
           retention-days: 14

@@ -148,6 +148,7 @@ for checkpoint in /var/lib/proxy-vps-tuning /var/lib/proxy-vps-tuning/../proxy-v
   [ "$result" = 2 ]
 done
 checkpoint=/var/lib/proxy-vps-tuning-migrations/new
+MIGRATION_ROOT=/var/lib/debian-vps-tuning-migrations
 validate_checkpoint_location
 ''')
 
