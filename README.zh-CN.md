@@ -1,6 +1,6 @@
 # VPS Tuning
 
-**v0.3.1 — 恢复与迁移修复。** 本版延续 [v0.3.1-rc.1](docs/releases/v0.3.1-rc.1.md) 的恢复、swap、迁移与采集修复，增加该 RC 到正式版的受控迁移入口，保持 BBR + fq、17 项 sysctl 和 schema 4。准确制品与验收见[正式版说明](docs/releases/v0.3.1.md)。使用下面的固定版本在线命令前，先核对发布后独立更新的[公开下载回验记录](https://github.com/alieismy/vps-tuning/blob/master/docs/validation.md#stable-031-public-release)。
+**v0.3.1 — 恢复与迁移修复。** 本版延续 [v0.3.1-rc.1](docs/releases/v0.3.1-rc.1.md) 的恢复、swap、迁移与采集修复，增加该 RC 到正式版的受控迁移入口，保持 BBR + fq、17 项 sysctl 和 schema 4。准确制品与验收见[正式版说明](docs/releases/v0.3.1.md)。[v0.3.1 已于 2026-12-02（Asia/Singapore）正式发布并设为 Latest](https://github.com/alieismy/vps-tuning/releases/tag/v0.3.1)，27 项公开下载与冻结制品一致；详见[公开发布回验记录](https://github.com/alieismy/vps-tuning/blob/master/docs/validation.md#stable-031-public-release)。
 
 [v0.3.0](https://github.com/alieismy/vps-tuning/releases/tag/v0.3.0) 是首次正式版。[docs-v0.3.0.2](https://github.com/alieismy/vps-tuning/releases/tag/docs-v0.3.0.2) 固定其配套文档，不含后续运行修复；旧 tag、Release 和资产保持原字节。
 
@@ -54,7 +54,7 @@
 
 ### 安装
 
-下方摘要绑定固定的 0.3.1 制品，使用在线入口前先核对[公开下载回验记录](https://github.com/alieismy/vps-tuning/blob/master/docs/validation.md#stable-031-public-release)。[固定 v0.3.0 安装说明](https://github.com/alieismy/vps-tuning/blob/v0.3.0/README.zh-CN.md#安装)继续保留该版本的命令与摘要。
+下方摘要绑定固定的 0.3.1 制品，27 项文件均已完成匿名下载与摘要核对，见[公开下载回验记录](https://github.com/alieismy/vps-tuning/blob/master/docs/validation.md#stable-031-public-release)。[固定 v0.3.0 安装说明](https://github.com/alieismy/vps-tuning/blob/v0.3.0/README.zh-CN.md#安装)继续保留该版本的命令与摘要。
 
 以下用于没有 DVT 受管状态的新装主机。在 root 的 Bash 会话中执行：从固定 `v0.3.1` Release 下载安装器，先核对 SHA-256，再安装。已有状态的主机先按[迁移指南](docs/migration.md#migration-v031)准备独立目标入口，保留旧版恢复入口。
 
@@ -177,7 +177,7 @@ env REQUIRE_PROXY_SERVICE=1 PROXY_SERVICE_UNITS='x-ui.service' dvt verify
 | 冻结 `0.2.0` | 不支持直接迁入 v0.3.1；[原限定退出合同](docs/migration.md#frozen-020-exit-fresh)仅保留其 0.3.0 目标和指定代表主机的历史效力，不扩展到本目标或其他同规格主机 |
 | 未公开的 `0.3.0-rc.1`、跨 OS/profile 或其他未列来源 | 不在直接迁移承诺内；未公开 `0.2.0-rc.6` 仅保留代码兼容，不新增来源验收承诺 |
 
-以下命令仅在 v0.3.1 公开并完成下载回验后使用。对上表受支持的公开来源检查正式目标时，显式指定版本；以下命令只读，不迁移状态、不应用配置或重启。冻结 `0.2.0` 不进入本目标，其已保存 bundle 和限定 0.3.0 退出合同只保留历史范围：
+v0.3.1 已公开并完成下载回验。对上表受支持的公开来源检查正式目标时，显式指定版本；以下命令只读，不迁移状态、不应用配置或重启。冻结 `0.2.0` 不进入本目标，其已保存 bundle 和限定 0.3.0 退出合同只保留历史范围：
 
 ```bash
 dvt update --target v0.3.1
@@ -211,9 +211,9 @@ dvt update --target v0.3.1
 
 ## 验证状态与已知限制
 
-- **准确版本工程与平台门禁通过。** 固定 0.3.1 字节的本地检查与 Linux/root/ACL CI 通过；21 组平台原件全部核验：9 组新装、8 组 Debian 迁移、4 组 Ubuntu 退出后新装，首轮 20 组成功，另一组仅重跑一次后成功。见[工程记录](docs/validation.md#stable-031-candidate)与[发布说明](docs/releases/v0.3.1.md#验证状态与放行条件)。
+- **准确版本工程与平台门禁通过。** 固定 0.3.1 字节的本地检查与 Linux/root/ACL CI 通过；21 组平台原件全部核验：9 组新装、8 组 Debian 迁移、4 组 Ubuntu 退出后新装，首轮 20 组成功，另一组仅重跑一次后成功。合并后的准确 master 提交另获 21 组首次全通过，新原件均已核验，见[集成回执](docs/validation.md#stable-031-public-release)。见[工程记录](docs/validation.md#stable-031-candidate)与[发布说明](docs/releases/v0.3.1.md#验证状态与放行条件)。
 - **选定实机灰度通过。** Debian 13/amd64 adaptive 主机完成 0.3.0 → 0.3.1 迁移、两次重启、严格服务验证、COMPLETE 和 25 项最终技术检查。16:00:13–16:30:16（Asia/Singapore，约1803秒）观察的7次技术采样及终点25项检查全部通过，严格验证退出0、state字节不变；用户另行确认连接、小量传输、重连及面板操作正常，观察全程正常、无新增异常。见[实机记录](docs/validation.md#stable-031-real-host)。
-- **公开路径单独回验。** 发布、tag/Release/Latest、27 项下载及公开安装/update/迁移检查在发布后记录于[当前公开回执](https://github.com/alieismy/vps-tuning/blob/master/docs/validation.md#stable-031-public-release)。
+- **正式发布与公开路径已核验。** 准确 tag CI、27 项匿名下载，以及固定 tag 的 Debian 13 公开安装/update/迁移/回滚回验通过；v0.3.1 已设为 Latest，旧发行物和资产保持不变。见[公开发布回执](https://github.com/alieismy/vps-tuning/blob/master/docs/validation.md#stable-031-public-release)。
 - **RC 修复已有独立证据。** v0.3.1-rc.1 的 Linux/root/ACL、18 组生命周期及公开安装/迁移结果见[RC 说明](docs/releases/v0.3.1-rc.1.md#验证状态)；它们属于准确 RC 字节，不自动证明正式版新增来源或实机采用已通过。
 - **历史正式版证据保留。** v0.3.0 的 G1–G6、代表主机及公开路径验收继续绑定[原版本记录](docs/validation.md#stable-030-public-release)，不回写为 0.3.1 通过。
 - **发布不代表全量现网升级。** 2026-11-24 的[九台 rc.4 部署基线](docs/validation.md#current-fleet-baseline)和 2026-10-11 的[五台 rc.2 验收](docs/validation.md#rc2-fleet-acceptance)保持原版本效力，不回写为 0.3.0 通过；其他主机按各自来源和恢复条件安排采用。

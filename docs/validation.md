@@ -1,6 +1,6 @@
 # 验证说明
 
-`v0.3.1-rc.1` 的 PR #52 修复、准确 Linux/隔离客体和公开路径状态由 [RC 验证记录](releases/v0.3.1-rc.1.md#验证状态)维护；它与下面 `v0.3.0` 的正式版实机/业务验收分别记录，不自动继承正式版成熟度。
+当前正式版 `v0.3.1` 的准确工程、代表主机灰度与公开发布证据见下方记录。[v0.3.1-rc.1](releases/v0.3.1-rc.1.md#验证状态) 和 [v0.3.0](#stable-030-public-release) 的历史证据继续绑定各自版本，不互相替代。
 
 <a id="stable-031-candidate"></a>
 
@@ -30,7 +30,13 @@
 
 ## v0.3.1 固定发布与公开回验
 
-尚未创建v0.3.1公开tag/Release或改变Latest。完成准确候选及灰度门禁后按已授权流程固定27项资产，核对tag CI、匿名下载和准确tag公开路径隔离回验；实际结果在此接续记录，准备状态不等于已公开。
+2026-12-02 17:02（Asia/Singapore），[v0.3.1](https://github.com/alieismy/vps-tuning/releases/tag/v0.3.1) 已公开为非Draft、非Pre-release的正式版并设为Latest。annotated tag固定于 `e079ad22c5d9866ae0d70c1a358ca3b6a5bd3801`；27项资产仍为真实灰度使用的同一冻结运行字节。
+
+- **发布身份与准确CI：通过。** 发布提交的 [push CI 46844299342](https://github.com/alieismy/vps-tuning/actions/runs/46844299342)、[PR CI 46844307686](https://github.com/alieismy/vps-tuning/actions/runs/46844307686) 以及 [tag CI 46845570775](https://github.com/alieismy/vps-tuning/actions/runs/46845570775) 均首次成功。tag的实际checkout为e079ad22；251项常规测试（7项非root条件跳过）、root TCP22/迁移19/profile恢复19（含原生ACL，零跳过）、安装器、原生HTB complete/int/term和ShellCheck0.11.0原始日志已核对。
+- **公开制品：27/27通过。** Git对象、冻结灰度材料、上传前字节、草稿及公开API名称/大小/SHA-256逐项匹配；全部27项从无认证固定URL下载并核对实际字节。原24个Release的身份/正文/资产元数据及全部旧tag引用不变；只新增v0.3.1及其annotated tag引用。公开资产不含私有主机材料或本地归档。
+- **公开路径隔离回验：首次通过，原始归档已核验。** 准确tag/e079ad22的 [run46847114066](https://github.com/alieismy/vps-tuning/actions/runs/46847114066) attempt1仅执行public-release与参数互斥检查，其他4项矩阵按设计跳过。Debian13/amd64、KVM/1C1024MiB/legacy客体完成公开安装，installer/manifest匹配固定发布字节；来源0.3.0与目标0.3.1分别显式只读update，前后state、默认wrapper、current、qdisc及17项sysctl不变。迁移达到COMPLETE，17项原值、完整网络意图和1024MiB项目swap保持；目标rollback即时恢复及state清理通过。runner执行3次重启，保存3个非空唯一boot ID，未另存最终verify的boot ID。四阶段日志、完成标记、准确checkout、镜像与来源pins已核对；原ZIP93146字节、SHA-256 `836cb93782175f07f5e24316d811bca0ba0b261f304a028e0284ec238c9c3021` 与GitHub元数据一致。本组补齐公开分发与0.3.0来源路径，其他承诺来源沿用各自固定来源及同一目标字节的隔离证据，不扩为全来源公开重跑。
+- **默认分支集成。** [PR #57](https://github.com/alieismy/vps-tuning/pull/57) 已合并为 `38aa84e81b7e809d436cdb2486e1441e601a903d`，完整Git树与发布提交相同。[master主CI 46845523563](https://github.com/alieismy/vps-tuning/actions/runs/46845523563) 首次成功且准确checkout与上述完整测试日志已核对；[master平台矩阵46845523489](https://github.com/alieismy/vps-tuning/actions/runs/46845523489) attempt1的9组新装、8组Debian迁移和4组Ubuntu退出新装全部成功，另3项按条件跳过，未重跑。21份新run原始ZIP的API大小/摘要/head、准确来源/镜像/目标资产、状态与配置意图、恢复和启动证据及21份job日志均已核验；27项运行字节与发布及灰度一致。Debian归档保留3个唯一boot ID，最终verify ID未另存；Ubuntu26.04跨启动tcp_rmem沿用既有同boot内核探针对照，其余16项跨启动与17项即时恢复分别成立。本轮首次全通过不抹去候选运行的原始失败，也不证明其具体根因。
+- **评审和证据边界。** PR #57最后一次实际CodeRabbit分析指向fc60b855，发现的历史0.3.0操作链接已固定到docs-v0.3.0.2；后续e079ad22检查为NEUTRAL/限流、未执行分析，不计为机器人评审通过，最终文档增量已独立核对。公开Release正文、tag和资产保持发布时固定内容；本节在master接续记录发布后验证，不改写固定发行物。私有回执保存于 `.tmp/local/stable031-20261202/`；真实VPS观察与长期、故障注入、性能边界仍按前述记录成立。
 
 <a id="stable-030-public-release"></a>
 
