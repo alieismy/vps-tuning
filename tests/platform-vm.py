@@ -22,8 +22,8 @@ def main():
     parser.add_argument('--platform', choices=['debian12', 'debian13', 'ubuntu2404', 'ubuntu2604'], required=True)
     parser.add_argument('--arch', choices=['amd64', 'arm64'], required=True)
     parser.add_argument('--resource-profile', choices=['adaptive', 'legacy'], default='adaptive')
-    parser.add_argument('--migration-source', choices=['0.2.0-rc.4', '0.2.0-rc.5', '0.3.0-rc.2', '0.3.0'])
-    parser.add_argument('--ubuntu-release-upgrade-source', choices=['0.3.0-rc.2', '0.3.0'],
+    parser.add_argument('--migration-source', choices=['0.2.0-rc.4', '0.2.0-rc.5', '0.3.0-rc.2', '0.3.0', '0.3.1-rc.1'])
+    parser.add_argument('--ubuntu-release-upgrade-source', choices=['0.3.0-rc.2', '0.3.0', '0.3.1-rc.1'],
                         help='verify old-version restore and fresh target apply on the same Ubuntu release')
     parser.add_argument('--frozen-stable020-exit-source', action='store_true',
                         help='verify only frozen 0.2.0 Debian 13 amd64 adaptive/no-swap exit and fresh apply')
@@ -35,8 +35,8 @@ def main():
     if args.migration_source:
         if args.platform not in ('debian12', 'debian13') or args.arch != 'amd64':
             parser.error('migration fixture requires Debian amd64')
-        if args.resource_profile == 'adaptive' and (args.platform != 'debian13' or args.migration_source != '0.2.0-rc.4'):
-            parser.error('adaptive no-swap migration fixture requires Debian 13 rc.4')
+        if args.resource_profile == 'adaptive' and (args.platform != 'debian13' or args.migration_source not in ('0.2.0-rc.4', '0.3.0')):
+            parser.error('adaptive no-swap migration fixture requires Debian 13 rc.4 or 0.3.0')
     if args.ubuntu_release_upgrade_source:
         if args.migration_source or args.verify_public_release:
             parser.error('Ubuntu restore/fresh-apply is separate from checkpoint migration and public-release verification')

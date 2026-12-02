@@ -6,7 +6,7 @@ IFS=$'\n\t'
 PATH='/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin'
 export PATH
 
-TOOL_VERSION='0.3.1-rc.1'
+TOOL_VERSION='0.3.1'
 STATE_FILE="${DVT_STATE_FILE:-/var/lib/proxy-vps-tuning/state.json}"
 
 action=''
@@ -77,8 +77,9 @@ validate_migration_edge() {
   case "$source_version:$target_version" in
     0.2.0-rc.[45]:0.2.0-rc.6 | 0.2.0-rc.[456]:0.2.0 | 0.2.0-rc.[456]:0.3.0-rc.2 | \
     0.2.0-rc.[456]:0.3.0 | 0.3.0-rc.2:0.3.0 | \
-    0.2.0-rc.[456]:0.3.1-rc.1 | 0.3.0-rc.2:0.3.1-rc.1 | 0.3.0:0.3.1-rc.1) ;;
-    *) die '来源/目标不在迁移白名单。0.3.1-rc.1 接受 Debian 的 0.2.0-rc.4/rc.5/rc.6、0.3.0-rc.2 或 0.3.0；不接受 0.2.0、0.3.0-rc.1 或跨 OS/profile。' ;;
+    0.2.0-rc.[456]:0.3.1-rc.1 | 0.3.0-rc.2:0.3.1-rc.1 | 0.3.0:0.3.1-rc.1 | \
+    0.2.0-rc.[456]:0.3.1 | 0.3.0-rc.2:0.3.1 | 0.3.0:0.3.1 | 0.3.1-rc.1:0.3.1) ;;
+    *) die '来源/目标不在迁移白名单。0.3.1 接受 Debian 的 0.2.0-rc.4/rc.5/rc.6、0.3.0-rc.2、0.3.0 或 0.3.1-rc.1；不接受 0.2.0、0.3.0-rc.1 或跨 OS/profile。' ;;
   esac
 }
 

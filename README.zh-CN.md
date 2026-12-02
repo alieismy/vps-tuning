@@ -1,8 +1,8 @@
 # VPS Tuning
 
-**预发布测试：** [v0.3.1-rc.1](docs/releases/v0.3.1-rc.1.md) 修复 PR #52 的恢复、swap、迁移和采集问题；需显式选择，不替代下方稳定版安装入口。既有 0.3.0 状态须按该说明迁移或退出后新装，不能直接用新版 apply。最新稳定版配套文档已固定为 [docs-v0.3.0.2](https://github.com/alieismy/vps-tuning/releases/tag/docs-v0.3.0.2)，不包含后续运行修复。
+**v0.3.1 正式版准备中，尚未公开。** 本目标以已公开的 [v0.3.1-rc.1](docs/releases/v0.3.1-rc.1.md) 恢复、swap、迁移与采集修复为基线，增加该 RC 到正式版的受控迁移入口，保持 BBR + fq、17 项 sysctl 和 schema 4。准确制品、实机灰度及公开路径仍须各自验证，见[正式版说明](docs/releases/v0.3.1.md)。下面的新版本在线命令只能在正式公开并完成下载回验后按下方准确摘要使用。
 
-**[v0.3.0 — 首次正式版](https://github.com/alieismy/vps-tuning/releases/tag/v0.3.0)** 已于 2026-12-01 发布并设为 Latest。正式版以公开的 v0.3.0-rc.2 为基线，包含 Ubuntu 26.04 LTS 新装支持及恢复、安装修复，并补齐公开 RC 到正式版的升级路径；保留现有 BBR + fq 调优策略。固定制品与范围见[发布说明](docs/releases/v0.3.0.md)，公开下载、安装、显式跨线更新及迁移结果见[发布验证](docs/validation.md#stable-030-public-release)。
+当前已公开稳定版仍为 [v0.3.0](https://github.com/alieismy/vps-tuning/releases/tag/v0.3.0)。[docs-v0.3.0.2](https://github.com/alieismy/vps-tuning/releases/tag/docs-v0.3.0.2) 固定的是 0.3.0 的配套文档，不含后续运行修复；旧 tag、Release 和资产保持原字节。
 
 [0.2.0 冻结候选](docs/releases/v0.2.0.md)及未公开的 0.3.0-rc.1 保留历史效力，不纳入直接迁移来源。已公开的旧 tag、Release 和资产保持不变；已有部署按下方[升级与回滚](#升级与回滚)选择适用路径。
 
@@ -14,7 +14,7 @@
 
 为 Linux VPS 提供主机网络诊断、有预算的公共 iperf3 自动测量，以及可验证、可回滚的 BBR + fq 配置。测量无需先应用调优或自建对端；临时 HTB 速率阶梯实验用于观察发送速率与重传的关系。
 
-**安装前核对平台、来源版本和恢复条件。** 已有受管状态须按支持范围迁移；Ubuntu 的 0.3.0-rc.2 状态须先用固定旧版恢复退出再新装，见[升级与回滚](#升级与回滚)。
+**安装前核对平台、来源版本和恢复条件。** 已有受管状态须按支持范围迁移；Ubuntu 的 0.3.0-rc.2、0.3.0 和 0.3.1-rc.1 状态须先用各自固定旧版恢复退出再新装，见[升级与回滚](#升级与回滚)。
 
 ## 功能与边界
 
@@ -54,7 +54,9 @@
 
 ### 安装
 
-以下用于没有 DVT 受管状态的新装主机。在 root 的 Bash 会话中执行：从固定 `v0.3.0` Release 下载安装器，先核对 SHA-256，再安装。已有状态的主机先按[迁移指南](docs/migration.md#migration-v030)准备独立目标入口，保留旧版恢复入口。
+**候选阶段：** 下方摘要绑定已生成的 0.3.1 制品；在线安装块须在正式公开并完成下载回验后使用。现在需要稳定版时使用[固定 v0.3.0 安装说明](https://github.com/alieismy/vps-tuning/blob/v0.3.0/README.zh-CN.md#安装)。
+
+以下用于没有 DVT 受管状态的新装主机。在 root 的 Bash 会话中执行：从固定 `v0.3.1` Release 下载安装器，先核对 SHA-256，再安装。已有状态的主机先按[迁移指南](docs/migration.md#migration-v031)准备独立目标入口，保留旧版恢复入口。
 
 ```bash
 (
@@ -68,16 +70,16 @@
     --proto '=https' --proto-redir '=https' \
     --connect-timeout 15 --max-time 120 --max-redirs 5 --remove-on-error \
     --output "$dvt_install_dir/install.sh" \
-    'https://github.com/alieismy/vps-tuning/releases/download/v0.3.0/install.sh'
+    'https://github.com/alieismy/vps-tuning/releases/download/v0.3.1/install.sh'
   printf '%s  %s\n' \
-    'e2eb37e237333501291e13eb628d021197cadd3f238efeffaa0f38e74bf9afe5' \
+    '3d5a322e5f27aa2d94d424788df15817b583182120fcc629b5754ee885fda6a4' \
     "$dvt_install_dir/install.sh" | sha256sum -c -
   bash "$dvt_install_dir/install.sh" --no-launch
-  test "$(dvt --version)" = 'controller=0.3.0 release=v0.3.0'
+  test "$(dvt --version)" = 'controller=0.3.1 release=v0.3.1'
 )
 ```
 
-安装器会核对内置的固定 `SHA256SUMS` 摘要及全部 25 项运行文件。`--no-launch` 只安装入口，不执行调优或测速；成功后 `dvt --version` 应输出 `controller=0.3.0 release=v0.3.0`。需要手动下载或离线安装时，见[操作指南](docs/usage.md)及[完整 bundle 校验步骤](docs/releases/v0.3.0.md#固定候选制品)。
+安装器会核对内置的固定 `SHA256SUMS` 摘要及全部 25 项运行文件。`--no-launch` 只安装入口，不执行调优或测速；成功后 `dvt --version` 应输出 `controller=0.3.1 release=v0.3.1`。需要手动下载或离线安装时，见[操作指南](docs/usage.md)及[完整 bundle 校验步骤](docs/releases/v0.3.1.md#固定制品)。
 
 ### 路径 A：只诊断或独立测量
 
@@ -166,22 +168,22 @@ env REQUIRE_PROXY_SERVICE=1 PROXY_SERVICE_UNITS='x-ui.service' dvt verify
 
 ## 升级与回滚
 
-**更新文件入口、迁移受管状态（managed state）和业务验收是不同步骤。** 已有状态先准备独立目标入口，不提前替换唯一的旧版恢复入口。按来源选择以下路径，完整操作见[迁移指南](docs/migration.md#migration-v030)。
+**更新文件入口、迁移受管状态（managed state）和业务验收是不同步骤。** 已有状态先准备独立目标入口，不提前替换唯一的旧版恢复入口。按来源选择以下路径，完整操作见[迁移指南](docs/migration.md#migration-v031)。
 
-| 来源 | 进入 v0.3.0 的路径与边界 |
+| 来源 | 进入 v0.3.1 的路径与边界 |
 |---|---|
-| Debian 12/13，同 profile 的 `0.2.0-rc.4`、`0.2.0-rc.5`、`0.3.0-rc.2` | 支持 checkpoint（迁移检查点）流程；由**旧版固定 Release**恢复，保留配置意图、原始恢复值和两次人工重启门禁 |
-| Ubuntu 24.04/26.04 的 `0.3.0-rc.2` | [固定旧版恢复退出后新装](docs/migration.md#ubuntu-rc2-fresh-install)；不走自动 checkpoint，不改写旧 state 版本；退出后重启的实际基线作为新安装基线 |
-| 冻结 `0.2.0` | 不支持直接迁移；[限定退出后新装路径](docs/migration.md#frozen-020-exit-fresh)仅适用于已选定并完成只读资格盘点的代表主机，不能推广到其他同规格主机；完整条件以链接契约为准 |
+| Debian 12/13，同 profile 的 `0.2.0-rc.4`、`0.2.0-rc.5`、`0.3.0-rc.2`、`0.3.0`、`0.3.1-rc.1` | 支持 checkpoint（迁移检查点）流程；由**旧版固定 Release**恢复，保留配置意图、原始恢复值和两次人工重启门禁 |
+| Ubuntu 24.04/26.04 的 `0.3.0-rc.2`、`0.3.0`、`0.3.1-rc.1` | [固定旧版恢复退出后新装](docs/migration.md#ubuntu-v031-exit-fresh)；不走自动 checkpoint，不改写旧 state 版本；退出后重启的实际基线作为新安装基线 |
+| 冻结 `0.2.0` | 不支持直接迁入 v0.3.1；[原限定退出合同](docs/migration.md#frozen-020-exit-fresh)仅保留其 0.3.0 目标和指定代表主机的历史效力，不扩展到本目标或其他同规格主机 |
 | 未公开的 `0.3.0-rc.1`、跨 OS/profile 或其他未列来源 | 不在直接迁移承诺内；未公开 `0.2.0-rc.6` 仅保留代码兼容，不新增来源验收承诺 |
 
-对上表受支持的公开来源检查正式目标时，显式指定版本；以下命令只读，不迁移状态、不应用配置或重启。未公开的冻结 `0.2.0` 使用已保存的本地 bundle 和限定退出流程：
+以下命令仅在 v0.3.1 公开并完成下载回验后使用。对上表受支持的公开来源检查正式目标时，显式指定版本；以下命令只读，不迁移状态、不应用配置或重启。冻结 `0.2.0` 不进入本目标，其已保存 bundle 和限定 0.3.0 退出合同只保留历史范围：
 
 ```bash
-dvt update --target v0.3.0
+dvt update --target v0.3.1
 ```
 
-已运行与本次 Release **完全相同的 0.3.0 制品**的主机，无需因正式发布再次 apply、迁移或重启。目标回滚不等于自动降级，仍须满足对应恢复条件。
+已有 `0.3.0` 或 `0.3.1-rc.1` 状态仍属于来源版本，不能直接 apply 正式版，也不能只改 state 版本；须走上表对应路径。仅已完成准确 0.3.1 灰度并运行相同冻结制品的主机，在正式公开时无需重复 apply、迁移或重启。目标回滚不等于自动降级，仍须满足对应恢复条件。
 
 只有恢复条件完整、入口版本与状态相符时才执行 `dvt rollback`。普通回滚默认保留项目创建的 swap；确需清理时，先确认内存余量，再按[回滚说明](docs/usage.md#回滚)显式 purge。失败保留 state、checkpoint、备份和 ledger；不手工删状态、猜原值或用新版覆盖旧状态。
 
@@ -209,9 +211,9 @@ dvt update --target v0.3.0
 
 ## 验证状态与已知限制
 
-- **正式发布与公开路径已完成。** [G1–G6](docs/validation.md#stable-release-gates)已闭合；准确发布提交与 tag 的 Linux CI、27 项公开资产下载校验、公开安装、显式跨线 update、迁移及目标恢复均通过，详见[发布验证](docs/validation.md#stable-030-public-release)。
-- **工程与隔离验证已完成。** 九组新装、五组 Debian 固定来源迁移、两组 Ubuntu rc.2 退出后新装共 [16 组作业](docs/validation.md#stable-030-candidate)通过，另有一组[冻结 0.2.0 限定退出后新装](docs/validation.md#frozen-020-exit-fresh-validation)通过；原始归档已核验。ARM64 的 QEMU/TCG 只提供功能证据，不替代特定云硬件或业务验收。
-- **代表主机验收已完成。** 准确 0.3.0 制品通过两次重启、严格服务核验及 30 分钟正常使用观察；七份系统采样和终点核验通过，客户端连接/传输/重连、必要面板操作及全程使用正常由用户报告确认。证据层级见[实机记录](docs/validation.md#stable-030-real-host)，有限窗口不证明长期稳定或性能提升。
+- **v0.3.1 当前仍在准备。** 准确正式版本的[候选验证](docs/validation.md#stable-031-candidate)、[实机灰度](docs/validation.md#stable-031-real-host)和[公开路径](docs/validation.md#stable-031-public-release)结果分别记录于[正式版说明](docs/releases/v0.3.1.md)，不能用旧版结论替代。本页不宣称该版本已经公开或完成业务验收。
+- **RC 修复已有独立证据。** v0.3.1-rc.1 的 Linux/root/ACL、18 组生命周期及公开安装/迁移结果见[RC 说明](docs/releases/v0.3.1-rc.1.md#验证状态)；它们属于准确 RC 字节，不自动证明正式版新增来源或实机采用已通过。
+- **历史正式版证据保留。** v0.3.0 的 G1–G6、代表主机及公开路径验收继续绑定[原版本记录](docs/validation.md#stable-030-public-release)，不回写为 0.3.1 通过。
 - **发布不代表全量现网升级。** 2026-11-24 的[九台 rc.4 部署基线](docs/validation.md#current-fleet-baseline)和 2026-10-11 的[五台 rc.2 验收](docs/validation.md#rc2-fleet-acceptance)保持原版本效力，不回写为 0.3.0 通过；其他主机按各自来源和恢复条件安排采用。
 - **已接受的剩余限制仍保留。** 短窗口 HTB 曾发生一次无效窗口拒绝，根因未知；真实内核 swap 异常和真实多接口采集失败的故障注入覆盖不足。现有阈值、所有权、失败保全及完整集合守卫不变，详见[R1–R3 风险处置](docs/releases/v0.3.0-release-readiness.md#剩余风险与建议处置)。
 - 公共 IPv4 自动测量、临时 HTB 正常与信号中断恢复有有限 VPS 证据。完整低速扫描曾获得 15 个样本、11 个有效，整轮仍为 `INSUFFICIENT_EVIDENCE`，尚未证明可靠 policer（流量监管）拐点或代理收益。
@@ -219,7 +221,7 @@ dvt update --target v0.3.0
 - 1–10000 Mbps 是参数范围；更广泛公网平台、IPv6、高速、特定大资源硬件及业务性能仍有未验收项。
 - 仓库原名 `debian-vps-tuning`，2026-10-10 改为现名，旧链接会自动跳转到本仓库；`dvt` 命令、发布资产文件名、安装路径和受管状态路径均保持不变。本版运行资产保留已验证的旧仓库常量，安装器和总控通过 GitHub 重定向访问新仓库；不要在同一账户下重新创建旧名仓库，以免使这些重定向失效。
 
-各版本的变化见 [Releases](https://github.com/alieismy/vps-tuning/releases) 和 [CHANGELOG](CHANGELOG.md)。固定提交、历史失败和详细边界见[平台矩阵](docs/platform-support.md)、[运行证据](docs/validation.md)和[当前发布说明](docs/releases/v0.3.0.md)。
+各版本的变化见 [Releases](https://github.com/alieismy/vps-tuning/releases) 和 [CHANGELOG](CHANGELOG.md)。固定提交、历史失败和详细边界见[平台矩阵](docs/platform-support.md)、[运行证据](docs/validation.md)和[当前发布说明](docs/releases/v0.3.1.md)。
 
 ## 文档导航
 
@@ -234,7 +236,7 @@ dvt update --target v0.3.0
 | 高级显式测量与研究入口 | [高级测量](docs/advanced-measurement.md) |
 | 设计与验证证据 | [设计范围](docs/design-scope.md) · [验证说明](docs/validation.md) |
 | 固定 profile 的离线校准 | [实测校准](docs/measured-calibration.md)；不测速、不应用，暂不接受 adaptive |
-| 版本变化 | [发布记录](docs/releases/) · [v0.3.0 文档修订](docs/releases/docs-v0.3.0.1.md) |
+| 版本变化 | [v0.3.1 正式版准备](docs/releases/v0.3.1.md) · [发布记录](docs/releases/) · [0.3.0 独立文档版](docs/releases/docs-v0.3.0.2.md) |
 
 ## 帮助、贡献与安全报告
 

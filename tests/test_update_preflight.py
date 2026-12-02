@@ -172,8 +172,18 @@ run_network_benchmark() { die 98 UNEXPECTED_OTHER_ACTION; }
                 result = self.run_profile(state, action='validate-state', update=0, profile=profile)
                 self.assertEqual(result.returncode, 4)
 
+    def test_published_rc1_source_is_read_only_compatible(self):
+        for profile in ('debian13-1c1g', 'debian13-adaptive',
+                        'ubuntu2404-adaptive', 'ubuntu2604-adaptive'):
+            with self.subTest(profile=profile):
+                state = state_fixture(version='0.3.1-rc.1', profile=profile, port=1000)
+                self.assertEqual(self.run_profile(state, profile=profile).returncode, 0)
+                result = self.run_profile(state, action='validate-state', update=0, profile=profile)
+                self.assertEqual(result.returncode, 4)
+                self.assertIn('0.3.1-rc.1', result.stderr.decode())
+
     def test_unapproved_stable_and_rc1_states_remain_rejected(self):
-        for version in ('0.2.0', '0.3.0-rc.1', '0.3.1'):
+        for version in ('0.2.0', '0.3.0-rc.1', '0.3.2'):
             with self.subTest(version=version):
                 result = self.run_profile(state_fixture(version=version))
                 self.assertEqual(result.returncode, 4)

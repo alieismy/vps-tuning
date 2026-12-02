@@ -110,6 +110,8 @@ done
 release_is_newer v0.1.0-rc.17 0.1.0-rc.16 || fail 'rc.17 was not newer than rc.16'
 release_is_newer v0.1.0 0.1.0-rc.999999999 || fail 'stable release was not newer than prerelease'
 release_is_newer v0.2.0-rc.1 0.1.9 || fail 'minor release comparison failed'
+release_is_newer v0.3.1 0.3.0 || fail 'stable patch upgrade was not newer than 0.3.0'
+release_is_newer v0.3.1 0.3.1-rc.1 || fail 'stable target was not newer than its published RC'
 if release_is_newer v0.1.0-rc.16 0.1.0-rc.17; then
   fail 'downgrade tag was considered newer'
 fi

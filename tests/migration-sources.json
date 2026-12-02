@@ -14,5 +14,9 @@
   "0.3.0": {
     "install.sh": "e2eb37e237333501291e13eb628d021197cadd3f238efeffaa0f38e74bf9afe5",
     "SHA256SUMS": "1eb584965fcde48a4e86d84f917033c85f8f539a2bc3bb3575f26cc43e93ac61"
+  },
+  "0.3.1-rc.1": {
+    "install.sh": "8fc8ad7f32e40e3fdcc8a400cd6112e0ec64e982f5c86625024904a892b8d53f",
+    "SHA256SUMS": "3abad4e3584db54d6ff297fb1eb811a1fd430529c29e8259acd75f135594f690"
   }
 }

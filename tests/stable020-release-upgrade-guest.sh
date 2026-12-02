@@ -268,7 +268,7 @@ baseline=json.loads((p/'target-before.sysctl.json').read_text())
 assert {k:' '.join(v.split()) for k,v in target['original_sysctls'].items()}==baseline
 assert target['network']==source['network']
 assert target['profile']['id']==source['profile']['id']=='debian13-adaptive'
-assert target['script_version']=='0.3.1-rc.1' and target['state']=='VERIFIED'
+assert target['script_version']=='0.3.1' and target['state']=='VERIFIED'
 assert target['swap']['created_by_script']==False
 PY
     cat /proc/sys/kernel/random/boot_id >"$evidence/target-boot-before"
@@ -283,7 +283,7 @@ PY
     snapshot target-reboot-verified
     # 第二次重启核验通过后才切全局入口，不再次apply。
     bash install.sh --source-dir /root/dvt-bundle --no-launch
-    test "$(dvt --version)" = 'controller=0.3.1-rc.1 release=v0.3.1-rc.1'
+    test "$(dvt --version)" = 'controller=0.3.1 release=v0.3.1'
     dvt verify
     dvt rollback
     assert_clean "$evidence/target-state.json"

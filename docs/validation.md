@@ -2,6 +2,32 @@
 
 `v0.3.1-rc.1` 的 PR #52 修复、准确 Linux/隔离客体和公开路径状态由 [RC 验证记录](releases/v0.3.1-rc.1.md#验证状态)维护；它与下面 `v0.3.0` 的正式版实机/业务验收分别记录，不自动继承正式版成熟度。
 
+<a id="stable-031-candidate"></a>
+
+## v0.3.1 正式候选验证（2026-12-02）
+
+用户已授权正式v0.3.1发布、真实代表主机灰度及中英文README更新。目标以不可变v0.3.1-rc.1的修复为基线，仅推进版本和公开RC1来源迁移；旧tag/Release/资产不改写。固定候选与来源范围见 [v0.3.1说明](releases/v0.3.1.md)。
+
+- **工程/隔离：待准确提交验证。** 沿用原9新装/6Debian迁移/3Ubuntu退出新装矩阵，仅增加Debian13 RC1 legacy迁移、Ubuntu24.04 amd64 RC1退出新装及实际灰度来源Debian13 0.3.0 adaptive无swap迁移，共21组执行。旧RC1或master成功不能替代正式目标的准确字节验证。
+- **边界。** schema4、17项受管sysctl、BBR+fq、BDP和非持久HTB不变；既有内核swap异常、断电和真实多接口故障注入边界不因版本推进消失，不新增公网性能campaign。
+
+<a id="stable-031-real-host"></a>
+
+## v0.3.1 代表主机灰度（2026-12-02）
+
+用户明确选择此前完成0.3.0验收的Debian13/amd64、2vCPU、约939MiB、debian13-adaptive、无swap代表主机，授权本轮灰度迁移及必要重启。
+
+- **只读盘点：通过。** 现场0.3.0/schema4/VERIFIED；25项安装运行资产及5项受管文件摘要完整，17项受管值与现场一致，无swap和活动checkpoint。x-ui/Xray运行，实际NOFILE soft/hard均65536。盘点前后state、boot、sysctl、qdisc未变。
+- **备份及来源严格验证：通过。** 已保存树外 root-only 来源安装 bundle、state、qdisc、fstab 和全部受管文件；恢复归档下载到本地后逐项核对摘要、所有权与模式。使用准确 0.3.0 profile 和 x-ui.service 严格验证退出 0。尚未 rollback、apply 或 reboot。
+- **冻结意图。** 保持1000Mbps、RTT200ms、auto-clamped30769152字节、无swap及x-ui.service严格服务核验。保存本轮树外恢复材料后，采用同OS/arch/profile checkpoint分阶段执行来源退出、第一次重启、目标应用、第二次重启、COMPLETE及入口切换。来源0.3.0自身恢复不由新版本追溯修补。
+- **技术、业务和观察：待执行。** 当前尚未改配置或重启。准确候选工程/隔离门禁完成后才进入维护；目标技术验收、当次客户端业务回执和至少30分钟正常使用观察分别记录，不能继承此前0.3.0结果。
+
+<a id="stable-031-public-release"></a>
+
+## v0.3.1 固定发布与公开回验
+
+尚未创建v0.3.1公开tag/Release或改变Latest。完成准确候选及灰度门禁后按已授权流程固定27项资产，核对tag CI、匿名下载和准确tag公开路径隔离回验；实际结果在此接续记录，准备状态不等于已公开。
+
 <a id="stable-030-public-release"></a>
 
 ## v0.3.0 正式发布与公开路径验收（2026-12-01）

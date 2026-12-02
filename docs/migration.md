@@ -1,8 +1,8 @@
 # 升级、旧状态与历史恢复
 
-**新的预发布目标：** `v0.3.1-rc.1` 的准确来源、固定下载与迁移入口见 [RC 说明](releases/v0.3.1-rc.1.md#旧状态与恢复边界)。该修复增加 Debian `0.3.0` 来源及 Ubuntu `0.3.0` 固定旧版退出后新装路径，仍不提供 Ubuntu checkpoint。下面的 `v0.3.0` 及更早说明保留原目标效力；不要替换历史命令中的版本号或摘要直接套用。
+**当前正式目标准备：** `v0.3.1` 尚未公开；准确来源与维护流程见[本页新目标说明](#migration-v031)和[正式版说明](releases/v0.3.1.md)。它以公开 `v0.3.1-rc.1` 为修复基线，新增该 RC 的 Debian checkpoint 与 Ubuntu 退出后新装来源。旧目标章节保留原版本、摘要和阶段效力，不能直接替换历史命令中的版本号。
 
-**`v0.3.0` 首次正式版已于 2026-12-01 发布并设为 Latest**，以公开 0.3.0-rc.2 为基线。范围及固定制品见[发布说明](releases/v0.3.0.md)，公开下载、安装、显式跨线 update 和迁移回验见[发布验证](validation.md#stable-030-public-release)。选定的冻结 0.2.0 代表主机已完成限定退出后新装及技术、业务和正常使用验收，见[实机记录](validation.md#stable-030-real-host)；该结果不自动授权其他主机的写入或重启。下面保留完整固定 bundle 和独立目标入口流程；公开 rc.2 及更早目标的命令、摘要仍只适用于对应版本，不直接替换版本号套用。
+**历史正式版 `v0.3.0` 已于 2026-12-01 发布；当前新目标未公开时它仍为 Latest**，以公开 0.3.0-rc.2 为基线。范围及固定制品见[发布说明](releases/v0.3.0.md)，公开下载、安装、显式跨线 update 和迁移回验见[发布验证](validation.md#stable-030-public-release)。选定的冻结 0.2.0 代表主机已完成限定退出后新装及技术、业务和正常使用验收，见[实机记录](validation.md#stable-030-real-host)；该结果不自动授权其他主机的写入或重启。下面保留完整固定 bundle 和独立目标入口流程；公开 rc.2 及更早目标的命令、摘要仍只适用于对应版本，不直接替换版本号套用。
 
 **历史问题（2026-10-04）：** 已发布 rc.1 的目标 profile 会把旧 schema 4 的版本不一致报告为笼统状态错误；旧版 verify 成功不能解除此拒绝。[rc.2 预发行版](releases/v0.2.0-rc.2.md)修复只读预检，仍保留恢复完整性门禁。当前正式版继续保留原值完整性门禁；下方历史 rc.5 及更早目标的固定资产说明仅用于接续原任务，不替代当前目标的准确版本验证。
 
@@ -17,6 +17,69 @@ jq '{schema_version,script_version,state,profile_id:.profile.id,
 ```
 
 两项原值各须为完整的三个整数。若各只有 `4096`，即使目标预检通过，仍应停在恢复证据核查；`ALLOW_EMPTY_STATE_RECOVERY=1` 不适用于有效旧状态的缺失三元组。历史完整三元组只有在能证明对应同一主机、本次部署的应用前状态及其间配置连续性时，才能作为恢复依据。对于明确接受新恢复语义的历史 rc.5 目标任务，rc.5 完整源码另提供[带来源的 TCP 基线恢复工具](tcp-baseline-recovery.md)：保留原件，区分历史证据与替代值，再接续迁移；该工具不由安装器部署，不属于下面命令的通用强制选项，其归档只被同版本迁移器接受，不能交给 rc.2 迁移器解除缺失原值门禁。
+
+<a id="migration-v031"></a>
+
+## 迁移或安全退出后新装到 v0.3.1
+
+### 来源、固定材料与停止条件
+
+本节为正式目标准备流程，**不宣称 v0.3.1 已公开或灰度已通过**。公开下载只在固定 Release 发布并完成回验后使用；此前准备[准确候选完整 bundle](releases/v0.3.1.md#固定制品)。安装入口不会迁移 state；`0.3.1-rc.1` 也必须完成下述路径，不能直接 apply 正式版或手改版本。
+
+| 来源 | 路径与边界 |
+|---|---|
+| Debian12/13 `0.2.0-rc.4`、`0.2.0-rc.5`、`0.3.0-rc.2`、`0.3.0`、`0.3.1-rc.1` | 同 OS/架构/profile 的 schema2 checkpoint；来源 VERIFIED，完整 17 项原值、网络/swap/服务意图与恢复材料，两次人工重启 |
+| Ubuntu24.04/26.04 `0.3.0-rc.2`、`0.3.0`、`0.3.1-rc.1` | [固定旧版退出后新装](#ubuntu-v031-exit-fresh)，不支持 Ubuntu checkpoint 或旧 state 转换 |
+| 未公开 `0.2.0-rc.6` | 仅保留 Debian 代码兼容，不增加公开来源验收承诺 |
+| 冻结 `0.2.0`、未公开 `0.3.0-rc.1`、跨 OS/profile、原地 OS 升级及其他未列来源 | 不直接迁入；下方限定冻结来源合同保持原目标和指定主机的历史范围 |
+
+先用准确来源 profile 核验状态；完整来源 bundle、state、qdisc/厂商文件、17 项原值、boot ID、配置意图及必要业务备份放在受管树外 root-only 目录并校验摘要。确认控制台/救援、SSH和适用的 swapoff 内存余量。原值缺失、来源非 VERIFIED、活动重配置/HTB/迁移、归属不明或恢复失败均停止。**正式目标不会修复旧来源 rollback**；来源与现存 checkpoint 始终使用其固定原工具，不删除状态、active、账本或改版本绕过。
+
+### Debian：独立目标入口和 checkpoint
+
+以下约定准确完整候选已校验并位于 `/root/dvt-0.3.1-bundle`，独立 prefix 和 checkpoint 尚不存在；这些是本地路径约定，不是下载成功声明。安装后不提前切全局入口：
+
+```bash
+bash /root/dvt-0.3.1-bundle/install.sh \
+  --source-dir /root/dvt-0.3.1-bundle --prefix /root/dvt-target-0.3.1 --no-launch
+/root/dvt-target-0.3.1/bin/dvt --version
+```
+
+版本须为 `controller=0.3.1 release=v0.3.1`。来源固定旧 profile 先 verify；公开后可显式执行 `dvt update --target v0.3.1` 做只读检查，发布前不调用依赖未公开目标的在线 update。下面 prepare 示例仅用于**来源没有项目 swap，且明确决定目标也不创建**的情况：
+
+```bash
+/root/dvt-target-0.3.1/bin/dvt migrate prepare \
+  --checkpoint /var/lib/debian-vps-tuning-migrations/to-0.3.1 \
+  --swap-policy disabled
+bash /var/lib/debian-vps-tuning-migrations/to-0.3.1/dvt-migrate.sh status \
+  --checkpoint /var/lib/debian-vps-tuning-migrations/to-0.3.1 |
+  jq -e 'select(.phase=="PREPARED" and .target_version=="0.3.1") | {phase,source_version,target_version,profile_id,intent}'
+```
+
+来源有项目 swap 时省略 disabled，保留原大小；来源无项目 swap 但决定创建时显式用 `--swap-policy create --swap-mib N`（512–4096）。create 遇到外部活动 swap 或不支持的根文件系统时在来源退出前拒绝，不能靠删除外部 swap 绕过。按实际服务指定适用的 `--proxy-unit NAME.service`，核对 port、RTT、buffer、swap、unit 全部冻结意图后才维护。
+
+以下步骤分阶段人工执行，前一步成功且达到对应阶段才继续：
+
+1. 用 checkpoint 固定工具执行 `rollback --checkpoint /var/lib/debian-vps-tuning-migrations/to-0.3.1`。到达第一次重启门禁后人工重启；失败保全来源状态、材料和输出，不提前重启。
+2. 重连后用同一工具执行 `continue --checkpoint /var/lib/debian-vps-tuning-migrations/to-0.3.1`。核对新 boot ID、17 项原值和目标预检后才按冻结意图 apply；达到 TARGET_APPLIED_REBOOT_REQUIRED 后第二次人工重启。
+3. 重连后再次 continue，严格验证成功才到 COMPLETE。核对 status 和准确目标版本，再使用同一已校验 bundle 的安装器切换全局入口，保留 `--no-launch`；不再次 apply。最后核对版本/status/verify、适用的严格服务、SSH/控制台及客户端连接、重连和小量传输，按维护方案完成正常使用观察。
+
+PREPARED 且来源未变时可用固定工具 cancel；其他失败按[阶段及恢复契约](stable-migration-design.md#阶段及恢复)接续。COMPLETE 只表示技术事务完成，不代表业务验收；目标 rollback 也不等于自动降级。
+
+<a id="ubuntu-v031-exit-fresh"></a>
+
+### Ubuntu：固定旧版退出后新装 v0.3.1
+
+仅限上表准确公开来源、同 OS/架构/profile。逐台保存阶段记录，无 checkpoint 自动续跑保证；不执行 Ubuntu 系统升级。目标使用本节准确 0.3.1 bundle，来源必须使用其**自身版本**的固定 bundle，不能用 RC1 代替 0.3.0 或 rc.2 执行旧状态恢复。
+
+1. **来源核验。** 固定旧 profile verify，通过后归档完整恢复材料和 port、RTT、buffer_mode/显式值、swap 归属/大小、代理 unit、原队列与 17 项原值；created=false 不等于已决定 disabled，须明确目标意图。
+2. **固定旧版退出。** 对应旧 profile rollback；有项目 swap 且需完全退出时显式 purge，先确认内存余量。核对 state/受管文件完整清理、项目 swap 的活动项/路径/受管 fstab 行，以及厂商文件和队列恢复。外部配置不归本工具删除；失败保留材料，不用新版卸载旧状态。
+3. **即时恢复核验与第一次重启。** 将全部17项运行值与归档原值按空白规范化后精确比较，核对完整 qdisc/文件/厂商恢复结果，成功后才重启。状态消失本身不是恢复证据。
+4. **新启动基线。** 核对 boot ID变化和管理可达，归档新启动的17项值。Ubuntu26.04 的 tcp_rmem 默认上限可能随启动变化：须有同启动默认值依据，其余16值及队列/文件仍须满足恢复检查；无法解释的差异停止，不放宽 Debian checkpoint 的17项跨启动检查。
+5. **按意图全新应用。** 对准确 0.3.1 Ubuntu profile 显式传入已核验的 port、RTT、buffer、ENABLE_SWAP 和适用的 SWAP_MB，先 preflight 再 apply。auto/auto-clamped 保持 auto 意图，explicit 使用原显式值；资源上限不允许时停止。目标须 VERIFIED，original_sysctls 等于步骤4的新基线。
+6. **第二次重启与业务。** 重启后用准确目标 profile verify，核对网络/swap/队列和适用严格服务；再用同一 bundle 切换全局入口并完成客户端和正常使用验收。记录“来源固定版本退出、0.3.1全新应用”，不记录旧 state 迁移 COMPLETE。
+
+目标写入后失败使用目标自己的恢复流程；返回来源版本须先可靠退出目标，再另行核对固定来源 bundle 和原意图，不复制归档 state 伪造回退。
 
 <a id="migration-v030"></a>
 
