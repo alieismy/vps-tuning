@@ -30,6 +30,7 @@ die() { local rc="$1"; shift; error "$*"; exit "$rc"; }
 
     def swap_source(self):
         return functions('atomic_json_commit', 'state_set_swap_created',
+                         'state_set_fstab_swap_owned',
                          'ensure_fstab_swap_line', 'create_swap_if_needed',
                          'remove_fstab_swap_line', 'purge_owned_swap')
 

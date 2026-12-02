@@ -34,9 +34,12 @@ die() { printf '%s\\n' "$*" >&2; exit "$1"; }
 EXIT_CONFLICT=4
 '''
         if os.name == 'nt':
-            # Windows fixtures do not prove Linux file ownership enforcement.
             prefix += '''jq() { command jq -b "$@" | tr -d '\\r'; }
-chown() { :; }
+'''
+        if os.name != 'posix' or os.geteuid() != 0:
+            # Portable control-flow checks simulate root metadata only when
+            # root ownership cannot be exercised; Linux root uses real tools.
+            prefix += '''chown() { :; }
 stat() { if [ "$1" = -c ] && [ "$2" = %u ]; then printf '0\\n'; else command stat "$@"; fi; }
 '''
         result = subprocess.run(['bash'], input=(prefix + body).encode(), cwd=ROOT,
@@ -188,6 +191,10 @@ state_file_is_valid
 [ "$(jq -r '.qdisc.file' "$STATE_FILE")" = "$QDISC_STATE_FILE" ]
 [ "$(jq -r '.provider_sysctl_transfer.backup_path' "$STATE_FILE")" = "$STATE_DIR/provider-sysctl.conf.original" ]
 [ "$(jq -r '.qdisc.sha256' "$STATE_FILE")" = "$(sha256sum "$QDISC_STATE_FILE" | awk '{print $1}')" ]
+if [ "$(id -u)" = 0 ]; then
+  [ "$(command stat -c '%u:%a' "$STATE_DIR")" = 0:700 ]
+  [ "$(command stat -c '%u:%a' "$STATE_FILE")" = 0:600 ]
+fi
 ''')
 
     def test_killed_initial_snapshot_leaves_final_path_available(self):
