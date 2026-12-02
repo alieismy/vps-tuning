@@ -1,5 +1,7 @@
 # 安装、持久配置与日常操作
 
+预发布测试入口：`v0.3.1-rc.1` 的固定下载、独立安装及旧状态处理见 [RC 说明](releases/v0.3.1-rc.1.md)。本页下方固定命令仍面向稳定版 `v0.3.0`，不能只替换版本号或混用摘要来测试 RC。
+
 适用版本：`v0.3.0` 首次正式版。发布状态见 [GitHub Release](https://github.com/alieismy/vps-tuning/releases/tag/v0.3.0)，准确版本的公开下载、安装及显式跨线更新/迁移回验见[发布验证](validation.md#stable-030-public-release)，固定摘要与范围见[发布说明](releases/v0.3.0.md)。本页承接 [README](../README.zh-CN.md) 的详细操作；独立公共测量见 [自动测量指南](automatic-measurement.md)，旧测量接口见 [高级测量](advanced-measurement.md)。系统名称、资源、架构与实际能力要求见 [平台支持](platform-support.md)。
 
 ## 执行前准备
