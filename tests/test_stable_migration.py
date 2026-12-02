@@ -13,7 +13,7 @@ import unittest
 ROOT = Path(__file__).resolve().parents[1]
 MIGRATOR = ROOT / 'dvt-migrate.sh'
 TEMPLATE = ROOT / 'tools/profile-template.sh.in'
-TARGET_VERSION = re.search(r"^TOOL_VERSION='([^']+)'", MIGRATOR.read_text(), re.M)[1]
+TARGET_VERSION = re.search(r"^TOOL_VERSION='([^']+)'", MIGRATOR.read_text(encoding='utf-8'), re.M)[1]
 
 
 def function(name, path=MIGRATOR):
@@ -28,7 +28,7 @@ def state():
                 profile={'id': 'debian13-1c1g'},
                 network={'port_speed_mbps': 5000, 'target_rtt_ms': 100,
                          'buffer_mode': 'auto-clamped', 'buffer_max_bytes': 16777216},
-                swap={'created_by_script': True, 'size_mib': 1024},
+                swap={'created_by_script': True, 'path': '/swapfile-proxy', 'size_mib': 1024},
                 original_sysctls={k: '4096 65536 16777216' if k.endswith(('tcp_rmem', 'tcp_wmem')) else '1' for k in KEYS})
 
 
@@ -60,6 +60,11 @@ TOOL_VERSION=0.3.0; target_version=$TOOL_VERSION
 for source_version in 0.2.0-rc.4 0.2.0-rc.5 0.2.0-rc.6 0.3.0-rc.2; do validate_migration_edge; done
 for source_version in 0.2.0 0.3.0-rc.1 0.3.0 0.3.1 0.4.0-rc.1; do
   result=0; (validate_migration_edge) || result=$?; [ "$result" = 2 ]
+done
+TOOL_VERSION=0.3.1-rc.1; target_version=$TOOL_VERSION
+for source_version in 0.2.0-rc.4 0.2.0-rc.5 0.2.0-rc.6 0.3.0-rc.2 0.3.0; do validate_migration_edge; done
+for source_version in 0.2.0 0.3.0-rc.1 0.3.1-rc.1 0.3.1 0.4.0-rc.1; do
+  if (validate_migration_edge >/dev/null 2>&1); then exit 20; fi
 done
 source_version=0.3.0-rc.2; target_version=0.3.1
 result=0; (validate_migration_edge) || result=$?; [ "$result" = 2 ]
@@ -200,14 +205,119 @@ grep -qx 'verify:1' "$trace"
 grep -qx released "$trace"
 ''')
 
+    def test_frozen_swap_policy_requires_the_requested_result(self):
+        self.shell(function('verify_frozen_state') + '''
+checkpoint="$(mktemp -d)"; trap 'rm -rf -- "$checkpoint"' EXIT
+STATE_FILE="$checkpoint/target.json"
+printf '%s\n' '{"swap":{"created_by_script":false}}' >"$checkpoint/source-state.json"
+printf '%s\n' '{"intent":{"port":1000,"rtt":100,"buffer":"auto","swap_policy":"create","swap_mib":1024}}' >"$checkpoint/migration.json"
+printf '%s\n' '{"network":{"port_speed_mbps":1000,"target_rtt_ms":100,"buffer_mode":"auto"},"swap":{"created_by_script":false,"size_mib":0}}' >"$STATE_FILE"
+result=0; (verify_frozen_state) || result=$?; [ "$result" = 2 ]
+jq '.swap={created_by_script:true,size_mib:512}' "$STATE_FILE" >"$STATE_FILE.next"; mv "$STATE_FILE.next" "$STATE_FILE"
+result=0; (verify_frozen_state) || result=$?; [ "$result" = 2 ]
+jq '.swap.size_mib=1024' "$STATE_FILE" >"$STATE_FILE.next"; mv "$STATE_FILE.next" "$STATE_FILE"
+verify_frozen_state
+jq '.intent.swap_policy="disabled"' "$checkpoint/migration.json" >"$checkpoint/next"; mv "$checkpoint/next" "$checkpoint/migration.json"
+result=0; (verify_frozen_state) || result=$?; [ "$result" = 2 ]
+jq '.swap.created_by_script=false' "$STATE_FILE" >"$STATE_FILE.next"; mv "$STATE_FILE.next" "$STATE_FILE"
+verify_frozen_state
+''')
+
+    def test_checkpoint_location_keeps_registry_control_paths_reserved(self):
+        self.shell(function('validate_checkpoint_location') + '''
+temp="$(mktemp -d)"; trap 'rm -rf -- "$temp"' EXIT
+STATE_FILE="$temp/managed/state.json"; MIGRATION_ROOT="$temp/registry"
+for name in active active.tmp lock active/child active.tmp/child lock/child; do
+  checkpoint="$MIGRATION_ROOT/$name"
+  result=0; (validate_checkpoint_location) || result=$?; [ "$result" = 2 ]
+done
+for name in ordinary active-archive active.tmp-backup lock-history; do
+  checkpoint="$MIGRATION_ROOT/$name"; validate_checkpoint_location
+done
+checkpoint="$temp/managed/../registry/active"
+result=0; (validate_checkpoint_location) || result=$?; [ "$result" = 2 ]
+''')
+
+    def test_swap_recreation_is_checked_for_the_post_purge_system(self):
+        self.shell(function('validate_swap_recreation_plan') + '''
+temp="$(mktemp -d)"; trap 'rm -rf -- "$temp"' EXIT
+STATE_FILE="$temp/state.json"
+printf '%s\n' '{"swap":{"created_by_script":true,"path":"/swapfile-proxy"}}' >"$STATE_FILE"
+intent='{"swap_policy":"create"}'
+active_swaps='/swapfile-proxy'; query_fail=0; rootfs=ext4
+swapon() { [ "$query_fail" = 0 ] || return 1; printf '%s\n' "$active_swaps"; }
+findmnt() { printf '%s\n' "$rootfs"; }
+validate_swap_recreation_plan
+active_swaps=''; validate_swap_recreation_plan
+active_swaps=$'/swapfile-proxy\n/external-swap'
+result=0; (validate_swap_recreation_plan) || result=$?; [ "$result" = 2 ]
+active_swaps='/external-swap'
+result=0; (validate_swap_recreation_plan) || result=$?; [ "$result" = 2 ]
+query_fail=1
+result=0; (validate_swap_recreation_plan) || result=$?; [ "$result" = 2 ]
+query_fail=0; active_swaps=''; rootfs=btrfs
+result=0; (validate_swap_recreation_plan) || result=$?; [ "$result" = 2 ]
+rootfs=ext4
+jq '.swap.created_by_script=false' "$STATE_FILE" >"$STATE_FILE.next"; mv "$STATE_FILE.next" "$STATE_FILE"
+active_swaps='/swapfile-proxy'
+result=0; (validate_swap_recreation_plan) || result=$?; [ "$result" = 2 ]
+intent='{"swap_policy":"disabled"}'; query_fail=1
+validate_swap_recreation_plan
+''')
+
 
 @unittest.skipUnless(sys.platform.startswith('linux') and os.geteuid() == 0, 'requires Linux root')
 class MigrationOwnership(unittest.TestCase):
+    def test_prepare_registers_only_after_checkpoint_validation(self):
+        with tempfile.TemporaryDirectory() as directory:
+            base = Path(directory); os.chmod(base, 0o700)
+            managed = base / 'managed'; managed.mkdir(mode=0o700)
+            state_file = managed / 'state.json'; state_file.write_text(json.dumps(state()), encoding='utf-8')
+            registry = base / 'registry'; registry.mkdir(mode=0o700)
+            for role, version in [('source', '0.2.0-rc.4'), ('target', TARGET_VERSION)]:
+                (base / (role + '.sh')).write_text("SCRIPT_VERSION='" + version + "'\nPROFILE_ID='debian13-1c1g'\n", encoding='utf-8')
+            # 实际prepare/归档/metadata写入；在归档和最终验证边界注入故障。
+            probe = base / 'probe.sh'
+            probe.write_text('''set -Eeuo pipefail
+base="$1"; fault="$2"; checkpoint="$base/checkpoint-$fault"
+STATE_FILE="$base/managed/state.json"; MIGRATION_ROOT="$base/registry"
+source_profile="$base/source.sh"; target_profile="$base/target.sh"
+source_version=0.2.0-rc.4; target_version=''' + TARGET_VERSION + '''; TOOL_VERSION=$target_version
+profile_id=debian13-1c1g; port_mbps=5000
+intent='{"port":5000,"rtt":100,"buffer":"auto","swap_policy":"create","swap_mib":1024,"proxy_unit":""}'
+state_sha256="$(sha256sum "$STATE_FILE" | awk '{print $1}')"
+die() { printf '%s\\n' "$*" >&2; exit 2; }; info() { :; }; boot_id() { echo source-boot; }
+validate_file() { :; }; validate_migration_edge() { :; }; freeze_intent() { :; }
+validate_source_state_directory() { :; }; validate_swap_recreation_plan() { :; }; run_profile_clean() { :; }
+''' + function('validate_checkpoint_location') + '\n' + function('archive_source').replace(
+                '  local path\n', '  local path\n  [ "$fault" != archive ] || exit 77\n', 1) + '''
+validate_checkpoint() {
+  [ ! -e "$MIGRATION_ROOT/active" ]
+  [ "$fault" != validate ] || exit 78
+  jq -e '.phase=="PREPARED"' "$checkpoint/migration.json" >/dev/null
+}
+''' + function('prepare') + '\nprepare\n', encoding='utf-8')
+            original = state_file.read_bytes()
+            for fault, expected in [('archive', 77), ('validate', 78), ('success', 0)]:
+                result = subprocess.run(['bash', str(probe), str(base), fault], capture_output=True)
+                self.assertEqual(result.returncode, expected, result.stderr.decode())
+                checkpoint = base / ('checkpoint-' + fault)
+                self.assertTrue(checkpoint.is_dir())
+                self.assertEqual(state_file.read_bytes(), original)
+                marker = registry / 'active'
+                if fault == 'success':
+                    self.assertEqual(marker.read_text().strip(), str(checkpoint))
+                else:
+                    self.assertFalse(marker.exists())
+
     def test_prepare_archive_active_lock_cancel_and_tamper(self):
         with tempfile.TemporaryDirectory() as directory:
             base = Path(directory); os.chmod(base, 0o700)
             managed = base / 'state'; managed.mkdir(mode=0o700)
-            source_state = managed / 'state.json'; source_state.write_text(json.dumps(state()))
+            source_state = managed / 'state.json'
+            data = state()
+            data['swap'] = {'created_by_script': False, 'path': '/swapfile-proxy', 'size_mib': 0}
+            source_state.write_text(json.dumps(data))
             scripts = []
             for version in ('0.2.0-rc.4', TARGET_VERSION):
                 path = base / version
@@ -222,11 +332,15 @@ class MigrationOwnership(unittest.TestCase):
                 if action == 'prepare':
                     args += ['--source-profile', str(scripts[0]), '--target-profile', str(scripts[1]),
                              '--source-version', '0.2.0-rc.4', '--target-version', TARGET_VERSION,
-                             '--profile-id', 'debian13-1c1g', '--port', '5000', '--state-sha256',
+                             '--profile-id', 'debian13-1c1g', '--port', '5000', '--swap-policy', 'disabled', '--state-sha256',
                              hashlib.sha256(source_state.read_bytes()).hexdigest()]
                 result = subprocess.run(args, env=env, capture_output=True)
                 self.assertEqual(result.returncode == 0, success, result.stderr.decode())
             before = source_state.read_bytes()
+            for reserved in ('active', 'active.tmp', 'lock'):
+                call('prepare', registry / reserved, success=False)
+                self.assertEqual(source_state.read_bytes(), before)
+                self.assertFalse((registry / 'active').exists())
             call('prepare'); self.assertEqual(source_state.read_bytes(), before)
             self.assertEqual((checkpoint / 'recovery/state.json').read_bytes(), before)
             call('prepare', base / 'second', success=False)
@@ -239,6 +353,7 @@ class MigrationOwnership(unittest.TestCase):
             call('cancel'); call('cancel')
             self.assertFalse((registry / 'active').exists())
             call('prepare', base / 'second'); call('cancel', base / 'second')
+            call('prepare', registry / 'ordinary-checkpoint'); call('cancel', registry / 'ordinary-checkpoint')
 
 
 @unittest.skipUnless(sys.platform.startswith('linux') and os.geteuid() == 0, 'requires Linux root')
@@ -262,6 +377,7 @@ class MigrationFailureResume(unittest.TestCase):
         self.boot.write_text('source-boot\n')
         self.trace = self.base / 'trace'
         data = state()
+        data['swap'] = {'created_by_script': False, 'path': '/swapfile-proxy', 'size_mib': 0}
         data['original_sysctls'] = {key: subprocess.check_output(
             ['sysctl', '-n', key], text=True).strip() for key in KEYS}
         self.source_bytes = json.dumps(data).encode()
@@ -314,7 +430,7 @@ esac
             '--source-profile', str(self.base / 'source.sh'),
             '--target-profile', str(self.base / 'target.sh'),
             '--source-version', '0.2.0-rc.4', '--target-version', TARGET_VERSION,
-            '--profile-id', 'debian13-1c1g', '--port', '5000',
+            '--profile-id', 'debian13-1c1g', '--port', '5000', '--swap-policy', 'disabled',
             '--proxy-unit', 'fixture.service', '--state-sha256',
             hashlib.sha256(self.source_bytes).hexdigest()])
         self.materials = {str(p.relative_to(self.checkpoint)): p.read_bytes()

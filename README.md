@@ -1,5 +1,7 @@
 # VPS Tuning
 
+**Prerelease testing:** [v0.3.1-rc.1](docs/releases/v0.3.1-rc.1.md) fixes the recovery, swap, migration and collection issues reviewed in PR #52. It requires explicit selection; the stable installation entry below remains unchanged. Existing 0.3.0 state requires the documented migration or exit-and-fresh-install path before using the new version. The latest stable-release documentation is pinned in [docs-v0.3.0.2](https://github.com/alieismy/vps-tuning/releases/tag/docs-v0.3.0.2), which excludes the subsequent runtime fixes.
+
 **[v0.3.0 — First stable release](https://github.com/alieismy/vps-tuning/releases/tag/v0.3.0)** was published on 2026-12-01 and marked Latest. Based on the public v0.3.0-rc.2, it includes Ubuntu 26.04 LTS fresh-install support, recovery and installer fixes, and upgrade paths from supported public RCs to the stable release. The existing BBR + fq tuning policy is retained. See the [release notes](docs/releases/v0.3.0.md) for pinned artifacts and scope, and [release validation](docs/validation.md#stable-030-public-release) for public downloads, installation, explicit cross-line update checks and migration results.
 
 The [frozen 0.2.0 candidate](docs/releases/v0.2.0.md) and unpublished 0.3.0-rc.1 retain their historical status and are not direct migration sources. Previously published tags, Releases and assets remain unchanged. For existing deployments, choose the applicable path under [Upgrades and rollback](#upgrades-and-rollback).

@@ -6,7 +6,7 @@ IFS=$'\n\t'
 PATH='/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin'
 export PATH
 
-TOOL_VERSION='0.3.0'
+TOOL_VERSION='0.3.1-rc.1'
 STATE_FILE="${DVT_STATE_FILE:-/var/lib/proxy-vps-tuning/state.json}"
 
 action=''
@@ -76,8 +76,9 @@ validate_migration_edge() {
   [ "$target_version" = "$TOOL_VERSION" ] || die '目标必须与迁移器版本一致。'
   case "$source_version:$target_version" in
     0.2.0-rc.[45]:0.2.0-rc.6 | 0.2.0-rc.[456]:0.2.0 | 0.2.0-rc.[456]:0.3.0-rc.2 | \
-    0.2.0-rc.[456]:0.3.0 | 0.3.0-rc.2:0.3.0) ;;
-    *) die '来源/目标不在迁移白名单。0.3.0 接受 Debian 的 0.2.0-rc.4/rc.5/rc.6 或 0.3.0-rc.2；不接受 0.2.0、0.3.0-rc.1 或跨 OS/profile。' ;;
+    0.2.0-rc.[456]:0.3.0 | 0.3.0-rc.2:0.3.0 | \
+    0.2.0-rc.[456]:0.3.1-rc.1 | 0.3.0-rc.2:0.3.1-rc.1 | 0.3.0:0.3.1-rc.1) ;;
+    *) die '来源/目标不在迁移白名单。0.3.1-rc.1 接受 Debian 的 0.2.0-rc.4/rc.5/rc.6、0.3.0-rc.2 或 0.3.0；不接受 0.2.0、0.3.0-rc.1 或跨 OS/profile。' ;;
   esac
 }
 
@@ -129,6 +130,27 @@ run_profile_clean() {
   env -i "${options[@]}" bash "$script" "$operation"
 }
 
+validate_swap_recreation_plan() {
+  local swaps source_swap='' path root_fs
+  [ "$(jq -r '.swap_policy' <<<"$intent")" = create ] || return 0
+  if jq -e '.swap.created_by_script==true' "$STATE_FILE" >/dev/null; then
+    source_swap="$(jq -r '.swap.path // empty' "$STATE_FILE")"
+    [ "$source_swap" = /swapfile-proxy ] || die '来源项目 swap 路径无法核实；停止迁移准备。'
+  fi
+  swaps="$(swapon --show=NAME --noheadings)" || die '无法查询活动 swap；停止迁移准备。'
+  while IFS= read -r path; do
+    path="$(awk '{$1=$1;print}' <<<"$path")"
+    [ -n "$path" ] || continue
+    [ -n "$source_swap" ] && [ "$path" = "$source_swap" ] ||
+      die '来源退出后仍有外部活动 swap，目标将跳过项目 swap 创建；先核对配置，不执行来源 rollback。'
+  done <<<"$swaps"
+  root_fs="$(findmnt -n -o FSTYPE /)" || die '无法查询根文件系统；停止迁移准备。'
+  case "$root_fs" in
+    ext2 | ext3 | ext4 | xfs) ;;
+    *) die "根文件系统 ${root_fs:-unknown} 不支持目标的通用 swap 创建流程；停止迁移准备。" ;;
+  esac
+}
+
 acquire_migration() {
   local registered
   [ -n "$checkpoint" ] && [[ "$checkpoint" = /* ]] && [ ! -L "$checkpoint" ] || die 'checkpoint 必须为绝对非符号链接路径。'
@@ -172,14 +194,14 @@ archive_source() {
 }
 
 verify_frozen_state() {
-  jq -e --slurpfile m "${checkpoint}/migration.json" --slurpfile source "${checkpoint}/source-state.json" '
+  jq -e --slurpfile m "${checkpoint}/migration.json" '
     .network as $n | $m[0].intent as $i |
     $n.port_speed_mbps==$i.port and $n.target_rtt_ms==$i.rtt and
     (if $i.buffer=="auto" then ($n.buffer_mode|IN("auto","auto-clamped"))
      else $n.buffer_mode=="explicit" and $n.buffer_max_bytes==($i.buffer|tonumber) end) and
     (if $i.swap_policy=="disabled" then .swap.created_by_script==false
-     elif .swap.created_by_script then .swap.size_mib==$i.swap_mib
-     else $source[0].swap.created_by_script==false end)
+     elif $i.swap_policy=="create" then .swap.created_by_script==true and .swap.size_mib==$i.swap_mib
+     else false end)
   ' "$STATE_FILE" >/dev/null || die '目标配置与冻结意图不一致；保留现场。'
 }
 
@@ -215,12 +237,19 @@ verify_target_baseline() {
 }
 
 validate_checkpoint_location() {
-  local canonical managed
+  local canonical managed registry
   canonical="$(readlink -m -- "$checkpoint")" || die '无法规范化 checkpoint 路径。'
   managed="$(readlink -m -- "$(dirname "${STATE_FILE:-/var/lib/proxy-vps-tuning/state.json}")")" || die '无法规范化受管状态路径。'
   case "$canonical" in
     "$managed" | "$managed"/*)
       die 'checkpoint 必须放在受管状态目录树之外；先保留并外移既有恢复材料。'
+      ;;
+  esac
+  registry="$(readlink -m -- "$MIGRATION_ROOT")" || die '无法规范化迁移登记路径。'
+  case "$canonical" in
+    "$registry/active" | "$registry/active"/* | "$registry/active.tmp" | "$registry/active.tmp"/* | \
+    "$registry/lock" | "$registry/lock"/*)
+      die 'checkpoint 不能占用迁移登记文件 active、active.tmp 或 lock 的路径。'
       ;;
   esac
 }
@@ -268,7 +297,7 @@ update_phase() {
 }
 
 prepare() {
-  local parent name source_hash target_hash tool_hash now current_boot initial_phase=PREPARED
+  local parent name source_hash target_hash tool_hash now current_boot active_tmp initial_phase=PREPARED
   [ -n "$checkpoint" ] && [[ "$checkpoint" = /* ]] || die 'prepare 必须指定绝对 --checkpoint。'
   validate_checkpoint_location
   [ ! -e "$checkpoint" ] && [ ! -L "$checkpoint" ] || die 'checkpoint 已存在，拒绝覆盖。'
@@ -294,6 +323,7 @@ prepare() {
   freeze_intent
   validate_source_state_directory
   run_profile_clean "$source_profile" verify >/dev/null
+  validate_swap_recreation_plan
   run_profile_clean "$target_profile" preflight 0 1 >/dev/null
   [ "$(sha256sum "$STATE_FILE" | awk '{print $1}')" = "$state_sha256" ] || die 'verify/preflight 期间来源状态漂移。'
   parent="$(dirname "$checkpoint")"; name="$(basename "$checkpoint")"
@@ -301,9 +331,6 @@ prepare() {
   [ ! -L "$parent" ] && [ "$(stat -c '%u' "$parent")" = 0 ] && [ $((8#$(stat -c '%a' "$parent") & 0022)) -eq 0 ] || die 'checkpoint 父目录不安全。'
   checkpoint="$(readlink -f "$parent")/${name}"
   mkdir -m 0700 -- "$checkpoint" || die 'checkpoint 已存在或无法独占创建。'
-  printf '%s\n' "$checkpoint" >"$MIGRATION_ROOT/active.tmp"
-  chmod 0600 "$MIGRATION_ROOT/active.tmp"
-  mv -f "$MIGRATION_ROOT/active.tmp" "$MIGRATION_ROOT/active"
   archive_source
   install -o root -g root -m 0700 "$source_profile" "${checkpoint}/source-profile.sh"
   install -o root -g root -m 0700 "$target_profile" "${checkpoint}/target-profile.sh"
@@ -321,6 +348,11 @@ prepare() {
   mv -f "${checkpoint}/migration.json.tmp" "${checkpoint}/migration.json"
   [ "$(sha256sum "$STATE_FILE" | awk '{print $1}')" = "$state_sha256" ] || die '归档期间来源状态漂移。'
   validate_checkpoint
+  [ ! -e "$MIGRATION_ROOT/active" ] && [ ! -L "$MIGRATION_ROOT/active" ] || die '活动迁移登记已存在；保留准备材料。'
+  active_tmp="$(mktemp "$MIGRATION_ROOT/active.XXXXXX")" || die '无法创建活动迁移登记。'
+  printf '%s\n' "$checkpoint" >"$active_tmp"
+  chmod 0600 "$active_tmp"
+  mv -fT -- "$active_tmp" "$MIGRATION_ROOT/active"
   info "冻结配置：${intent}"
   info "checkpoint 已准备且未修改系统：${checkpoint}"
   info "下一步：bash ${checkpoint}/dvt-migrate.sh rollback --checkpoint ${checkpoint}"
@@ -428,7 +460,7 @@ main() {
   parse_args "$@"
   case "$action" in prepare|rollback|continue|status|cancel) ;; *) die "未知 action：$action";; esac
   [ "$(id -u)" -eq 0 ] || die '必须以 root 运行。'
-  for command in awk bash chmod date dirname grep id install jq mv readlink sha256sum stat sysctl flock cat rm mkdir mktemp sed env systemctl; do need_command "$command"; done
+  for command in awk bash chmod date dirname grep id install jq mv readlink sha256sum stat sysctl flock cat rm mkdir mktemp sed env systemctl swapon findmnt; do need_command "$command"; done
   if [ "$action" != status ]; then acquire_migration; fi
   if [ "$action" = continue ] || [ "$action" = cancel ]; then
     validate_checkpoint

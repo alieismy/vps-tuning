@@ -10,5 +10,9 @@
   "0.3.0-rc.2": {
     "install.sh": "762a8de6ded091b5d43fb8fc0155eec9dc87eb17e0bc8ce432f95d4ee7d7ba72",
     "SHA256SUMS": "efad54cb0a14d33cd2435896c0746ae08a8ef30c02e7beb4f8bb85a188c1f045"
+  },
+  "0.3.0": {
+    "install.sh": "e2eb37e237333501291e13eb628d021197cadd3f238efeffaa0f38e74bf9afe5",
+    "SHA256SUMS": "1eb584965fcde48a4e86d84f917033c85f8f539a2bc3bb3575f26cc43e93ac61"
   }
 }

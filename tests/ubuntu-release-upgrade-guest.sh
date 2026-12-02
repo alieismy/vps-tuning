@@ -11,7 +11,7 @@ mkdir -p "$evidence"
 . /etc/os-release
 case "$ID:$VERSION_ID" in ubuntu:24.04 | ubuntu:26.04) ;; *) exit 2 ;; esac
 source_version="$(cat /root/dvt-source/VERSION)"
-test "$source_version" = 0.3.0-rc.2
+case "$source_version" in 0.3.0-rc.2 | 0.3.0) ;; *) exit 2 ;; esac
 # 显式缓冲用于证明退出/新装保留配置意图；没有公网测速。
 port=2000
 rtt=100
@@ -31,10 +31,12 @@ PY
 
 assert_clean() {
   local saved_state="$1"
-  test ! -e "$state" && test ! -L "$state"
+  test ! -e "$state" && test ! -L "$state" || return 1
   jq -r '.managed_files[].path' "$saved_state" |
-    while IFS= read -r path; do test ! -e "$path" && test ! -L "$path"; done
-  test ! -e /swapfile-proxy && test ! -L /swapfile-proxy
+    while IFS= read -r path; do
+      test ! -e "$path" && test ! -L "$path" || return 1
+    done || return 1
+  test ! -e /swapfile-proxy && test ! -L /swapfile-proxy || return 1
   test -z "$(swapon --show=NAME --noheadings)"
   test "$(awk '$1=="SwapTotal:" {print $2}' /proc/meminfo)" = 0
   test -z "$(awk '$1 !~ /^#/ && ($3=="swap" || $1=="/swapfile-proxy") {print}' /etc/fstab)"

@@ -1,5 +1,7 @@
 # VPS Tuning
 
+**预发布测试：** [v0.3.1-rc.1](docs/releases/v0.3.1-rc.1.md) 修复 PR #52 的恢复、swap、迁移和采集问题；需显式选择，不替代下方稳定版安装入口。既有 0.3.0 状态须按该说明迁移或退出后新装，不能直接用新版 apply。最新稳定版配套文档已固定为 [docs-v0.3.0.2](https://github.com/alieismy/vps-tuning/releases/tag/docs-v0.3.0.2)，不包含后续运行修复。
+
 **[v0.3.0 — 首次正式版](https://github.com/alieismy/vps-tuning/releases/tag/v0.3.0)** 已于 2026-12-01 发布并设为 Latest。正式版以公开的 v0.3.0-rc.2 为基线，包含 Ubuntu 26.04 LTS 新装支持及恢复、安装修复，并补齐公开 RC 到正式版的升级路径；保留现有 BBR + fq 调优策略。固定制品与范围见[发布说明](docs/releases/v0.3.0.md)，公开下载、安装、显式跨线更新及迁移结果见[发布验证](docs/validation.md#stable-030-public-release)。
 
 [0.2.0 冻结候选](docs/releases/v0.2.0.md)及未公开的 0.3.0-rc.1 保留历史效力，不纳入直接迁移来源。已公开的旧 tag、Release 和资产保持不变；已有部署按下方[升级与回滚](#升级与回滚)选择适用路径。

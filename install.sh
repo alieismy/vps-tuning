@@ -6,10 +6,10 @@ IFS=$'\n\t'
 PATH='/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin'
 export PATH
 
-INSTALLER_VERSION='0.3.0'
-RELEASE_TAG='v0.3.0'
+INSTALLER_VERSION='0.3.1-rc.1'
+RELEASE_TAG='v0.3.1-rc.1'
 REPOSITORY='alieismy/debian-vps-tuning'
-EXPECTED_MANIFEST_SHA256='1eb584965fcde48a4e86d84f917033c85f8f539a2bc3bb3575f26cc43e93ac61'
+EXPECTED_MANIFEST_SHA256='32b3d18c183a4d752f3b06c63513663b6b3aa50558be9462c993283e6a9796c6'
 DEFAULT_PREFIX='/usr/local'
 
 source_dir=''
@@ -55,7 +55,7 @@ Usage:
   bash install.sh [--no-launch]
   bash install.sh --source-dir /absolute/release-assets [--prefix /usr/local] [--no-launch]
 
-Remote mode downloads only the fixed v0.3.0 Release. It first verifies
+Remote mode downloads only the fixed v0.3.1-rc.1 Release. It first verifies
 the pinned SHA-256 of SHA256SUMS, then verifies every installed asset. Local
 mode is intended for release validation and also requires a complete matching
 SHA256SUMS. Installation itself does not apply tuning or run network traffic.
