@@ -1,10 +1,10 @@
 # Changelog
 
-## [v0.3.1] - Unreleased
+## [v0.3.1] - 2026-12-02
 
-- 准备基于公开 v0.3.1-rc.1 的恢复、swap/fstab、初始状态、迁移和采集修复正式版，保持 BBR + fq、17 项 sysctl、资源策略及 schema 4。
+- 基于 v0.3.1-rc.1 的恢复、swap/fstab、初始状态、迁移和采集修复，保持 BBR + fq、17 项 sysctl、资源策略及 schema 4。
 - 新增公开 0.3.1-rc.1 的 Debian 同 profile checkpoint 来源与 Ubuntu 固定旧版退出后新装来源；保留既有公开来源和两次人工重启边界，RC 到正式版不可直接 apply。
-- 同步双语 README、固定候选摘要和操作/迁移入口；准确正式候选验证、现有 0.3.0 代表主机灰度和公开回验尚待分别完成，不借用 RC 或历史实机结论。状态见[正式版说明](docs/releases/v0.3.1.md)。
+- 同步双语 README、固定摘要和操作/迁移入口；准确工程及21组平台原件核验通过，现有0.3.0代表主机迁移技术终检、约1803秒/7次采样和终点检查通过，用户最终确认业务与观察全程正常、无新增异常。公开路径在发布后另行回验，见[正式版说明](docs/releases/v0.3.1.md)及[动态发布回执](https://github.com/alieismy/vps-tuning/blob/master/docs/validation.md#stable-031-public-release)。
 
 ## [v0.3.1-rc.1] - 2026-12-02
 

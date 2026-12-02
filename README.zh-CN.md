@@ -1,8 +1,8 @@
 # VPS Tuning
 
-**v0.3.1 正式版准备中，尚未公开。** 本目标以已公开的 [v0.3.1-rc.1](docs/releases/v0.3.1-rc.1.md) 恢复、swap、迁移与采集修复为基线，增加该 RC 到正式版的受控迁移入口，保持 BBR + fq、17 项 sysctl 和 schema 4。准确制品、实机灰度及公开路径仍须各自验证，见[正式版说明](docs/releases/v0.3.1.md)。下面的新版本在线命令只能在正式公开并完成下载回验后按下方准确摘要使用。
+**v0.3.1 — 恢复与迁移修复。** 本版延续 [v0.3.1-rc.1](docs/releases/v0.3.1-rc.1.md) 的恢复、swap、迁移与采集修复，增加该 RC 到正式版的受控迁移入口，保持 BBR + fq、17 项 sysctl 和 schema 4。准确制品与验收见[正式版说明](docs/releases/v0.3.1.md)。使用下面的固定版本在线命令前，先核对发布后独立更新的[公开下载回验记录](https://github.com/alieismy/vps-tuning/blob/master/docs/validation.md#stable-031-public-release)。
 
-当前已公开稳定版仍为 [v0.3.0](https://github.com/alieismy/vps-tuning/releases/tag/v0.3.0)。[docs-v0.3.0.2](https://github.com/alieismy/vps-tuning/releases/tag/docs-v0.3.0.2) 固定的是 0.3.0 的配套文档，不含后续运行修复；旧 tag、Release 和资产保持原字节。
+[v0.3.0](https://github.com/alieismy/vps-tuning/releases/tag/v0.3.0) 是首次正式版。[docs-v0.3.0.2](https://github.com/alieismy/vps-tuning/releases/tag/docs-v0.3.0.2) 固定其配套文档，不含后续运行修复；旧 tag、Release 和资产保持原字节。
 
 [0.2.0 冻结候选](docs/releases/v0.2.0.md)及未公开的 0.3.0-rc.1 保留历史效力，不纳入直接迁移来源。已公开的旧 tag、Release 和资产保持不变；已有部署按下方[升级与回滚](#升级与回滚)选择适用路径。
 
@@ -54,7 +54,7 @@
 
 ### 安装
 
-**候选阶段：** 下方摘要绑定已生成的 0.3.1 制品；在线安装块须在正式公开并完成下载回验后使用。现在需要稳定版时使用[固定 v0.3.0 安装说明](https://github.com/alieismy/vps-tuning/blob/v0.3.0/README.zh-CN.md#安装)。
+下方摘要绑定固定的 0.3.1 制品，使用在线入口前先核对[公开下载回验记录](https://github.com/alieismy/vps-tuning/blob/master/docs/validation.md#stable-031-public-release)。[固定 v0.3.0 安装说明](https://github.com/alieismy/vps-tuning/blob/v0.3.0/README.zh-CN.md#安装)继续保留该版本的命令与摘要。
 
 以下用于没有 DVT 受管状态的新装主机。在 root 的 Bash 会话中执行：从固定 `v0.3.1` Release 下载安装器，先核对 SHA-256，再安装。已有状态的主机先按[迁移指南](docs/migration.md#migration-v031)准备独立目标入口，保留旧版恢复入口。
 
@@ -211,7 +211,9 @@ dvt update --target v0.3.1
 
 ## 验证状态与已知限制
 
-- **v0.3.1 当前仍在准备。** 准确正式版本的[候选验证](docs/validation.md#stable-031-candidate)、[实机灰度](docs/validation.md#stable-031-real-host)和[公开路径](docs/validation.md#stable-031-public-release)结果分别记录于[正式版说明](docs/releases/v0.3.1.md)，不能用旧版结论替代。本页不宣称该版本已经公开或完成业务验收。
+- **准确版本工程与平台门禁通过。** 固定 0.3.1 字节的本地检查与 Linux/root/ACL CI 通过；21 组平台原件全部核验：9 组新装、8 组 Debian 迁移、4 组 Ubuntu 退出后新装，首轮 20 组成功，另一组仅重跑一次后成功。见[工程记录](docs/validation.md#stable-031-candidate)与[发布说明](docs/releases/v0.3.1.md#验证状态与放行条件)。
+- **选定实机灰度通过。** Debian 13/amd64 adaptive 主机完成 0.3.0 → 0.3.1 迁移、两次重启、严格服务验证、COMPLETE 和 25 项最终技术检查。16:00:13–16:30:16（Asia/Singapore，约1803秒）观察的7次技术采样及终点25项检查全部通过，严格验证退出0、state字节不变；用户另行确认连接、小量传输、重连及面板操作正常，观察全程正常、无新增异常。见[实机记录](docs/validation.md#stable-031-real-host)。
+- **公开路径单独回验。** 发布、tag/Release/Latest、27 项下载及公开安装/update/迁移检查在发布后记录于[当前公开回执](https://github.com/alieismy/vps-tuning/blob/master/docs/validation.md#stable-031-public-release)。
 - **RC 修复已有独立证据。** v0.3.1-rc.1 的 Linux/root/ACL、18 组生命周期及公开安装/迁移结果见[RC 说明](docs/releases/v0.3.1-rc.1.md#验证状态)；它们属于准确 RC 字节，不自动证明正式版新增来源或实机采用已通过。
 - **历史正式版证据保留。** v0.3.0 的 G1–G6、代表主机及公开路径验收继续绑定[原版本记录](docs/validation.md#stable-030-public-release)，不回写为 0.3.1 通过。
 - **发布不代表全量现网升级。** 2026-11-24 的[九台 rc.4 部署基线](docs/validation.md#current-fleet-baseline)和 2026-10-11 的[五台 rc.2 验收](docs/validation.md#rc2-fleet-acceptance)保持原版本效力，不回写为 0.3.0 通过；其他主机按各自来源和恢复条件安排采用。
@@ -236,7 +238,7 @@ dvt update --target v0.3.1
 | 高级显式测量与研究入口 | [高级测量](docs/advanced-measurement.md) |
 | 设计与验证证据 | [设计范围](docs/design-scope.md) · [验证说明](docs/validation.md) |
 | 固定 profile 的离线校准 | [实测校准](docs/measured-calibration.md)；不测速、不应用，暂不接受 adaptive |
-| 版本变化 | [v0.3.1 正式版准备](docs/releases/v0.3.1.md) · [发布记录](docs/releases/) · [0.3.0 独立文档版](docs/releases/docs-v0.3.0.2.md) |
+| 版本变化 | [v0.3.1 发布说明](docs/releases/v0.3.1.md) · [发布记录](docs/releases/) · [0.3.0 独立文档版](docs/releases/docs-v0.3.0.2.md) |
 
 ## 帮助、贡献与安全报告
 

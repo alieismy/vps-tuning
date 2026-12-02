@@ -1,6 +1,6 @@
 # 跨平台持久配置支持
 
-日期：2026-12-02。本页当前支持合同面向**尚未公开的 v0.3.1 正式目标**，以公开 [v0.3.1-rc.1](releases/v0.3.1-rc.1.md) 为修复基线。平台与策略范围保持，新增该 RC 到正式版的来源路径；准确正式候选、真实灰度和公开回验分别取证，见[正式版说明](releases/v0.3.1.md)。在线固定下载仅在正式公开且回验通过后可用。
+日期：2026-12-02。本页支持合同面向 **v0.3.1**，延续 [v0.3.1-rc.1](releases/v0.3.1-rc.1.md) 修复。平台与策略范围保持，新增该 RC 到正式版的来源路径；准确工程、21 组平台和实机结果见[正式版说明](releases/v0.3.1.md)。在线入口的[当前公开回执](https://github.com/alieismy/vps-tuning/blob/master/docs/validation.md#stable-031-public-release)在发布后独立维护。
 
 已公开的 [v0.3.0](releases/v0.3.0.md)、[v0.3.1-rc.1](releases/v0.3.1-rc.1.md)、更早版本及独立文档版的 tag/Release/资产保持不变，证据只绑定原版本。旧冻结 [0.2.0](releases/v0.2.0.md)和未公开 0.3.0-rc.1 不直接迁入；原[限定 0.2.0 退出合同](migration.md#frozen-020-exit-fresh)保留其 0.3.0 目标与指定主机的历史效力，不扩展新白名单。
 
@@ -49,9 +49,9 @@ Ubuntu的rc.2、0.3.0和0.3.1-rc.1须由各自固定旧版先verify/rollback，�
 
 ## 验证矩阵
 
-### 0.3.1 正式目标验证
+### 0.3.1 准确版本验证
 
-正式目标的准确 Linux/root、现有生命周期和新增 RC1 来源验证仍需单独记录；已公开 RC 的18组作业及公开安装/迁移证据见[RC说明](releases/v0.3.1-rc.1.md#验证状态)，不自动变成正式版通过。用户选定的现有0.3.0 Debian13/amd64 adaptive、2CPU/约1GiB、无swap主机的灰度操作与业务观察也需独立证据；截至本草案不宣称已经执行。结果由[正式版说明](releases/v0.3.1.md#验证状态与放行条件)和验证记录接续。
+固定运行提交 `f4d4d97dfc4410bde100811e8ac69e4fb9947a68` 的本地与 Linux/root/ACL 门禁通过；21 组原始归档全部核验，包括9组新装、8组Debian迁移、4组Ubuntu退出后新装，首轮20组成功，另一组仅复验一次后成功。准确来源、恢复与失败过程见[验证记录](validation.md#stable-031-candidate)，不以旧RC结果替代。选定0.3.0 Debian13/amd64 adaptive、2CPU/约939MiB、无swap主机已完成两次重启和COMPLETE，25项技术终检通过；16:00:13–16:30:16（Asia/Singapore，约1803秒）的7次技术采样及终点25项检查全部通过，严格verify退出0且state字节不变。用户独立报告客户端与面板业务及观察全程正常、无新增异常，见[实机记录](validation.md#stable-031-real-host)。公开路径仍由发布后的[动态回执](https://github.com/alieismy/vps-tuning/blob/master/docs/validation.md#stable-031-public-release)维护。
 
 ### 历史 0.3.0 验证
 

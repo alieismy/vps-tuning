@@ -1,8 +1,8 @@
 # 升级、旧状态与历史恢复
 
-**当前正式目标准备：** `v0.3.1` 尚未公开；准确来源与维护流程见[本页新目标说明](#migration-v031)和[正式版说明](releases/v0.3.1.md)。它以公开 `v0.3.1-rc.1` 为修复基线，新增该 RC 的 Debian checkpoint 与 Ubuntu 退出后新装来源。旧目标章节保留原版本、摘要和阶段效力，不能直接替换历史命令中的版本号。
+**当前目标为 `v0.3.1`。** 准确来源与维护流程见[本页说明](#migration-v031)和[正式版说明](releases/v0.3.1.md)。本版延续 `v0.3.1-rc.1` 修复，新增该 RC 的 Debian checkpoint 与 Ubuntu 退出后新装来源；在线入口先核对发布后更新的[当前公开回执](https://github.com/alieismy/vps-tuning/blob/master/docs/validation.md#stable-031-public-release)。旧目标章节保留原版本、摘要和阶段效力，不能直接替换历史命令中的版本号。
 
-**历史正式版 `v0.3.0` 已于 2026-12-01 发布；当前新目标未公开时它仍为 Latest**，以公开 0.3.0-rc.2 为基线。范围及固定制品见[发布说明](releases/v0.3.0.md)，公开下载、安装、显式跨线 update 和迁移回验见[发布验证](validation.md#stable-030-public-release)。选定的冻结 0.2.0 代表主机已完成限定退出后新装及技术、业务和正常使用验收，见[实机记录](validation.md#stable-030-real-host)；该结果不自动授权其他主机的写入或重启。下面保留完整固定 bundle 和独立目标入口流程；公开 rc.2 及更早目标的命令、摘要仍只适用于对应版本，不直接替换版本号套用。
+**历史正式版 `v0.3.0` 已于 2026-12-01 发布**，以公开 0.3.0-rc.2 为基线。范围及固定制品见[发布说明](releases/v0.3.0.md)，公开下载、安装、显式跨线 update 和迁移回验见[发布验证](validation.md#stable-030-public-release)。选定的冻结 0.2.0 代表主机已完成限定退出后新装及技术、业务和正常使用验收，见[实机记录](validation.md#stable-030-real-host)；该结果不自动授权其他主机的写入或重启。下面保留完整固定 bundle 和独立目标入口流程；公开 rc.2 及更早目标的命令、摘要仍只适用于对应版本，不直接替换版本号套用。
 
 **历史问题（2026-10-04）：** 已发布 rc.1 的目标 profile 会把旧 schema 4 的版本不一致报告为笼统状态错误；旧版 verify 成功不能解除此拒绝。[rc.2 预发行版](releases/v0.2.0-rc.2.md)修复只读预检，仍保留恢复完整性门禁。当前正式版继续保留原值完整性门禁；下方历史 rc.5 及更早目标的固定资产说明仅用于接续原任务，不替代当前目标的准确版本验证。
 
@@ -24,7 +24,7 @@ jq '{schema_version,script_version,state,profile_id:.profile.id,
 
 ### 来源、固定材料与停止条件
 
-本节为正式目标准备流程，**不宣称 v0.3.1 已公开或灰度已通过**。公开下载只在固定 Release 发布并完成回验后使用；此前准备[准确候选完整 bundle](releases/v0.3.1.md#固定制品)。安装入口不会迁移 state；`0.3.1-rc.1` 也必须完成下述路径，不能直接 apply 正式版或手改版本。
+本节适用于固定 `v0.3.1`，先按[固定制品](releases/v0.3.1.md#固定制品)核验完整 bundle；在线下载先核对[当前公开回执](https://github.com/alieismy/vps-tuning/blob/master/docs/validation.md#stable-031-public-release)。安装入口不会迁移 state；`0.3.1-rc.1` 也必须完成下述路径，不能直接 apply 正式版或手改版本。
 
 | 来源 | 路径与边界 |
 |---|---|
@@ -37,7 +37,7 @@ jq '{schema_version,script_version,state,profile_id:.profile.id,
 
 ### Debian：独立目标入口和 checkpoint
 
-以下约定准确完整候选已校验并位于 `/root/dvt-0.3.1-bundle`，独立 prefix 和 checkpoint 尚不存在；这些是本地路径约定，不是下载成功声明。安装后不提前切全局入口：
+以下约定准确完整 bundle 已校验并位于 `/root/dvt-0.3.1-bundle`，独立 prefix 和 checkpoint 尚不存在；这些是本地路径约定，不是下载成功声明。安装后不提前切全局入口：
 
 ```bash
 bash /root/dvt-0.3.1-bundle/install.sh \

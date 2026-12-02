@@ -1,8 +1,8 @@
 # VPS Tuning
 
-**v0.3.1 stable release preparation; not yet public.** This target builds on the recovery, swap, migration and collection fixes in the public [v0.3.1-rc.1](docs/releases/v0.3.1-rc.1.md), adds a controlled path from that RC to stable, and retains BBR + fq, the 17 sysctl keys and schema 4. Exact artifacts, the real-host canary and public paths still require their own validation; see the [stable release notes (Chinese)](docs/releases/v0.3.1.md). Use the new online commands below only after publication and public-download verification, using the exact checksums below.
+**v0.3.1 — recovery and migration fixes.** This version carries forward the recovery, swap, migration and collection fixes in [v0.3.1-rc.1](docs/releases/v0.3.1-rc.1.md), adds a controlled path from that RC to stable, and retains BBR + fq, the 17 sysctl keys and schema 4. See the [release notes (Chinese)](docs/releases/v0.3.1.md) for exact artifacts and validation. Before using the pinned online commands below, check the [public-download verification record](https://github.com/alieismy/vps-tuning/blob/master/docs/validation.md#stable-031-public-release), which is updated separately after publication.
 
-The currently published stable release remains [v0.3.0](https://github.com/alieismy/vps-tuning/releases/tag/v0.3.0). [docs-v0.3.0.2](https://github.com/alieismy/vps-tuning/releases/tag/docs-v0.3.0.2) pins the documentation for 0.3.0 and excludes subsequent runtime fixes. Existing tags, Releases and assets retain their original bytes.
+[v0.3.0](https://github.com/alieismy/vps-tuning/releases/tag/v0.3.0) is the first stable release. [docs-v0.3.0.2](https://github.com/alieismy/vps-tuning/releases/tag/docs-v0.3.0.2) pins its documentation and excludes subsequent runtime fixes. Existing tags, Releases and assets retain their original bytes.
 
 The [frozen 0.2.0 candidate](docs/releases/v0.2.0.md) and unpublished 0.3.0-rc.1 retain their historical status and are not direct migration sources. Previously published tags, Releases and assets remain unchanged. For existing deployments, choose the applicable path under [Upgrades and rollback](#upgrades-and-rollback).
 
@@ -54,7 +54,7 @@ Original Debian resource tiers keep their policies; other supported combinations
 
 ### Installation
 
-**Candidate stage:** the checksums below bind the generated 0.3.1 candidate. Use the online block only after publication and public-download verification. For the currently available stable release, use the [fixed v0.3.0 installation notes](https://github.com/alieismy/vps-tuning/blob/v0.3.0/README.md#installation).
+The checksums below bind the fixed 0.3.1 artifacts. Confirm the [public-download verification record](https://github.com/alieismy/vps-tuning/blob/master/docs/validation.md#stable-031-public-release) before using these online paths. The [fixed v0.3.0 installation notes](https://github.com/alieismy/vps-tuning/blob/v0.3.0/README.md#installation) retain that version's commands and checksums.
 
 Use this on a fresh host without DVT managed state. In a root Bash session, download the installer from the fixed `v0.3.1` Release, verify its SHA-256, then install. Hosts with existing state must first prepare a separate target entrypoint under the [migration guide](docs/migration.md#migration-v031), retaining the old entrypoint for recovery.
 
@@ -211,7 +211,9 @@ Apply and reboot for tuning only after the hardening is confirmed: a reboot befo
 
 ## Validation status and limitations
 
-- **v0.3.1 is still in preparation.** [Candidate checks](docs/validation.md#stable-031-candidate), the [real-host canary](docs/validation.md#stable-031-real-host) and [public paths](docs/validation.md#stable-031-public-release) are recorded separately in the [stable release notes](docs/releases/v0.3.1.md). This page does not claim that publication or business acceptance has completed.
+- **Exact-version engineering and platform checks passed.** Local checks and Linux/root/ACL CI passed for the fixed 0.3.1 bytes. All 21 platform cases were verified from their raw artifacts: 9 fresh lifecycles, 8 Debian migrations and 4 Ubuntu exit/fresh installs, with 20 initial successes and one success after a single isolated retry. See the [engineering record](docs/validation.md#stable-031-candidate) and [release notes](docs/releases/v0.3.1.md#验证状态与放行条件).
+- **The selected real-host canary passed.** The Debian 13/amd64 adaptive host completed 0.3.0 → 0.3.1 migration, two reboots, strict service verification, COMPLETE and 25 final technical checks. Observation from 16:00:13 to 16:30:16 (Asia/Singapore, about 1803 seconds) passed all 7 technical samples and the final 25 checks; strict verification returned 0 and state bytes were unchanged. Separately, the user confirmed normal connections, small transfers, reconnections and panel operations, with no new issues throughout the window. See the [real-host record](docs/validation.md#stable-031-real-host).
+- **Public paths have a separate receipt.** Publication, tag/Release/Latest, all 27 downloads and public installation/update/migration checks are recorded after publication in the [current public-release record](https://github.com/alieismy/vps-tuning/blob/master/docs/validation.md#stable-031-public-release).
 - **The RC fixes have independent evidence.** Linux/root/ACL tests, 18 lifecycle jobs and public installation/migration for v0.3.1-rc.1 are documented in the [RC notes](docs/releases/v0.3.1-rc.1.md#验证状态). They bind the exact RC bytes and do not establish acceptance of the new stable-source paths or real-host adoption.
 - **Historical stable evidence retains its scope.** v0.3.0 gates, representative-host acceptance and public paths remain tied to the [original record](docs/validation.md#stable-030-public-release), not v0.3.1.
 - **Publication does not mean a fleet-wide upgrade.** The [nine-host rc.4 deployment baseline](docs/validation.md#current-fleet-baseline) from 2026-11-24 and [five-host rc.2 acceptance](docs/validation.md#rc2-fleet-acceptance) from 2026-10-11 remain evidence for their original versions, not 0.3.0. Other hosts require adoption based on their own source and recovery prerequisites.
@@ -238,7 +240,7 @@ The guides are in Chinese.
 | Advanced explicit measurement and research | [Advanced measurement](docs/advanced-measurement.md) |
 | Design and validation evidence | [Design scope](docs/design-scope.md) · [Validation](docs/validation.md) |
 | Offline calibration for fixed profiles | [Measured calibration](docs/measured-calibration.md); no traffic/apply, adaptive inputs not yet accepted |
-| Version changes | [v0.3.1 preparation](docs/releases/v0.3.1.md) · [Release history](docs/releases/) · [0.3.0 documentation release](docs/releases/docs-v0.3.0.2.md) |
+| Version changes | [v0.3.1 release notes](docs/releases/v0.3.1.md) · [Release history](docs/releases/) · [0.3.0 documentation release](docs/releases/docs-v0.3.0.2.md) |
 
 ## Help, contributing and security
 
