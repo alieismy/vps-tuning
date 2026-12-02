@@ -95,7 +95,7 @@ PREPARED 且来源未变时可用固定工具 cancel；其他失败按[阶段及
 | 限定冻结 `0.2.0` Debian13/amd64/adaptive、2CPU/约1GiB、无swap | [旧版退出后新装](#frozen-020-exit-fresh) | 单默认接口、完整原值/队列/文件证据；不走checkpoint，生产白名单仍拒绝0.2.0 |
 | 其他 `0.2.0`、未公开 `0.3.0-rc.1`、更早来源、跨OS/profile或OS原地升级 | 不在本次直接迁入范围 | 保留对应原工具、状态与恢复路径，另作采用决定 |
 
-先确认控制台/救援、系统与代理业务备份、SSH、实际服务及适用swapoff内存余量。保存完整来源bundle、state、qdisc/厂商文件恢复材料、boot ID和网络意图；放在受管状态树外root-only目录并核对摘要。未知文件、预算ledger和checkpoint不得留在受管清理树内，也不能删除来绕过门禁。目标必须是[发布说明](releases/v0.3.0.md)所列完整固定bundle；可按[下载、目录还原与校验步骤](usage.md#下载与校验)从公开 Release 准备，不能从可变分支直接执行。
+先确认控制台/救援、系统与代理业务备份、SSH、实际服务及适用swapoff内存余量。保存完整来源bundle、state、qdisc/厂商文件恢复材料、boot ID和网络意图；放在受管状态树外root-only目录并核对摘要。未知文件、预算ledger和checkpoint不得留在受管清理树内，也不能删除来绕过门禁。目标必须是[发布说明](releases/v0.3.0.md)所列完整固定bundle；可按[下载、目录还原与校验步骤](https://github.com/alieismy/vps-tuning/blob/docs-v0.3.0.2/docs/usage.md#下载与校验)从公开 Release 准备，不能从可变分支直接执行。
 
 ### Debian：固定 bundle 与独立入口流程
 
