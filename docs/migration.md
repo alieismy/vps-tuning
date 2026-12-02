@@ -203,7 +203,7 @@ bash /var/lib/debian-vps-tuning-migrations/to-0.3.0-rc.2/dvt-migrate.sh status \
   jq -e 'select(.phase=="COMPLETE" and .target_version=="0.3.0-rc.2") | {phase,source_version,target_version,profile_id}'
 ```
 
-只有 COMPLETE 后，才按 [README 固定 rc.2 安装块](../README.zh-CN.md#安装)安装全局入口，保留 `--no-launch`，不再次 apply；最后运行 `dvt --version`、`dvt status`、`dvt verify`，并完成适用的严格代理服务验证、控制台/SSH 和真实客户端连接/重连/小量传输验收。COMPLETE 不代表这些业务项目已通过。
+只有 COMPLETE 后，才按 [README 固定 rc.2 安装块](https://github.com/alieismy/vps-tuning/blob/v0.3.0-rc.2/README.zh-CN.md#安装)安装全局入口，保留 `--no-launch`，不再次 apply；最后运行 `dvt --version`、`dvt status`、`dvt verify`，并完成适用的严格代理服务验证、控制台/SSH 和真实客户端连接/重连/小量传输验收。COMPLETE 不代表这些业务项目已通过。
 
 ### 失败接续与恢复边界
 
