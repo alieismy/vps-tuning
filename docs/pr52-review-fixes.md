@@ -31,10 +31,10 @@
 - [purge 所有权读取错误](https://github.com/alieismy/vps-tuning/pull/55#discussion_r4764902808)：在任何 swapoff 前读取一次并验证 fstab 所有权，读/解析错误停止；历史缺失字段可按未拥有处理，错误不能当作 false。
 - [保留 staging 的提示](https://github.com/alieismy/vps-tuning/pull/55#discussion_r4764902816)：当前构建留下暂存材料时报告准确路径，失败处理不再声称已清理，原失败退出码保留。
 
-复审修正后的准确 CI 与隔离结果见 RC 说明；测试替身与原生权限/ACL 证据分别记录。
+复审5条线程（包括已修正的非root夹具）已闭合。修复已固定在公开预发布 `v0.3.1-rc.1` 的 `7a4e502`；准确CI、18组生命周期及公开安装/迁移回验均通过，详见 [RC验证状态](releases/v0.3.1-rc.1.md#验证状态)。测试替身与原生权限/ACL证据分别记录；默认分支集成及原PR剩余线程接续见 [PR #55](https://github.com/alieismy/vps-tuning/pull/55)。
 
 ## 版本及证据边界
 
 - profile 与独立测量 runtime 从权威模板生成，schema 4 保持不变；新增 fstab 字段可选，不能据其缺失推断拥有旧条目。此次不改变 17 项 sysctl、BDP/BBR+fq、HTB 参数或持久性。
-- 本地 Windows/Git Bash 回归不能替代 Linux root、PTY、真实 swap 和重启。适用 Linux CI、新装及迁移客体结果由 [RC 发布说明](releases/v0.3.1-rc.1.md) 维护；未通过前不将本表当作已发布或评审线程已解决的证明。
+- 本地 Windows/Git Bash 回归不能替代 Linux root、PTY、真实 swap 和重启。适用 Linux CI、新装及迁移客体结果由 [RC 发布说明](releases/v0.3.1-rc.1.md) 维护；发布证据与线程状态分开核对，线程是否解决以对应GitHub PR为准。
 - 新目标仍调用固定旧来源恢复，不能追溯修复旧版 rollback。真实 VPS、生产业务、内核 swap 异常/断电注入及真实多接口故障未在本轮执行；正式版需另行决定。
