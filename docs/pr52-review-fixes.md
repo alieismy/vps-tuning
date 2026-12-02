@@ -18,8 +18,20 @@
 | [4756682539](https://github.com/alieismy/vps-tuning/pull/52#discussion_r4756682539)、[4756682562](https://github.com/alieismy/vps-tuning/pull/52#discussion_r4756682562) | 两个 guest 清理断言可吞掉首个 test 失败，误报清理成功 | 显式传播逐项和管道失败；`test_cleanup_guards.py` 提取实际两个函数，验证残留文件/目录/链接及正常对照 |
 | [4756682546](https://github.com/alieismy/vps-tuning/pull/52#discussion_r4756682546) | 非 UTF-8 默认编码下，迁移测试发现阶段解码失败 | 源码读取显式 UTF-8；默认编码反例及实际测试入口 |
 | [4756682573](https://github.com/alieismy/vps-tuning/pull/52#discussion_r4756682573) | 初始 state 构建中断可留下空/半成品正式目录，阻断后续 apply | 同父目录 staging 完成并验证后无覆盖发布；未知目标保留；`test_profile_recovery.py` SIGKILL、快照失败和目标竞争回归 |
-| [4756682593](https://github.com/alieismy/vps-tuning/pull/52#discussion_r4756682593) | fstab 无末尾换行时追加 swap 会粘连原行 | 暂存副本补分隔换行，核对原文件摘要和单一条目后替换；同文件末尾换行、发布失败及权限回归 |
+| [4756682593](https://github.com/alieismy/vps-tuning/pull/52#discussion_r4756682593) | fstab 无末尾换行时追加 swap 会粘连原行 | 补分隔换行，预登记新条目所有权后单次追加，保留原 inode 和并发追加的其他行；同文件末尾换行、追加失败及权限回归 |
 | [4756682626](https://github.com/alieismy/vps-tuning/pull/52#discussion_r4756682626) | 多接口 qdisc 计数的首个失败可被后一个成功掩盖 | 每接口管道失败立即返回非零；同文件 tc/awk 首接口失败、后接口成功反例 |
+
+## PR #55 复审补充
+
+运行修复提交后发现的集成失败与边界问题同样保留记录，不以旧反例通过替代新实现复验。
+
+- 非 root Linux 的权限夹具、旧事务夹具缺少新函数、提取守卫缺少 registry 变量：由 `66562e8` 补齐，保留生产权限检查，并增加 Linux root 真实属主/权限回归。
+- ShellCheck SC2030/SC2031：临时路径改为单次函数调用的变量绑定，继续保留子 shell 隔离，未屏蔽检查。
+- [fstab ACL](https://github.com/alieismy/vps-tuning/pull/55#discussion_r4764902800) 与[并发追加](https://github.com/alieismy/vps-tuning/pull/55#discussion_r4764902831)：新增采用单次追加，保留 inode/ACL 和其他写入；删除自有条目时保留原 ACL/属主/权限。增加并发写入及原生 Linux ACL 回归。
+- [purge 所有权读取错误](https://github.com/alieismy/vps-tuning/pull/55#discussion_r4764902808)：在任何 swapoff 前读取一次并验证 fstab 所有权，读/解析错误停止；历史缺失字段可按未拥有处理，错误不能当作 false。
+- [保留 staging 的提示](https://github.com/alieismy/vps-tuning/pull/55#discussion_r4764902816)：当前构建留下暂存材料时报告准确路径，失败处理不再声称已清理，原失败退出码保留。
+
+复审修正后的准确 CI 与隔离结果见 RC 说明；测试替身与原生权限/ACL 证据分别记录。
 
 ## 版本及证据边界
 

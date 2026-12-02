@@ -7,6 +7,7 @@ from pathlib import Path
 import re
 import shutil
 import subprocess
+import sys
 import unittest
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -107,12 +108,12 @@ purge_owned_swap
 cmp -s "$FSTAB_FILE" "$test_root/original"
 ''')
 
-    def test_fstab_replace_failure_preserves_original_and_planned_ownership(self):
+    def test_fstab_append_failure_preserves_original_and_planned_ownership(self):
         self.shell(self.swap_functions() + '''
 printf 'UUID=root / ext4 defaults 0 1\\n' > "$FSTAB_FILE"
 cp "$FSTAB_FILE" "$test_root/original"
 : > "$SWAP_FILE"; state_set_swap_created false
-mv() { if [ "${@: -1}" = "$FSTAB_FILE" ]; then return 72; fi; command mv "$@"; }
+printf() { if [ "$1" = '%s%s\\n' ]; then return 72; fi; builtin printf "$@"; }
 if ensure_fstab_swap_line; then exit 99; fi
 cmp -s "$FSTAB_FILE" "$test_root/original"
 jq -e '.swap.fstab_entry_created == true' "$STATE_FILE" >/dev/null
@@ -125,10 +126,10 @@ cmp -s "$FSTAB_FILE" "$test_root/original"
 printf 'UUID=root / ext4 defaults 0 1\\n' > "$FSTAB_FILE"
 cp "$FSTAB_FILE" "$test_root/original"
 : > "$SWAP_FILE"; state_set_swap_created false
-mv() { command mv "$@" || return; if [ "${@: -1}" = "$FSTAB_FILE" ]; then kill -KILL "$BASHPID"; fi; }
+printf() { builtin printf "$@" || return; if [ "$1" = '%s%s\\n' ]; then kill -KILL "$BASHPID"; fi; }
 result=0; (ensure_fstab_swap_line) || result=$?
 [ "$result" -ne 0 ]
-unset -f mv
+unset -f printf
 purge_owned_swap
 cmp -s "$FSTAB_FILE" "$test_root/original"
 ''')
@@ -141,6 +142,51 @@ state_set_fstab_swap_owned() { return 76; }
 if ensure_fstab_swap_line; then exit 99; fi
 cmp -s "$FSTAB_FILE" "$test_root/original"
 ''')
+
+    def test_fstab_append_preserves_inode_and_concurrent_unrelated_entry(self):
+        self.shell(self.swap_functions() + '''
+printf 'UUID=root / ext4 defaults 0 1\\n' > "$FSTAB_FILE"
+before_inode="$(stat -c '%d:%i' "$FSTAB_FILE")"
+eval "$(declare -f state_set_fstab_swap_owned | sed '1s/state_set_fstab_swap_owned/commit_fstab_ownership/')"
+state_set_fstab_swap_owned() {
+  printf 'UUID=concurrent /data ext4 defaults 0 2\\n' >> "$FSTAB_FILE"
+  commit_fstab_ownership
+}
+ensure_fstab_swap_line
+grep -Fqx 'UUID=concurrent /data ext4 defaults 0 2' "$FSTAB_FILE"
+[ "$(stat -c '%d:%i' "$FSTAB_FILE")" = "$before_inode" ]
+''')
+
+    @unittest.skipUnless(sys.platform.startswith('linux') and shutil.which('setfacl') and
+                         shutil.which('getfacl'), 'requires native Linux ACL tools')
+    def test_fstab_named_acl_survives_addition_and_removal(self):
+        self.shell(self.swap_functions() + '''
+printf 'UUID=root / ext4 defaults 0 1\\n' > "$FSTAB_FILE"
+setfacl -m u:65534:r-- "$FSTAB_FILE"
+getfacl -cp "$FSTAB_FILE" > "$test_root/acl.before"
+ensure_fstab_swap_line
+getfacl -cp "$FSTAB_FILE" > "$test_root/acl.added"
+cmp -s "$test_root/acl.before" "$test_root/acl.added"
+remove_fstab_swap_line
+getfacl -cp "$FSTAB_FILE" > "$test_root/acl.removed"
+cmp -s "$test_root/acl.before" "$test_root/acl.removed"
+''')
+
+    def test_purge_ownership_read_error_preserves_swap_and_fstab(self):
+        for present in (True, False):
+            with self.subTest(swap_present=present):
+                self.shell(self.swap_functions() + '''
+printf 'UUID=root / ext4 defaults 0 1\\n' > "$FSTAB_FILE"
+: > "$SWAP_FILE"; state_set_swap_created false
+ensure_fstab_swap_line
+cp "$FSTAB_FILE" "$test_root/original"
+''' + ('' if present else 'rm -- "$SWAP_FILE"\n') + '''
+jq() { case "$*" in *fstab_entry_created*) return 78;; esac; command jq "$@" | tr -d '\\r'; }
+swapoff() { : > "$test_root/swapoff-called"; }
+if purge_owned_swap; then exit 99; fi
+cmp -s "$FSTAB_FILE" "$test_root/original"
+[ ! -e "$test_root/swapoff-called" ]
+''' + ('[ -f "$SWAP_FILE" ]\n' if present else '[ ! -e "$SWAP_FILE" ]\n'))
 
     def test_retained_swap_failure_is_retryable(self):
         for failure in ('query', 'swapoff'):
@@ -246,6 +292,22 @@ mv() {
 if write_initial_state; then exit 99; fi
 [ "$(cat "$STATE_DIR/unknown")" = retain ]
 [ ! -e "$STATE_FILE" ]
+''')
+
+    def test_failed_initial_publish_reports_retained_staging_and_exit(self):
+        self.shell(self.initial_functions() + functions('state_exists', 'apply_failure_handler') + '''
+mv() { [ "$1" != -nT ] || return 79; command mv "$@"; }
+if write_initial_state; then exit 99; fi
+[ ! -e "$STATE_DIR" ]
+stage=''
+for path in "${STATE_DIR}.init."*; do [ ! -d "$path" ] || stage="$path"; done
+[ -n "$stage" ] && [ -d "$stage" ]
+APPLY_ACTIVE=1
+result=0; (apply_failure_handler 79) > "$test_root/handler.out" 2>&1 || result=$?
+[ "$result" = 79 ]
+! grep -Fq '不完整状态已清理' "$test_root/handler.out"
+grep -Fq "$stage" "$test_root/handler.out"
+[ -d "$stage" ]
 ''')
 
     def test_each_qdisc_interface_failure_propagates(self):

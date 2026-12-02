@@ -65,6 +65,7 @@ ROOT_FS_TYPE=''
 SWAP_CREATE_ALLOWED='1'
 SWAP_SKIP_REASON=''
 STATE_DIR_CREATED=0
+INITIAL_STATE_STAGING_DIR=''
 QDISC_MATCH_REASON=''
 POLICY_ROUTING_IPV4_STATE='unavailable'
 POLICY_ROUTING_IPV6_STATE='unavailable'
@@ -1038,7 +1039,7 @@ write_initial_state_files() {
     return 1
   fi
   # 构造发生在暂存目录，持久引用和验证合同始终绑定最终目录。
-  ( STATE_DIR="$final_state_dir"; state_file_is_valid ) || {
+  ( STATE_DIR="$final_state_dir" state_file_is_valid ) || {
     error '初始事务状态写入后校验失败。'; return 1; }
 }
 
@@ -1046,24 +1047,30 @@ write_initial_state() {
   local staging_dir final_state_dir="$STATE_DIR" final_qdisc_file="$QDISC_STATE_FILE"
   [ ! -e "$STATE_DIR" ] && [ ! -L "$STATE_DIR" ] || return 1
   staging_dir="$(mktemp -d "${STATE_DIR}.init.XXXXXX")" || return 1
+  INITIAL_STATE_STAGING_DIR="$staging_dir"
   # 同一文件系统完成所有只读采集和状态校验后再发布目录；强杀留下的
   # staging 保留作证据，不占用最终路径，也不据此删除其他未知目录。
   if ! (
-    STATE_DIR="$staging_dir"
-    STATE_FILE="${staging_dir}/state.json"
-    QDISC_STATE_FILE="${staging_dir}/qdisc-original.json"
+    STATE_DIR="$staging_dir" \
+    STATE_FILE="${staging_dir}/state.json" \
+    QDISC_STATE_FILE="${staging_dir}/qdisc-original.json" \
     write_initial_state_files "$final_state_dir" "$final_qdisc_file"
   ); then
     rm -f -- "${staging_dir}/qdisc-original.json" "${staging_dir}/state.json" "${staging_dir}/state.json.tmp."*
-    rmdir -- "$staging_dir" || true
+    if rmdir -- "$staging_dir"; then
+      INITIAL_STATE_STAGING_DIR=''
+    else
+      error "初始事务暂存材料已保留：${staging_dir}"
+    fi
     return 1
   fi
   if [ -e "$STATE_DIR" ] || [ -L "$STATE_DIR" ] ||
     ! mv -nT -- "$staging_dir" "$STATE_DIR" || [ -e "$staging_dir" ]; then
-    error '初始状态目录发布失败；保留暂存材料，不覆盖已有目标。'
+    error "初始状态目录发布失败；暂存材料已保留：${staging_dir}；不覆盖已有目标。"
     return 1
   fi
   STATE_DIR_CREATED=1
+  INITIAL_STATE_STAGING_DIR=''
   state_file_is_valid || return 1
 }
 
@@ -1131,6 +1138,10 @@ transfer_provider_sysctl_ownership() {
 }
 
 cleanup_uncommitted_state() {
+  if [ -n "${INITIAL_STATE_STAGING_DIR:-}" ] &&
+    { [ -e "$INITIAL_STATE_STAGING_DIR" ] || [ -L "$INITIAL_STATE_STAGING_DIR" ]; }; then
+    return 1
+  fi
   if [ "$STATE_DIR_CREATED" -ne 1 ]; then
     [ ! -e "$STATE_DIR" ] && [ ! -L "$STATE_DIR" ]
     return
@@ -1483,7 +1494,7 @@ state_set_fstab_swap_owned() {
 }
 
 ensure_fstab_swap_line() {
-  local line="${SWAP_FILE} none swap sw 0 0" tmp original_hash last_byte count
+  local line="${SWAP_FILE} none swap sw 0 0" last_byte separator='' count
   [ -f "$FSTAB_FILE" ] && [ ! -L "$FSTAB_FILE" ] || return 1
   count="$(grep -Fxc "$line" "$FSTAB_FILE")" || [ "$count" = 0 ] || return 1
   case "$count" in
@@ -1491,23 +1502,14 @@ ensure_fstab_swap_line() {
     0) ;;
     *) return 1 ;;
   esac
-  original_hash="$(sha256sum "$FSTAB_FILE" | awk '{print $1}')" || return 1
-  tmp="$(mktemp "${FSTAB_FILE}.proxy-vps-tuning.XXXXXX")" || return 1
-  if ! cat -- "$FSTAB_FILE" >"$tmp" || ! last_byte="$(tail -c 1 -- "$tmp")"; then
-    rm -f -- "$tmp"; return 1
-  fi
-  if { [ -n "$last_byte" ] && ! printf '\n' >>"$tmp"; } ||
-    ! printf '%s\n' "$line" >>"$tmp" ||
-    [ "$(grep -Fxc "$line" "$tmp")" -ne 1 ] ||
-    ! chown --reference="$FSTAB_FILE" "$tmp" || ! chmod --reference="$FSTAB_FILE" "$tmp"; then
-    rm -f -- "$tmp"; return 1
-  fi
   # 文件所有权不代表 fstab 行所有权。仅对原来不存在的行预登记计划，
   # 发布后中断仍可清理；已有管理员行从不登记为本项目创建。
-  if [ "$(sha256sum "$FSTAB_FILE" | awk '{print $1}')" != "$original_hash" ] ||
-    ! state_set_fstab_swap_owned || ! mv -fT -- "$tmp" "$FSTAB_FILE"; then
-    rm -f -- "$tmp"; return 1
-  fi
+  state_set_fstab_swap_owned || return 1
+  last_byte="$(tail -c 1 -- "$FSTAB_FILE")" || return 1
+  [ -z "$last_byte" ] || separator=$'\n'
+  # 原 inode 上一次追加保留访问 ACL，也不会覆盖其他写入者新增的行。
+  printf '%s%s\n' "$separator" "$line" >>"$FSTAB_FILE" || return 1
+  [ "$(grep -Fxc "$line" "$FSTAB_FILE")" -eq 1 ]
 }
 
 create_swap_if_needed() {
@@ -2210,8 +2212,7 @@ remove_fstab_swap_line() {
     return 1
   fi
   if grep -Fqx "$line" "$tmp" ||
-    ! chown --reference="$fstab_file" "$tmp" ||
-    ! chmod --reference="$fstab_file" "$tmp" ||
+    ! cp --attributes-only --preserve=mode,ownership -- "$fstab_file" "$tmp" ||
     ! mv -fT -- "$tmp" "$fstab_file"; then
     rm -f -- "$tmp"
     return 1
@@ -2219,7 +2220,7 @@ remove_fstab_swap_line() {
 }
 
 purge_owned_swap() {
-  local owned swaps
+  local owned swaps fstab_owned
   owned="$(jq -r '.swap.created_by_script' "$STATE_FILE")" || return 1
   case "$owned" in
     true) ;;
@@ -2232,11 +2233,17 @@ purge_owned_swap() {
     *) return 1 ;;
   esac
   [ "$(state_get '.swap.path')" = "$SWAP_FILE" ] || return 1
+  fstab_owned="$(jq -r '
+    if (.swap | has("fstab_entry_created")) then
+      .swap.fstab_entry_created | if type == "boolean" then . else error("invalid fstab ownership") end
+    else false end
+  ' "$STATE_FILE")" || return 1
+  case "$fstab_owned" in true | false) ;; *) return 1 ;; esac
   swaps="$(swapon --show=NAME --noheadings)" || { error '无法查询活动 swap；拒绝删除。'; return 1; }
   if [ ! -e "$SWAP_FILE" ]; then
     [ ! -L "$SWAP_FILE" ] || return 1
     if awk '{$1=$1;print}' <<<"$swaps" | grep -Fx -- "$SWAP_FILE" >/dev/null; then return 1; fi
-    if jq -e '.swap.fstab_entry_created == true' "$STATE_FILE" >/dev/null; then
+    if [ "$fstab_owned" = true ]; then
       remove_fstab_swap_line || return 1
     fi
     return 0
@@ -2247,7 +2254,7 @@ purge_owned_swap() {
   if awk '{$1=$1;print}' <<<"$swaps" | grep -Fx -- "$SWAP_FILE" >/dev/null; then
     swapoff "$SWAP_FILE" || return 1
   fi
-  if jq -e '.swap.fstab_entry_created == true' "$STATE_FILE" >/dev/null; then
+  if [ "$fstab_owned" = true ]; then
     remove_fstab_swap_line || return 1
   fi
   rm -f -- "$SWAP_FILE"
@@ -2793,6 +2800,9 @@ apply_failure_handler() {
     error '自动回滚完成。'
   elif ! state_exists && cleanup_uncommitted_state; then
     error '事务状态尚未提交，未写入系统配置；不完整状态已清理。'
+  elif [ -n "${INITIAL_STATE_STAGING_DIR:-}" ] &&
+    { [ -e "$INITIAL_STATE_STAGING_DIR" ] || [ -L "$INITIAL_STATE_STAGING_DIR" ]; }; then
+    error "初始事务未发布；请保留暂存材料：${INITIAL_STATE_STAGING_DIR}"
   else
     error "自动回滚不完整；请保留 ${STATE_DIR} 并执行 status。"
   fi
