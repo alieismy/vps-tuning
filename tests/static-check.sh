@@ -48,7 +48,7 @@ bash -n "${scripts[@]}" "$controller" "$tcpquality_tool" "$installer" "$probe_to
   dvt-measure-runtime.sh \
   tests/static-check.sh tests/controller-check.sh tests/installer-check.sh tests/rc18-check.sh \
   tests/temporary-htb-check.sh tests/migration-guest.sh tests/ubuntu-release-upgrade-guest.sh \
-  tests/stable020-release-upgrade-guest.sh \
+  tests/stable020-release-upgrade-guest.sh tests/external-sysctl-guest.sh tests/external-sysctl-reconfigure-guest.sh \
   tools/collect-migration-inventory.sh
 
 bash tests/controller-check.sh
@@ -149,7 +149,7 @@ expected_keys=17
 for script in "${scripts[@]}"; do
   actual="$(awk '/^PROFILE_SYSCTL_KEYS=\(/,/^\)/ {if ($1 ~ /^(net\.|vm\.)/) count++} END {print count+0}' "$script")"
   [ "$actual" -eq "$expected_keys" ] || { printf 'unexpected managed-key count: %s (%s)\n' "$script" "$actual" >&2; exit 1; }
-  grep -Fq "SCRIPT_VERSION='0.3.1'" "$script"
+  grep -Fq "SCRIPT_VERSION='0.3.2-rc.1'" "$script"
   grep -Eq '^STATE_SCHEMA_VERSION=4$' "$script"
   grep -Eq '^LEGACY_STATE_SCHEMA_VERSION=3$' "$script"
   grep -Fq 'PROFILE_CPU_MIN=' "$script"
@@ -336,8 +336,8 @@ for script in "${scripts[@]}"; do
   }
 done
 
-grep -Fq "CONTROLLER_VERSION='0.3.1'" "$controller"
-grep -Fq "RELEASE_TAG='v0.3.1'" "$controller"
+grep -Fq "CONTROLLER_VERSION='0.3.2-rc.1'" "$controller"
+grep -Fq "RELEASE_TAG='v0.3.2-rc.1'" "$controller"
 grep -Fq "DEFAULT_PORT_SPEED_MBPS=200" "$controller"
 grep -Fq 'verify_profile_contract' "$controller"
 grep -Fq 'debian12-1c512m-vps-tuning.sh' "$controller"
@@ -374,7 +374,7 @@ if grep -Eq 'raw\.githubusercontent\.com|/master/|/main/|releases/latest|http://
   exit 1
 fi
 
-grep -Fq "RELEASE_TAG='v0.3.1'" "$installer"
+grep -Fq "RELEASE_TAG='v0.3.2-rc.1'" "$installer"
 grep -Eq "EXPECTED_MANIFEST_SHA256='[0-9a-f]{64}'" "$installer"
 if grep -Fq "EXPECTED_MANIFEST_SHA256='0000000000000000000000000000000000000000000000000000000000000000'" "$installer"; then
   printf 'installer manifest digest placeholder was not finalized\n' >&2
@@ -386,8 +386,8 @@ grep -Fq '安装过程没有执行 preflight/apply' "$installer"
 manifest_hash="$(sha256sum SHA256SUMS | awk '{print $1}')"
 grep -Fq "EXPECTED_MANIFEST_SHA256='${manifest_hash}'" "$installer"
 installer_hash="$(sha256sum "$installer" | awk '{print $1}')"
-grep -Fq "$installer_hash" docs/releases/v0.3.1.md
-grep -Fq "$manifest_hash" docs/releases/v0.3.1.md
+grep -Fq "$installer_hash" docs/releases/v0.3.2-rc.1.md
+grep -Fq "$manifest_hash" docs/releases/v0.3.2-rc.1.md
 if grep -Eq 'raw\.githubusercontent\.com|/master/|/main/|releases/latest|http://' "$installer"; then
   printf 'mutable or insecure installer download source detected\n' >&2
   exit 1
@@ -1714,6 +1714,7 @@ bash "$parameter_mismatch_apply_test"
 reconfigure_orchestrator_test="$tmp_dir/reconfigure-orchestrator-test.sh"
 {
   printf '%s\n' '#!/usr/bin/env bash' 'set -Eeuo pipefail'
+  awk '/^external_sysctl_active\(\)/,/^}/' "${scripts[2]}"
   awk '/^validate_inputs\(\)/,/^}/' "${scripts[2]}"
   awk '/^reconfigure_failure_handler\(\)/,/^}/' "${scripts[2]}"
   awk '/^reconfigure_port_settings\(\)/,/^}/' "${scripts[2]}"
@@ -2066,6 +2067,8 @@ reconfigure_recovery_test="$tmp_dir/reconfigure-recovery-test.sh"
 {
   printf '%s\n' '#!/usr/bin/env bash' 'set -Eeuo pipefail'
   awk '/^record_reconfigure_recovery_failure\(\)/,/^}/' "${scripts[2]}"
+  awk '/^external_sysctl_active\(\)/,/^}/' "${scripts[2]}"
+  awk '/^reconfigure_external_guard\(\)/,/^}/' "${scripts[2]}"
   awk '/^recover_incomplete_reconfigure\(\)/,/^}/' "${scripts[2]}"
   cat <<'EOF_RECONFIGURE_RECOVERY_TEST'
 test_root="$(mktemp -d)"
@@ -2131,6 +2134,7 @@ reconfigure_phase_guard_test="$tmp_dir/reconfigure-phase-guard-test.sh"
 {
   printf '%s\n' '#!/usr/bin/env bash' 'set -Eeuo pipefail'
   awk '/^verify_settings\(\)/,/^}/' "${scripts[2]}"
+  awk '/^external_sysctl_active\(\)/,/^}/' "${scripts[2]}"
   awk '/^rollback_internal\(\)/,/^}/' "${scripts[2]}"
   cat <<'EOF_RECONFIGURE_PHASE_GUARD_TEST'
 test_root="$(mktemp -d)"
@@ -2514,6 +2518,7 @@ bash "$transaction_test"
 fstab_remove_test="$tmp_dir/fstab-remove-test.sh"
 {
   printf '%s\n' '#!/usr/bin/env bash' 'set -Eeuo pipefail'
+  awk '/^external_sysctl_active\(\)/,/^}/' "${scripts[0]}"
   awk '/^remove_fstab_swap_line\(\)/,/^}/' "${scripts[0]}"
   cat <<'EOF_FSTAB_REMOVE_TEST'
 test_root="$(mktemp -d)"
@@ -2585,7 +2590,7 @@ case "$(uname -s)" in
     ;;
 esac
 STATE_FILE="$test_root/state.json"
-STATE_DIR='/var/lib/proxy-vps-tuning'
+STATE_DIR="$test_root/state"
 SYSCTL_SCAN_ROOT='/etc'
 STATE_SCHEMA_VERSION=4
 LEGACY_STATE_SCHEMA_VERSION=3
@@ -2609,6 +2614,9 @@ for fixture in empty whitespace null object multiple; do
 done
 
 printf '%s\n' '{"schema_version":4,"script_version":"0.2.0","profile":{"id":"debian12-1c1g"},"state":"PREPARED","network":{},"original_sysctls":{},"qdisc":{"file":"/tmp/qdisc","sha256":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"},"swap":{},"provider_sysctl_transfer":{"required":false,"source_path":"/etc/sysctl.conf","backup_path":"/var/lib/proxy-vps-tuning/provider-sysctl.conf.original","original_sha256":null,"backup_sha256":null,"transferred_sha256":null,"original_uid":null,"original_gid":null,"original_mode":null,"keys":[],"state":"NOT_REQUIRED"},"managed_files":[],"timestamps":{}}' >"$STATE_FILE"
+jq --arg backup "${STATE_DIR}/provider-sysctl.conf.original" \
+  '.provider_sysctl_transfer.backup_path=$backup | .external_sysctl_takeover=null' "$STATE_FILE" >"${STATE_FILE}.candidate"
+mv -- "${STATE_FILE}.candidate" "$STATE_FILE"
 state_file_is_valid
 
 cp -- "$STATE_FILE" "${STATE_FILE}.valid"
@@ -3083,6 +3091,7 @@ bash "$mq_restore_test"
 rollback_postcheck_test="$tmp_dir/rollback-postcheck-test.sh"
 {
   printf '%s\n' '#!/usr/bin/env bash' 'set -Eeuo pipefail'
+  awk '/^external_sysctl_active\(\)/,/^}/' "${scripts[0]}"
   awk '/^rollback_internal\(\)/,/^}/' "${scripts[0]}"
   cat <<'EOF_ROLLBACK_POSTCHECK_TEST'
 test_root="$(mktemp -d)"

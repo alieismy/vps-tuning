@@ -17,6 +17,8 @@ COUNTERS = ROOT / 'tools/measurement_counters.sh.in'
 
 def functions(*names, path=PROFILE):
     text = path.read_text(encoding='utf-8')
+    if path == PROFILE and 'external_sysctl_active' not in names:
+        names = ('external_sysctl_active',) + names
     return '\n'.join(match[0] for name in names if
                      (match := re.search(r'^' + name + r'\(\) \{.*?^\}', text, re.M | re.S)))
 

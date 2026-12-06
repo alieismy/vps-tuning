@@ -6,7 +6,7 @@ IFS=$'\n\t'
 PATH='/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin'
 export PATH
 
-TOOL_VERSION='0.3.1'
+TOOL_VERSION='0.3.2-rc.1'
 STATE_FILE="${DVT_STATE_FILE:-/var/lib/proxy-vps-tuning/state.json}"
 
 action=''
@@ -78,8 +78,10 @@ validate_migration_edge() {
     0.2.0-rc.[45]:0.2.0-rc.6 | 0.2.0-rc.[456]:0.2.0 | 0.2.0-rc.[456]:0.3.0-rc.2 | \
     0.2.0-rc.[456]:0.3.0 | 0.3.0-rc.2:0.3.0 | \
     0.2.0-rc.[456]:0.3.1-rc.1 | 0.3.0-rc.2:0.3.1-rc.1 | 0.3.0:0.3.1-rc.1 | \
-    0.2.0-rc.[456]:0.3.1 | 0.3.0-rc.2:0.3.1 | 0.3.0:0.3.1 | 0.3.1-rc.1:0.3.1) ;;
-    *) die '来源/目标不在迁移白名单。0.3.1 接受 Debian 的 0.2.0-rc.4/rc.5/rc.6、0.3.0-rc.2、0.3.0 或 0.3.1-rc.1；不接受 0.2.0、0.3.0-rc.1 或跨 OS/profile。' ;;
+    0.2.0-rc.[456]:0.3.1 | 0.3.0-rc.2:0.3.1 | 0.3.0:0.3.1 | 0.3.1-rc.1:0.3.1 | \
+    0.2.0-rc.[456]:0.3.2-rc.1 | 0.3.0-rc.2:0.3.2-rc.1 | 0.3.0:0.3.2-rc.1 | \
+    0.3.1-rc.1:0.3.2-rc.1 | 0.3.1:0.3.2-rc.1) ;;
+    *) die '来源/目标不在迁移白名单。0.3.2-rc.1 接受 Debian 的 0.2.0-rc.4/rc.5/rc.6、0.3.0-rc.2、0.3.0、0.3.1-rc.1 或 0.3.1；不接受 0.3.2-rc.1 为来源、0.2.0、0.3.0-rc.1 或跨 OS/profile。' ;;
   esac
 }
 
@@ -89,6 +91,7 @@ freeze_intent() {
   jq -e --arg source "$source_version" --arg profile "$profile_id" --argjson port "$port_mbps" --argjson keys "$expected_keys" '
     def uint: type=="number" and .==floor;
     .schema_version==4 and .state=="VERIFIED" and .reconfigure==null and .script_version==$source and .profile.id==$profile and
+    (has("external_sysctl_takeover") | not) and
     .network.port_speed_mbps==$port and
     (.network.target_rtt_ms | uint and .>=20 and .<=500) and
     (.network.buffer_mode | IN("auto","auto-clamped","explicit")) and
@@ -129,6 +132,57 @@ run_profile_clean() {
   proxy_unit="$(jq -r '.proxy_unit' <<<"$config")"
   if [ "$strict" = 1 ] && [ -n "$proxy_unit" ]; then options+=('REQUIRE_PROXY_SERVICE=1' "PROXY_SERVICE_UNITS=$proxy_unit"); fi
   env -i "${options[@]}" bash "$script" "$operation"
+}
+
+validate_restored_sysctl_ownership() {
+  local backup expected keys directory
+  # 当前落盘冲突由目标 preflight 检查；这里补查旧 rollback 将重新带回的内容。
+  # 不把来源恢复材料交给目标 apply，也不从 checkpoint 继承接管授权。
+  jq -e '(has("external_sysctl_takeover") | not)' "$STATE_FILE" >/dev/null ||
+    die '来源含目标尚不支持的接管扩展；不能把新状态混入旧恢复包。'
+  directory="$(dirname -- "$STATE_FILE")"
+  backup="${directory}/provider-sysctl.conf.original"
+  if ! jq -e '.provider_sysctl_transfer.required==true' "$STATE_FILE" >/dev/null; then
+    [ ! -e "$backup" ] && [ ! -L "$backup" ] ||
+      die '存在未登记的 sysctl 恢复原件；无法推断退出后的配置，未执行来源回滚。'
+    return 0
+  fi
+  jq -e --arg backup "$backup" '
+    .provider_sysctl_transfer |
+    .source_path=="/etc/sysctl.conf" and .backup_path==$backup and
+    .state=="TRANSFERRED" and .original_uid==0 and
+    (.original_sha256|type=="string" and test("^[0-9a-f]{64}$")) and
+    .backup_sha256==.original_sha256 and
+    (.keys|type=="array" and length>0 and length<=2) and
+    (all(.keys[]; (.key=="net.core.default_qdisc" and .value=="fq") or
+      (.key=="net.ipv4.tcp_congestion_control" and .value=="bbr")))
+  ' "$STATE_FILE" >/dev/null || die '来源 sysctl 恢复登记不完整；无法安全预测退出后的配置。'
+  validate_file provider-original "$backup"
+  [ "$(stat -c '%h' "$backup")" = 1 ] && [ "$(stat -c '%a' "$backup")" = 600 ] ||
+    die '来源 sysctl 原件链接数或权限异常；未执行来源回滚。'
+  expected="$(jq -r '.provider_sysctl_transfer.original_sha256' "$STATE_FILE")"
+  [ "$(sha256sum "$backup" | awk '{print $1}')" = "$expected" ] ||
+    die '来源 sysctl 原件摘要不匹配；未执行来源回滚。'
+  keys="$(sed -n '/^PROFILE_SYSCTL_KEYS=(/,/^)/p' "$target_profile" | sed '1d;$d' | awk '{$1=$1;print}')"
+  # 保守预测：恢复原件中的受管定义只允许既有的严格 fq/bbr 窄例外。
+  # 无法可靠解释的 net/vm 语法直接停止，不先退出来源再要求人工编辑。
+  awk -v managed="$keys" '
+    BEGIN {n=split(managed, a, "\n"); for(i=1;i<=n;i++) own[a[i]]=1}
+    /^[[:space:]]*([#;]|$)/ {next}
+    {
+      line=$0; sub(/^[[:space:]]*/, "", line)
+      if (line !~ /=/) {if(line ~ /^-?(net|vm)[.\/]/) bad=1; next}
+      lhs=line; sub(/[[:space:]]*=.*/, "", lhs)
+      normalized=lhs; sub(/^-/, "", normalized); gsub(/\//, ".", normalized)
+      if(normalized ~ /[\*?\[\]]/ && normalized ~ /^(net|vm)[.]/) {bad=1; next}
+      if(!(normalized in own)) next
+      value=line; sub(/^[^=]*=[[:space:]]*/, "", value); sub(/[[:space:]]*$/, "", value)
+      if(lhs!=normalized || ++seen[normalized]>1) bad=1
+      if(!((normalized=="net.core.default_qdisc" && value=="fq") ||
+           (normalized=="net.ipv4.tcp_congestion_control" && value=="bbr"))) bad=1
+    }
+    END {exit bad?1:0}
+  ' "$backup" || die '来源退出将恢复需要新接管或无法解释的 sysctl 定义；未执行来源回滚。'
 }
 
 validate_swap_recreation_plan() {
@@ -324,6 +378,7 @@ prepare() {
   freeze_intent
   validate_source_state_directory
   run_profile_clean "$source_profile" verify >/dev/null
+  validate_restored_sysctl_ownership
   validate_swap_recreation_plan
   run_profile_clean "$target_profile" preflight 0 1 >/dev/null
   [ "$(sha256sum "$STATE_FILE" | awk '{print $1}')" = "$state_sha256" ] || die 'verify/preflight 期间来源状态漂移。'
@@ -387,6 +442,9 @@ rollback_stage() {
       current_hash="$(sha256sum "$STATE_FILE" 2>/dev/null | awk '{print $1}')"
       [ "$current_hash" = "$(jq -r '.source_state_sha256' "${checkpoint}/migration.json")" ] || die 'rollback 前 managed state 已漂移。'
       validate_source_state_directory
+      source_profile="${checkpoint}/source-profile.sh"; target_profile="${checkpoint}/target-profile.sh"
+      validate_restored_sysctl_ownership
+      run_profile_clean "$target_profile" preflight 0 1 >/dev/null
       update_phase ROLLBACK_RUNNING
       run_profile_clean "${checkpoint}/source-profile.sh" rollback
       ;;

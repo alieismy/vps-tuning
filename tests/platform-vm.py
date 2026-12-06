@@ -17,19 +17,26 @@ def run(argv, **kwargs):
     return subprocess.run(argv, check=True, **kwargs)
 
 
-def main():
+def parse_arguments(argv=None):
     parser = argparse.ArgumentParser()
     parser.add_argument('--platform', choices=['debian12', 'debian13', 'ubuntu2404', 'ubuntu2604'], required=True)
     parser.add_argument('--arch', choices=['amd64', 'arm64'], required=True)
     parser.add_argument('--resource-profile', choices=['adaptive', 'legacy'], default='adaptive')
-    parser.add_argument('--migration-source', choices=['0.2.0-rc.4', '0.2.0-rc.5', '0.3.0-rc.2', '0.3.0', '0.3.1-rc.1'])
+    parser.add_argument('--migration-source', choices=['0.2.0-rc.4', '0.2.0-rc.5', '0.3.0-rc.2', '0.3.0', '0.3.1-rc.1', '0.3.1'])
     parser.add_argument('--ubuntu-release-upgrade-source', choices=['0.3.0-rc.2', '0.3.0', '0.3.1-rc.1'],
                         help='verify old-version restore and fresh target apply on the same Ubuntu release')
     parser.add_argument('--frozen-stable020-exit-source', action='store_true',
                         help='verify only frozen 0.2.0 Debian 13 amd64 adaptive/no-swap exit and fresh apply')
     parser.add_argument('--verify-public-release', action='store_true',
                         help='also verify the checkout-pinned public installer and read-only update in the migration guest')
-    args = parser.parse_args()
+    parser.add_argument('--sysctl-takeover', action='store_true',
+                        help='verify the external sysctl lifecycle in a disposable Debian 13 amd64 legacy guest')
+    args = parser.parse_args(argv)
+    if args.sysctl_takeover:
+        if args.migration_source or args.ubuntu_release_upgrade_source or args.frozen_stable020_exit_source or args.verify_public_release:
+            parser.error('sysctl takeover cannot be combined with a migration or public-release mode')
+        if (args.platform, args.arch, args.resource_profile) != ('debian13', 'amd64', 'legacy'):
+            parser.error('sysctl takeover requires Debian 13 amd64 legacy')
     if args.verify_public_release and not args.migration_source:
         parser.error('public release verification requires a migration source')
     if args.migration_source:
@@ -47,6 +54,11 @@ def main():
             parser.error('frozen 0.2.0 exit/fresh-apply cannot be combined with another source mode')
         if (args.platform, args.arch, args.resource_profile) != ('debian13', 'amd64', 'adaptive'):
             parser.error('frozen 0.2.0 exit/fresh-apply requires Debian 13 amd64 adaptive')
+    return args
+
+
+def main():
+    args = parse_arguments()
     source_version = args.migration_source or args.ubuntu_release_upgrade_source or ('0.2.0' if args.frozen_stable020_exit_source else None)
     work = ROOT / '.tmp/platform-vm'
     work.mkdir(parents=True, exist_ok=False)
@@ -73,6 +85,8 @@ def main():
         'packages': ['jq', 'iproute2', 'procps', 'kmod', 'util-linux', 'python3', 'curl'],
         'runcmd': [['touch', '/root/dvt-cloud-ready']],
     }
+    if args.sysctl_takeover:
+        user_data['packages'].append('e2fsprogs')
     if args.platform == 'ubuntu2604':
         # 固定26.04镜像manifest已含全部依赖；验证镜像原生工具，不借用24.04包。
         user_data.update(package_update=False, package_upgrade=False, packages=[])
@@ -169,7 +183,8 @@ touch /root/dvt-cloud-ready''']]
         path = evidence / (name + '.log')
         try:
             with path.open('wb') as log:
-                guest_script = ('stable020-release-upgrade-guest.sh' if args.frozen_stable020_exit_source else
+                guest_script = ('external-sysctl-guest.sh' if args.sysctl_takeover else
+                                'stable020-release-upgrade-guest.sh' if args.frozen_stable020_exit_source else
                                 'migration-guest.sh' if args.migration_source else
                                 'ubuntu-release-upgrade-guest.sh' if args.ubuntu_release_upgrade_source else
                                 'platform-guest.sh')
@@ -198,7 +213,8 @@ touch /root/dvt-cloud-ready''']]
         bundle = work / 'bundle.tar'
         run(['tar', '-cf', str(bundle), 'install.sh', 'SHA256SUMS', 'tests/platform-guest.sh',
              'tests/platform-htb-native.py', 'tests/migration-guest.sh',
-             'tests/ubuntu-release-upgrade-guest.sh', 'tests/stable020-release-upgrade-guest.sh', *names], cwd=ROOT)
+             'tests/ubuntu-release-upgrade-guest.sh', 'tests/stable020-release-upgrade-guest.sh',
+             'tests/external-sysctl-guest.sh', *names], cwd=ROOT)
         with bundle.open('rb') as f:
             run(ssh + ['mkdir /root/dvt-bundle && tar --no-same-owner -xf - -C /root/dvt-bundle'], stdin=f)
         if source_version:
@@ -250,7 +266,8 @@ touch /root/dvt-cloud-ready''']]
             phase('after-reboot')
             reboot()
             phase('after-rollback-reboot')
-            result_label = 'native lifecycle, two real guest reboots'
+            result_label = ('external sysctl takeover lifecycle, two real guest reboots'
+                            if args.sysctl_takeover else 'native lifecycle, two real guest reboots')
         (evidence / 'COMPLETED').write_text('PASS ' + result_label + '\n')
     finally:
         try:

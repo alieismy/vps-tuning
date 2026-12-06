@@ -89,6 +89,8 @@ jobs:
             tests/temporary-htb-check.sh \
             tests/platform-guest.sh \
             tests/migration-guest.sh \
+            tests/external-sysctl-guest.sh \
+            tests/external-sysctl-reconfigure-guest.sh \
             tests/ubuntu-release-upgrade-guest.sh \
             tests/stable020-release-upgrade-guest.sh \
             tools/collect-migration-inventory.sh \

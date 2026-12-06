@@ -2,6 +2,60 @@
 
 当前正式版 `v0.3.1` 的准确工程、代表主机灰度与公开发布证据见下方记录。[v0.3.1-rc.1](releases/v0.3.1-rc.1.md#验证状态) 和 [v0.3.0](#stable-030-public-release) 的历史证据继续绑定各自版本，不互相替代。
 
+<a id="external-sysctl-032-review-fixes"></a>
+
+## 0.3.2-rc.1 评审修复验证（2026-12-06，本轮本地门禁完成）
+
+用户批准修复 CR-01—CR-04 和 schema 3 只读预检 Minor，继续保留 schema 4；不连接真实 VPS、不提交推送或发布。最终运行清单冻结为 `854a2a165add42232c5fa9f953cd54d6bbf6ca009567633b6e73511f6e6d33de`，本节证据与下方较早 `9dd3...` 的正常/故障生命周期分开绑定。
+
+修复包括重配置文件恢复前及参数加载前的外部来源复核、已登记旧/目标文件字节核验、重配置备份和恢复文件同步、提交结果未知时保留备份、接管后源包/diversion/alternatives 归属复查、legacy 空状态入口拒绝新接管原件，以及 schema 3 只读来源限定为 `0.1.0-rc.1`—`rc.11`。具体契约见[设计 §7.4](external-sysctl-takeover-design.md#74-评审修复补充重配置恢复与旧恢复入口)。
+
+| 验证 | 当前结果 |
+|---|---|
+| CR-03 维护权漂移 | 新增 3 项、21 个子场景：修复前全部失败，修复后通过；verify/repeat/restore 拒绝时源、state、备份和 pending 均未写入。Windows 核心共 47 项，43 项通过、4 项原生条件跳过；最终制品包 Linux/root 47 项通过（17.299 秒、零跳过）。包登记与查询故障为受控注入，未实际修改客体包数据库。 |
+| schema 3 与既有 update-preflight | Windows 全模块 16 项通过（113.898 秒）；最终包 Linux/root 新增版本边界单项通过（128.325 秒）。包含明确旧版本只读正例、普通模式拒绝及不匹配/未知版本负例；不是新增写入或迁移许可。 |
+| CR-01/02/04 与既有恢复回归 | Windows 完整 lifecycle 模块 24 项通过（272.777 秒、零跳过）；最终包 Linux/root 24 项通过（400.106 秒、零跳过）。新增 6 项覆盖写前拒绝、旧/精确目标/未知字节、已发布状态但提交返回错误时保全并恢复、同步顺序，以及 legacy 新材料拒绝和真正旧状态正例。Bash 组合测试中的内核、队列和部分外部操作仍采用显式替身，原生执行不把替身升级为真实系统故障。 |
+| 最终制品原生重配置中断 | 本地 Debian 13 / amd64 / 1 vCPU / 1 GiB 隔离客体完整通过：新接管 apply/verify → RECONFIGURING 持久提交后真实 SIGKILL（137）→ 新增竞争定义后 recover 拒绝（6）→ 按摘要核对并移除自建测试故障 → recover/verify（恢复 500 Mbps）→ rollback → 真实重启及清理检查。拒绝前后 runtime/unmanaged/qdisc/files/identities/service 六组快照逐字节一致，包括 17 项运行值、配置及备份的 inode/mtime/ctime 和服务实例；允许的变化仅为 DEGRADED 及失败诊断记录。接管对象和原件责任未丢失。回滚即时恢复原 17 项运行值、非受管哨兵与 qdisc；重启后原文件和发行版基线字节、属性不变，持久 fq/bbr/15 正确，无受管状态、文件、项目 swap 或测试 shim。 |
+| 针对性复审 | 源码、回归断言和最终原生证据复审通过，可关闭 CR-01—CR-04 与 schema 3 Minor；未发现本轮限定范围内剩余 Major。主代理交叉核对共同 guard、恢复写入顺序，并独立读取客体归档比较拒绝/恢复/回滚/最终快照与准确清单、启动标识。schema 4 无新增字段，不扩大已批准接管或迁移边界。 |
+| 生成与静态入口 | render `--check`、最终生成 profile/总控/修改的静态入口/新 guest 的定向 ShellCheck 均退出 0。原 `static-check.sh` 除已单独运行的 unittest discovery 外，全部既有检查退出 0（10 个生成脚本）；临时副本仅移除 discovery 并按调用工作目录定位仓库，转换摘要保留。Linux/root 准确 25 项资产、render 及临时 prefix 安装器检查全部通过。没有据此声称完整 unittest discovery 本轮再次运行。 |
+
+本轮主机日志与冻结回执在忽略目录 `.tmp/local/sysctl-fixes-032/`；新客体证据在 `.tmp/local/sysctl-takeover-032/vm/sysctl-fixes-032/`，包括 `final-summary.json`、`reconfigure-recovery.COMPLETED`、原生门禁日志、boot ID 变化回执与 `guest-evidence.tar`。归档 SHA-256 为 `503f1357c99877c3515fad68138f569fd5e27e4aa70d2d898f4d0e44841e5c43`；新 guest SHA-256 为 `96829c7579b19837688b89958ab4b0b7c5bd5d72cb89acc8c3399da80dd68344`。客体重启就绪较慢，串口证明确实持续启动，未重复请求重启、未放宽超时/断言，最终在原观察边界内通过；之后 QMP 优雅关机且主机确认 QEMU 进程已不存在，磁盘保留。
+
+旧缺陷复现保留在 `.tmp/local/sysctl-review-032/`，旧 `9dd3...` 制品与证据单独保全。本轮故障链使用 ENABLE_SWAP=0，未做物理宿主掉电或真实 swap 内核故障；不扩大为完整平台/来源排列、真实 DMIT 镜像、真实 VPS、业务、性能、Linux CI 或发布验收。公开版本和 Git HEAD 未变化。
+
+<a id="external-sysctl-032-local"></a>
+
+## 0.3.2-rc.1 有限接管本地验证（2026-12-05—06，本轮本地门禁完成）
+
+控制输入为[详细设计修订 2](external-sysctl-takeover-design.md)，用户批准本地实现及版本 `0.3.2-rc.1`，保留 schema 4 的版本限定扩展。本轮不连接真实 VPS，不提交、推送或发布；文件、三个键及确认边界见[候选说明](releases/v0.3.2-rc.1.md)。
+
+当前运行资产冻结清单 SHA-256 为 `9dd3e7a26faf3ab84ff233e0f92c17a7a69c542970643d26abc22dc530f99fc6`。完整原始日志、历史失败与修复回执保存在忽略目录 `.tmp/local/sysctl-takeover-032/`；隔离客体证据在其 `vm/evidence/`。下列分层结果不能拼写成“同一次全量命令首次通过”。
+
+| 检查 | 已取得的结果与证据边界 |
+|---|---|
+| Windows 全量入口与最终改动复验 | `tests/static-check.sh` 在前一冻结 `2fd52...` 完整退出 0：326 项 unittest、24 项平台条件跳过，controller 和 10 个生成脚本检查通过。随后仅修正 jq 数据流校验和对应测试目录隔离；jq 修复阶段 `dfec...` 的 15 项 update-preflight 用例全部通过（102.345 秒），原静态入口除已独立处理的 unittest discovery 外的全部检查再次退出 0。日志为 `static-frozen.log`、`jq-stream-fixed-update.log`、`static-post-unit.log`。 |
+| Linux/root 全量与修复验证 | 本地 Debian 13 / amd64 / 1 vCPU / 1 GiB / QEMU TCG 客体，`2fd52...` 全量 326 项运行 1182.463 秒：1 项失败、6 项缺少本地固定 tag 的跳过。失败精确为 jq 1.7 的 `--stream --slurp` 额外空批次导致合法 null 扩展被拒绝；原日志保留。改为 `--stream -n` 加 `inputs` 后，原生最小/完整/空对象前缀正例及普通/转义重复成员负例均得到唯一且正确的结果。最终 15 项兼容复验全部通过（729.134 秒）；原静态入口全部剩余检查亦退出 0，日志 `linux-recovery-gates.log`，临时副本只移除已独立处理的 discovery 行并保留转换摘要。 |
+| 原生接管核心 | 上述 Linux 全量中 31 项接管核心用例通过，覆盖真实 root 文件属性、单链接、符号链接、非 root 所有者、xattr、非零有效组及严格 umask、文件/目录同步和临时文件事务；随后增加包查询的反斜杠字面转义及一个用例：最终核心在 Windows 32 项通过、4 项原生条件跳过，最终 Linux/root 32 项复验全部通过（9.526 秒、零跳过），对应 `linux-final-boundary-gates.log`。Windows 对 Linux 元数据与同步的替身仅提供逻辑证据。 |
+| ShellCheck 0.11.0 | CI 来源清单加新 guest 共 35 个脚本、10 个提取的 FQ helper 完成检查；发现新 guest 中两条独立 `! systemctl` 断言会跳过 errexit，已改为显式失败退出。修复后 guest、加入重配置后的 guest、故障脚本及最终修改的 profile 均定向退出 0；新 guest 已纳入 CI 清单。没有运行 GitHub CI。 |
+| schema 4 与固定旧消费者 | 实际提取本地六个固定 tag 的 profile 原始字节，逐个匹配同 tag 清单后运行旧 validator/rollback：旧正例通过，新候选 null/对象均在写入前拒绝且状态不变。来源为 `v0.2.0-rc.4`、`rc.5`、`v0.3.0-rc.2`、`v0.3.0`、`v0.3.1-rc.1`、`v0.3.1`；另有固定 HTB/TCP 恢复消费者拒绝测试。这是实际资产函数级证据，不是六个旧版完整主机生命周期。 |
+| 发行版窄例外定向测试 | Windows 核心 42 项通过（4 项原生条件跳过），控制器 18 项全部通过；随后有界复审发现晚加载符号别名可被 realpath 去重掩盖，已将有效别名限定为 `/usr/lib` 与 `/lib` 同名路径，新增两项定向回归通过（当前核心总数 44 项）；包含包/摘要/属性/排序/计划封装反例、恢复写前拒绝、合法包注释更新、确认后新增基线不能追认；state 无新增基线字段。最终冻结 `9dd3...` 原生核心 44 项与控制器 18 项全部通过，无跳过（`linux-baseline-final-gates.log`）；包括真实 late symlink 拒绝及 `/lib` 同名别名接受，25 项资产摘要、render 与 Bash 语法检查同时通过。 |
+| 正常接管生命周期 | 最终 `9dd3...` 在原生 Debian 13 / amd64 / 1C1GiB 上完整通过：用户原样 DMIT 样本、普通预检拒绝、显式计划及一次确认、apply/verify/重复 apply、第一次真实重启、T15 重配置 500→600→500、rollback、第二次真实重启。核对原件字节、接管对象及备份不漂移，17 项即时原运行值恢复，panic/IPv6 哨兵不被整文件重载，最终无 DVT 状态、残留受管文件或项目 swap；发行版基线字节与 uid/gid/mode/nlink/type 全程不变。`sysctl-takeover.COMPLETED`、`normal-progress.json`、`apply.log`、`after-reboot.log` 与重启回执为证据。 |
+| 进程中断及突然关闭恢复 | 最终 `9dd3...` 真实 SIGINT/TERM 自动回滚、SIGKILL 后持久 pending 对账和手动回滚通过；新增竞争定义与部分 pending 均在资源写入前拒绝并保留现场。源恢复 rename 注入失败时 DVT 文件保留；成功重试观察到先恢复原件，再删除 DVT 文件。`fault-signals.log` 为证据。在同步的 TRANSFER_PENDING 断点强制结束准确核对身份的本地 QEMU 后，已确认新 boot ID、持久 state 摘要一致，并成功回滚恢复原件、17 项原运行值、qdisc 和非受管哨兵；发行版字节及属性保持不变，状态与 pending 均清理。`fault-power-resume.log`、`faults-signals.COMPLETED`、`faults-power.COMPLETED` 及 `final-vm-summary.json` 为证据。不把进程中断或虚拟机进程终止等同物理宿主掉电。 |
+| 0.3.1 来源迁移 | 固定来源安装器、清单及 25 项运行资产按仓库 pins 校验。前一冻结 `d8bf...` 的实际迁移已完整通过：0.3.1 apply/重启/verify → prepare → 旧版恢复 → 真实重启 → 目标 apply → 第二次重启 → null 扩展 verify → 目标 rollback → 再次重启 clean；两次未重启 continue 均拒绝，`migration031.COMPLETED` 为完成回执。初次 prepare 被 Windows 打包产生的目标脚本 0666 模式拒绝；仅修正摘要匹配测试文件模式后重试通过。该证据绑定 d8bf，后续窄例外与主控摘要显示修复不在这次实际迁移中；最终候选另做原生接管与恢复。来源边、恢复前预测和 checkpoint 的局部回归已进入既有 unittest。 |
+
+新增可复用正常生命周期入口如下，仅适用于可丢弃客体：
+
+```bash
+python3 tests/platform-vm.py --platform debian13 --arch amd64 \
+  --resource-profile legacy --sysctl-takeover
+```
+
+本轮在 Windows 使用忽略目录中的本地 QEMU 适配执行同一 guest；SSH 仅绑定 localhost。完成后通过 QMP 优雅关机，磁盘及证据保留。该测试镜像不是 DMIT 的真实厂商镜像，样本来源为用户回执。正常流程包含实际 swap 创建和清理；进程/突然关闭故障脚本使用 `ENABLE_SWAP=0`，不能据此宣称真实 swap 故障验收。Bash fixture 另覆盖 swap 创建登记窗口、SWAP_RETAINED、RESTORED 后失败、cleanup-ready 缺备份及未知材料保全。
+
+失败历史未丢弃：早期候选 fixture 缺必填扩展、工作中清单与生成物失配、fstab 原子替换失败遗留临时文件、guest 清理断言、jq 1.7 数据流差异、包查询路径反斜杠转义，以及原生发行版 `50-default.conf` 导致严格版接管拒绝，分别保留原日志；发行版例外经用户批准、先补设计条件再实现。修复只扩大或恢复断言能力，没有放宽准入或恢复门禁。
+
+**未验证边界：** 不把 T01–T17 全部标记为通过。P1–P8 的关键逻辑断点有分层故障注入，但未在每个持久写入微点逐一执行真实信号或断电；没有物理宿主掉电、全部文件系统组合、真实 swap 内核故障或并发压力矩阵。其他平台/架构的新接管未开放，既有九组新装及全来源迁移发布矩阵尚未对本候选重跑。真实 DMIT 文件属性/持续生成者、真实 VPS、代理业务、性能、Linux CI 和公开发布均未验收；原版本证据不替代新候选。
+
 <a id="stable-031-candidate"></a>
 
 ## v0.3.1 正式候选验证（2026-12-02）

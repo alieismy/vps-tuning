@@ -10,6 +10,8 @@ ROOT = Path(__file__).resolve().parents[1]
 
 
 def functions(*names):
+    if 'external_sysctl_active' not in names:
+        names = ('external_sysctl_active',) + names
     source = (ROOT / 'tools/profile-template.sh.in').read_text(encoding='utf-8')
     return '\n'.join(re.search(r'^' + name + r'\(\) \{.*?^\}', source,
                                re.M | re.S).group() for name in names) + '\n'

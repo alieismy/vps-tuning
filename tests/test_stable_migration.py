@@ -75,6 +75,11 @@ for source_version in 0.2.0 0.3.0-rc.1 0.3.1 0.3.1-rc.2 0.3.2 0.4.0-rc.1; do
 done
 source_version=0.3.1-rc.1; target_version=0.3.2
 result=0; (validate_migration_edge) || result=$?; [ "$result" = 2 ]
+TOOL_VERSION=0.3.2-rc.1; target_version=$TOOL_VERSION
+for source_version in 0.2.0-rc.4 0.2.0-rc.5 0.2.0-rc.6 0.3.0-rc.2 0.3.0 0.3.1-rc.1 0.3.1; do validate_migration_edge; done
+for source_version in 0.2.0 0.3.0-rc.1 0.3.1-rc.2 0.3.2-rc.1 0.3.2 0.4.0-rc.1; do
+  if (validate_migration_edge >/dev/null 2>&1); then exit 22; fi
+done
 ''')
 
     def freeze(self, data, extra='', expected=0):
@@ -117,6 +122,43 @@ systemctl() { echo loaded; }
         self.assertEqual(result, dict(port=5000, rtt=100, buffer='16777216',
                                       swap_policy='create', swap_mib=1024,
                                       proxy_unit='x-ui.service'))
+
+    def test_published_031_source_preserves_intent_and_rejects_new_extension(self):
+        data = state()
+        data['script_version'] = '0.3.1'
+        result = json.loads(self.freeze(data, 'source_version=0.3.1').stdout)
+        self.assertEqual(result['port'], 5000)
+        data['external_sysctl_takeover'] = None
+        self.freeze(data, 'source_version=0.3.1', expected=2)
+
+    def test_restored_provider_prediction_accepts_only_existing_narrow_baseline(self):
+        self.shell(function('validate_restored_sysctl_ownership') + r'''
+temp="$(mktemp -d)"; trap 'rm -rf -- "$temp"' EXIT
+STATE_FILE="$temp/state.json"; target_profile="$temp/target.sh"
+printf 'PROFILE_SYSCTL_KEYS=(\nnet.core.default_qdisc\nnet.ipv4.tcp_congestion_control\nvm.swappiness\nnet.ipv4.tcp_rmem\n)\n' >"$target_profile"
+validate_file() { [ -f "$2" ] && [ ! -L "$2" ]; }
+# Portable branches deliberately simulate metadata; native-root tests own it elsewhere.
+stat() { case "$2" in %h) echo 1;; %a) echo 600;; *) return 1;; esac; }
+printf '%s\n' '{}' >"$STATE_FILE"
+validate_restored_sysctl_ownership
+backup="$temp/provider-sysctl.conf.original"
+printf 'net.core.default_qdisc = fq\nnet.ipv4.tcp_congestion_control = bbr\nkernel.panic = -1\n' >"$backup"
+if (validate_restored_sysctl_ownership >/dev/null 2>&1); then exit 30; fi
+register() {
+  digest="$(sha256sum "$backup" | awk '{print $1}')"
+  jq -n --arg path "$backup" --arg hash "$digest" '{provider_sysctl_transfer:{required:true,source_path:"/etc/sysctl.conf",backup_path:$path,state:"TRANSFERRED",original_uid:0,original_sha256:$hash,backup_sha256:$hash,keys:[{key:"net.core.default_qdisc",value:"fq"},{key:"net.ipv4.tcp_congestion_control",value:"bbr"}]}}' >"$STATE_FILE"
+}
+register; validate_restored_sysctl_ownership
+for extra in 'vm.swappiness = 15' 'net/ipv4/tcp_rmem = 1 2 3' '-vm.swappiness = 15' 'net.ipv4.tcp_* = 1' 'net.core.default_qdisc = fq'; do
+  printf 'net.core.default_qdisc = fq\nnet.ipv4.tcp_congestion_control = bbr\n%s\n' "$extra" >"$backup"
+  register
+  before="$(sha256sum "$STATE_FILE" "$backup")"
+  if (validate_restored_sysctl_ownership >/dev/null 2>&1); then exit 31; fi
+  [ "$(sha256sum "$STATE_FILE" "$backup")" = "$before" ]
+done
+printf 'kernel.panic=-1\n' >"$backup"
+if (validate_restored_sysctl_ownership >/dev/null 2>&1); then exit 32; fi
+''')
 
     def test_explicit_buffer_and_unknown_swap_require_choice(self):
         data = state(); data['swap']['created_by_script'] = False
@@ -304,7 +346,8 @@ intent='{"port":5000,"rtt":100,"buffer":"auto","swap_policy":"create","swap_mib"
 state_sha256="$(sha256sum "$STATE_FILE" | awk '{print $1}')"
 die() { printf '%s\\n' "$*" >&2; exit 2; }; info() { :; }; boot_id() { echo source-boot; }
 validate_file() { :; }; validate_migration_edge() { :; }; freeze_intent() { :; }
-validate_source_state_directory() { :; }; validate_swap_recreation_plan() { :; }; run_profile_clean() { :; }
+validate_source_state_directory() { :; }; validate_restored_sysctl_ownership() { :; }
+validate_swap_recreation_plan() { :; }; run_profile_clean() { :; }
 ''' + function('validate_checkpoint_location') + '\n' + function('archive_source').replace(
                 '  local path\n', '  local path\n  [ "$fault" != archive ] || exit 77\n', 1) + '''
 validate_checkpoint() {

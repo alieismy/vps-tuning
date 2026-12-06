@@ -7,7 +7,7 @@ IFS=$'\n\t'
 PATH='/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin'
 export PATH
 
-SCRIPT_VERSION='0.3.1'
+SCRIPT_VERSION='0.3.2-rc.1'
 STATE_SCHEMA_VERSION=4
 LEGACY_STATE_SCHEMA_VERSION=3
 NAMESPACE='proxy-vps'
@@ -52,6 +52,9 @@ REQUIRE_PROXY_SERVICE="${REQUIRE_PROXY_SERVICE:-0}"
 DIAG_INTERVAL_SECONDS="${DIAG_INTERVAL_SECONDS:-5}"
 DIAG_INCLUDE_SOCKET_DETAILS="${DIAG_INCLUDE_SOCKET_DETAILS:-0}"
 UPDATE_PREFLIGHT="${UPDATE_PREFLIGHT:-0}"
+DVT_SYSCTL_TAKEOVER_PATH="${DVT_SYSCTL_TAKEOVER_PATH:-}"
+DVT_SYSCTL_TAKEOVER_ACCEPT="${DVT_SYSCTL_TAKEOVER_ACCEPT:-}"
+EXTERNAL_SYSCTL_PLAN=''
 
 PORT_SPEED_MBPS=''
 BUFFER_TARGET_RTT_MS=''
@@ -327,6 +330,54 @@ check_resource_profile() {
 
 state_exists() { [ -f "$STATE_FILE" ]; }
 
+external_sysctl_python() {
+  command -v python3 >/dev/null 2>&1 || { error '外部 sysctl 接管/恢复需要 python3；未自动安装。'; return 1; }
+  python3 - "$@" <<'PY_EXTERNAL_SYSCTL'
+@EXTERNAL_SYSCTL@
+PY_EXTERNAL_SYSCTL
+}
+
+external_sysctl_active() {
+  [ -f "${STATE_FILE:-}" ] && jq -e '.external_sysctl_takeover | type == "object"' "$STATE_FILE" >/dev/null 2>&1
+}
+
+external_sysctl_plan() {
+  local context path
+  [ "$TARGET_OS_ID:$TARGET_OS_VERSION" = 'debian:13' ] ||
+    die "$EXIT_UNSUPPORTED" '本候选仅在 Debian 13 开放新的外部 sysctl 接管；其他平台保留既有路径。'
+  [ "$UPDATE_PREFLIGHT" = '0' ] || die "$EXIT_USAGE" '升级预检不能启动外部 sysctl 接管。'
+  [ ! -e "$STATE_DIR" ] && [ ! -L "$STATE_DIR" ] || die "$EXIT_CONFLICT" '新接管仅接受无状态的首次 apply。'
+  for path in "${STATE_DIR}.init."*; do
+    [ ! -e "$path" ] && [ ! -L "$path" ] || die "$EXIT_CONFLICT" '发现初始事务暂存材料，请先核对归属。'
+  done
+  [ ! -e /var/lib/debian-vps-tuning-migrations/active ] && [ ! -L /var/lib/debian-vps-tuning-migrations/active ] ||
+    die "$EXIT_CONFLICT" '存在迁移登记；不能开始新接管。'
+  context="$(external_sysctl_context)" || return 1
+  EXTERNAL_SYSCTL_PLAN="$(external_sysctl_python plan "$DVT_SYSCTL_TAKEOVER_PATH" "$context")" ||
+    die "$EXIT_CONFLICT" '外部 sysctl 接管检查失败；未修改配置。'
+}
+
+external_sysctl_context() {
+  local units
+  units="$(profile_service_units | sort -u | jq -Rsc 'split("\n") | map(select(length>0))')" || return 1
+  jq -cn --arg version "$SCRIPT_VERSION" --arg hash "$(sha256sum "${BASH_SOURCE[0]}" | awk '{print $1}')" \
+    --arg os "$TARGET_OS_ID" --arg osv "$TARGET_OS_VERSION" --arg profile "$PROFILE_ID" \
+    --arg boot "$(cat /proc/sys/kernel/random/boot_id)" --argjson port "$PORT_SPEED_MBPS" \
+    --argjson rtt "$BUFFER_TARGET_RTT_MS" --arg mode "$BUF_MAX_MODE" --argjson buf "$BUF_MAX" \
+    --argjson swap "$ENABLE_SWAP" --argjson size "$SWAP_MB" --argjson units "$units" --argjson require "$REQUIRE_PROXY_SERVICE" \
+    '{target:{script_version:$version,script_sha256:$hash,os_id:$os,os_version:$osv,profile_id:$profile,boot_id:$boot},
+      apply_intent:{port_mbps:$port,target_rtt_ms:$rtt,buffer_mode:$mode,buffer_max_bytes:$buf,
+        swap_enabled:($swap==1),swap_mib:(if $swap==1 then $size else null end),proxy_units:$units,require_proxy_service:($require==1)}}'
+}
+
+external_sysctl_show_plan() {
+  printf '%s\n' "$EXTERNAL_SYSCTL_PLAN" | jq -r '.plan.keys[] | "[takeover] \(.key): persisted=\(.persisted_value) runtime=\(.runtime_value) target=\(.target_value)"'
+  printf '%s\n' "$EXTERNAL_SYSCTL_PLAN" | jq -r '.plan.distribution_baselines[] | "[baseline] \(.path): \(.key)=\(.value) package=\(.package)（发行版基线，保留不改）"'
+  info '只接管列出的行，保留其他内容；确认即声明该文件由操作者负责且无持续生成者。'
+  printf 'takeover_plan_sha256=%s\n' "$(jq -r '.sha256' <<<"$EXTERNAL_SYSCTL_PLAN")"
+  printf 'DVT_SYSCTL_TAKEOVER_PLAN_V1=%s\n' "$EXTERNAL_SYSCTL_PLAN"
+}
+
 state_file_path_is_valid() {
   local candidate="$1" result
   [ -f "$candidate" ] && [ ! -L "$candidate" ] || return 1
@@ -356,7 +407,7 @@ state_file_path_is_valid() {
       (if .schema_version == $schema then
         (.script_version == $version or
           ($update_preflight == 1 and
-            (.script_version | test("^(0\\.1\\.0-rc\\.([1-9]|1[0-9])|0\\.2\\.0-rc\\.[23456]|0\\.3\\.0-rc\\.2|0\\.3\\.0|0\\.3\\.1-rc\\.1)$")))) and
+            (.script_version | test("^(0\\.1\\.0-rc\\.([1-9]|1[0-9])|0\\.2\\.0-rc\\.[23456]|0\\.3\\.0-rc\\.2|0\\.3\\.0|0\\.3\\.1-rc\\.1|0\\.3\\.1)$")))) and
         (.provider_sysctl_transfer | type == "object") and
         (.provider_sysctl_transfer.required | type == "boolean") and
         (.provider_sysctl_transfer.source_path == $provider_file) and
@@ -392,9 +443,21 @@ state_file_path_is_valid() {
             .provider_sysctl_transfer.original_mode == "000")) and
           (.provider_sysctl_transfer.keys | length == 0)
         end)
-      else true end))
+      else (.script_version | test("^0\\.1\\.0-rc\\.([1-9]|1[01])$")) end))
   ' "$candidate" 2>/dev/null)" || return 1
-  [ "$result" = 'true' ]
+  [ "$result" = 'true' ] || return 1
+  if [ "$(jq -r '.script_version' "$candidate")" = "$SCRIPT_VERSION" ]; then
+    jq -e 'has("external_sysctl_takeover")' "$candidate" >/dev/null || return 1
+    if jq -e '.external_sysctl_takeover != null' "$candidate" >/dev/null; then
+      external_sysctl_python validate "$candidate" "$STATE_DIR" || return 1
+    else
+      [ ! -e "${STATE_DIR}/external-sysctl.original" ] && [ ! -L "${STATE_DIR}/external-sysctl.original" ] || return 1
+      # jq 默认以后出现的成员为准；不能让第二个 null 隐藏已登记的接管责任。
+      # 显式消费流，避免 jq 1.7 的 stream+slurp 在 EOF 再产生空批次。
+      jq --stream -n -e '[inputs | select(length == 2 and .[0][0] == "external_sysctl_takeover")] ==
+        [[["external_sysctl_takeover"],null]]' "$candidate" >/dev/null || return 1
+    fi
+  fi
 }
 
 state_file_is_valid() { state_file_path_is_valid "$STATE_FILE"; }
@@ -421,6 +484,10 @@ state_get() { jq -er "$1" "$STATE_FILE"; }
 
 atomic_json_commit() {
   local target="$1" tmp="$2"
+  if jq -e '.external_sysctl_takeover | type == "object"' "$tmp" >/dev/null 2>&1; then
+    external_sysctl_python commit "$tmp" "$target"
+    return $?
+  fi
   if [ ! -f "$tmp" ] || [ -L "$tmp" ] || [ ! -s "$tmp" ] ||
     ! jq -e -s 'length == 1 and (.[0] | type == "object")' "$tmp" >/dev/null ||
     ! chmod 0600 "$tmp" || ! chown root:root "$tmp" || ! mv -f -- "$tmp" "$target"; then
@@ -577,6 +644,9 @@ report_sysctl_conflicts() {
 
 scan_sysctl_conflicts() {
   if ! report_sysctl_conflicts; then
+    if [ "${TARGET_OS_ID:-}:${TARGET_OS_VERSION:-}" = debian:13 ] && [ ! -e "$STATE_DIR" ] && [ ! -L "$STATE_DIR" ]; then
+      warn '首次安装可用 dvt preflight --takeover-sysctl /etc/sysctl.d/文件.conf 只读评估单文件有限接管；评估通过仍须确认准确计划，不会自动修改。'
+    fi
     die "$EXIT_CONFLICT" '存在不能安全自动迁移的重复 sysctl 定义；请人工确认其归属和目标值。'
   fi
 }
@@ -932,12 +1002,31 @@ run_preflight() {
   check_resource_profile
   check_managed_paths
   [ "$context" = 'apply' ] || check_preflight_state
-  scan_sysctl_conflicts
+  if [ -n "${DVT_SYSCTL_TAKEOVER_PATH:-}" ] && ! state_exists; then
+    external_sysctl_plan
+  elif external_sysctl_active; then
+    external_sysctl_python verify "$STATE_FILE" || die "$EXIT_CONFLICT" '接管状态核验失败；请先完成 rollback。'
+    if [ "$context" = 'apply' ]; then
+      external_sysctl_python repeat "$STATE_FILE" "$(external_sysctl_context)" ||
+        die "$EXIT_CONFLICT" '重复 apply 的完整意图与首次确认不匹配；本次未写入，请使用 verify 或明确的 reconfigure。'
+    fi
+    if [ -n "${DVT_SYSCTL_TAKEOVER_PATH:-}" ]; then
+      [ "$DVT_SYSCTL_TAKEOVER_PATH" = "$(state_get '.external_sysctl_takeover.source_path')" ] &&
+        [ "$DVT_SYSCTL_TAKEOVER_ACCEPT" = "$(state_get '.external_sysctl_takeover.plan_sha256')" ] ||
+        die "$EXIT_CONFLICT" '重复 apply 的接管参数不匹配。'
+    fi
+  else
+    [ -z "${DVT_SYSCTL_TAKEOVER_PATH:-}" ] || die "$EXIT_CONFLICT" '不能向既有状态追加接管。'
+    scan_sysctl_conflicts
+  fi
   check_bbr_fq_capability
   validate_qdisc_topology
   check_swap_preconditions
   show_environment
-  if [ "$PROVIDER_SYSCTL_TRANSFER_REQUIRED" -eq 1 ]; then
+  if [ -n "${EXTERNAL_SYSCTL_PLAN:-}" ]; then
+    external_sysctl_show_plan
+    info 'PASS_WITH_EXTERNAL_SYSCTL_TAKEOVER_CONFIRMATION_REQUIRED'
+  elif [ "$PROVIDER_SYSCTL_TRANSFER_REQUIRED" -eq 1 ]; then
     info "预检通过（PASS_WITH_PROVIDER_SYSCTL_TRANSFER）；apply 将在事务保护下迁移厂商 sysctl 配置归属；警告数：${WARNINGS}。"
   else
     info "预检通过；警告数：${WARNINGS}。"
@@ -1032,11 +1121,15 @@ write_initial_state_files() {
           original_gid:(if $provider_required then $provider_gid else null end),
           original_mode:(if $provider_required then $provider_mode else null end),
           keys:$provider_keys,state:$provider_state},
+       external_sysctl_takeover:null,
        managed_files:[],timestamps:{prepared:$now,last_update:$now}}' >"$tmp" ||
     ! atomic_json_commit "$STATE_FILE" "$tmp"; then
     rm -f -- "$tmp"
     error '无法创建有效的初始事务状态；未提交空状态文件。'
     return 1
+  fi
+  if [ -n "${EXTERNAL_SYSCTL_PLAN:-}" ]; then
+    external_sysctl_python prepare "$STATE_FILE" "$EXTERNAL_SYSCTL_PLAN" "$final_state_dir" || return 1
   fi
   # 构造发生在暂存目录，持久引用和验证合同始终绑定最终目录。
   ( STATE_DIR="$final_state_dir" state_file_is_valid ) || {
@@ -1071,6 +1164,9 @@ write_initial_state() {
   fi
   STATE_DIR_CREATED=1
   INITIAL_STATE_STAGING_DIR=''
+  if [ -n "${EXTERNAL_SYSCTL_PLAN:-}" ]; then
+    external_sysctl_python sync "$(dirname "$STATE_DIR")" || return 1
+  fi
   state_file_is_valid || return 1
 }
 
@@ -1174,10 +1270,12 @@ write_managed_file() {
       return 1
     fi
   fi
+  if external_sysctl_active; then external_sysctl_python sync "$tmp" || return 1; fi
   if ! mv -f -- "$tmp" "$path"; then
     rm -f -- "$tmp"
     return 1
   fi
+  if external_sysctl_active; then external_sysctl_python sync "$path" "$dir" || return 1; fi
 }
 
 refresh_managed_files() {
@@ -1473,13 +1571,44 @@ state_set_swap_created() {
   inode="$(stat -c '%i' "$SWAP_FILE")" || return 1
   tmp="$(mktemp "${STATE_FILE}.tmp.XXXXXX")" || return 1
   if ! jq --argjson size "$SWAP_MB" --argjson device "$device" --argjson inode "$inode" --argjson active "$active" \
-    '.swap.created_by_script=true | .swap.size_mib=$size | .swap.device=$device | .swap.inode=$inode | .swap.active=$active' "$STATE_FILE" >"$tmp" ||
+    '.swap.created_by_script=true | .swap.size_mib=$size | .swap.device=$device | .swap.inode=$inode | .swap.active=$active |
+      if .external_sysctl_takeover != null then .swap.creation_pending=false else . end' "$STATE_FILE" >"$tmp" ||
     ! atomic_json_commit "$STATE_FILE" "$tmp"; then
     rm -f -- "$tmp"
     error '无法原子记录 swap 所有权；原状态文件保持不变。'
     return 1
   fi
   state_file_is_valid || { error 'swap 所有权更新后状态校验失败。'; return 1; }
+}
+
+external_sysctl_register_swap() {
+  local tmp
+  tmp="$(mktemp "${STATE_FILE}.tmp.XXXXXX")" || return 1
+  jq --argjson size "$SWAP_MB" '.swap.creation_pending=true | .swap.size_mib=$size' "$STATE_FILE" >"$tmp" &&
+    atomic_json_commit "$STATE_FILE" "$tmp"
+}
+
+external_sysctl_reconcile_swap() {
+  local swaps tmp SWAP_MB grep_rc
+  jq -e '.swap.creation_pending == true' "$STATE_FILE" >/dev/null || return 0
+  [ "$(state_get '.swap.path')" = "$SWAP_FILE" ] || return 1
+  swaps="$(swapon --show=NAME --noheadings)" || return 1
+  if awk '{$1=$1;print}' <<<"$swaps" | grep -Fx -- "$SWAP_FILE" >/dev/null; then return 1; fi
+  # 登记的空文件尚未分配/初始化/激活；未知内容不提升为项目所有权。
+  if grep -Fq -- "$SWAP_FILE" "$FSTAB_FILE"; then return 1
+  else grep_rc=$?; [ "$grep_rc" -eq 1 ] || return 1; fi
+  if [ -e "$SWAP_FILE" ] || [ -L "$SWAP_FILE" ]; then
+    [ -f "$SWAP_FILE" ] && [ ! -L "$SWAP_FILE" ] && [ ! -s "$SWAP_FILE" ] &&
+      [ "$(stat -c '%u:%g:%a:%h' "$SWAP_FILE")" = '0:0:600:1' ] || {
+        error '待登记的 swap 不是预期空文件；保留现场。'; return 1;
+      }
+    SWAP_MB="$(state_get '.swap.size_mib')" || return 1
+    external_sysctl_python sync "$SWAP_FILE" "$(dirname "$SWAP_FILE")" || return 1
+    state_set_swap_created false
+  else
+    tmp="$(mktemp "${STATE_FILE}.tmp.XXXXXX")" || return 1
+    jq '.swap.creation_pending=false' "$STATE_FILE" >"$tmp" && atomic_json_commit "$STATE_FILE" "$tmp"
+  fi
 }
 
 state_set_fstab_swap_owned() {
@@ -1522,10 +1651,12 @@ create_swap_if_needed() {
   swaps="$(swapon --show=NAME --noheadings)" || die "$EXIT_CONFLICT" '无法查询活动 swap；停止创建并保留恢复状态。'
   if grep '[^[:space:]]' <<<"$swaps" >/dev/null; then return 0; fi
   [ ! -e "$SWAP_FILE" ] && [ ! -L "$SWAP_FILE" ] || die "$EXIT_CONFLICT" "${SWAP_FILE} 已存在，拒绝覆盖。"
+  if external_sysctl_active; then external_sysctl_register_swap || return 1; fi
   # 在分配/初始化/激活之前绑定 inode；之后的重试不删除并重建文件。
-  # 创建与登记间若被强杀，未归属路径由 purge/cleanup 拒绝，不能猜测所有权。
+  # 旧路径保留未知文件；新接管已登记空文件意图，可对账后绑定 inode。
   (umask 077; set -o noclobber; : >"$SWAP_FILE") || die "$EXIT_CONFLICT" '无法排他创建 swap 文件。'
   state_set_swap_created false || die 1 '无法持久记录 swap 所有权；未激活，保留路径和状态供检查。'
+  if external_sysctl_active; then external_sysctl_python sync "$SWAP_FILE" "$(dirname "$SWAP_FILE")" || return 1; fi
   info "创建 ${SWAP_MB} MiB 应急 swap：${SWAP_FILE}"
   if command -v fallocate >/dev/null 2>&1 && fallocate -l "${SWAP_MB}M" "$SWAP_FILE"; then :; else
     if ! dd if=/dev/zero of="$SWAP_FILE" bs=1M count="$SWAP_MB" status=none conv=fsync; then
@@ -1553,6 +1684,7 @@ create_swap_if_needed() {
   if ! ensure_fstab_swap_line; then
     die 1 '无法可靠写入 /etc/fstab；保留 swap 和所有权，交由回滚处理。'
   fi
+  if external_sysctl_active; then external_sysctl_python sync "$FSTAB_FILE" || return 1; fi
 }
 
 profile_service_units() {
@@ -1749,6 +1881,9 @@ verify_fq_service() {
 
 verify_settings_common() {
   local failures=0 key expected actual qhash unit_path
+  if external_sysctl_active; then
+    external_sysctl_python verify "$STATE_FILE" || failures=$((failures + 1))
+  fi
   verify_provider_sysctl_transfer || failures=$((failures + 1))
   if ! report_sysctl_conflicts; then
     error '检测到本项目以外的重复 sysctl 配置归属；verify 拒绝通过。'
@@ -1905,6 +2040,9 @@ prepare_reconfigure_backups() {
   fi
   RECONFIGURE_STATE_BACKUP_SHA256="$state_hash"
   RECONFIGURE_SYSCTL_BACKUP_SHA256="$sysctl_hash"
+  if external_sysctl_active; then
+    external_sysctl_python sync "$RECONFIGURE_STATE_BACKUP" "$RECONFIGURE_SYSCTL_BACKUP" "$STATE_DIR" || return 1
+  fi
 }
 
 cleanup_reconfigure_backups() {
@@ -1994,10 +2132,20 @@ write_reconfigure_failure_evidence() {
 restore_reconfigure_sysctl_backup() {
   local tmp
   tmp="$(mktemp "${SYSCTL_FILE}.reconfigure-restore.XXXXXX")" || return 1
-  if ! install -o root -g root -m 0644 "$RECONFIGURE_SYSCTL_BACKUP" "$tmp" ||
-    ! mv -f -- "$tmp" "$SYSCTL_FILE"; then
+  if ! install -o root -g root -m 0644 "$RECONFIGURE_SYSCTL_BACKUP" "$tmp"; then
     rm -f -- "$tmp"
     return 1
+  fi
+  if external_sysctl_active && ! external_sysctl_python sync "$tmp"; then
+    rm -f -- "$tmp"
+    return 1
+  fi
+  if ! mv -f -- "$tmp" "$SYSCTL_FILE"; then
+    rm -f -- "$tmp"
+    return 1
+  fi
+  if external_sysctl_active; then
+    external_sysctl_python sync "$SYSCTL_FILE" "$(dirname "$SYSCTL_FILE")" || return 1
   fi
 }
 
@@ -2042,6 +2190,24 @@ record_reconfigure_recovery_failure() {
   return 0
 }
 
+reconfigure_external_guard() {
+  external_sysctl_active || return 0
+  # 重配置不恢复外部原件；源必须仍是 TRANSFERRED，不能追认人为恢复的原始字节。
+  external_sysctl_python verify "$STATE_FILE" || return 1
+  [ -f "$SYSCTL_FILE" ] && [ ! -L "$SYSCTL_FILE" ] &&
+    [ "$(stat -c '%u:%g:%a:%h' "$SYSCTL_FILE")" = '0:0:644:1' ] || return 1
+  local actual previous target PORT_SPEED_MBPS BUFFER_TARGET_RTT_MS BUF_MAX
+  actual="$(sha256sum "$SYSCTL_FILE" | awk '{print $1}')" || return 1
+  previous="$(state_get '.reconfigure.sysctl_backup_sha256')" || return 1
+  [ "$actual" != "$previous" ] || return 0
+  # candidate 发布与状态登记之间也可能中断；只接受已登记目标能准确重建的字节。
+  PORT_SPEED_MBPS="$(state_get '.reconfigure.target_network.port_speed_mbps')" || return 1
+  BUFFER_TARGET_RTT_MS="$(state_get '.reconfigure.target_network.target_rtt_ms')" || return 1
+  BUF_MAX="$(state_get '.reconfigure.target_network.buffer_max_bytes')" || return 1
+  target="$(render_sysctl_profile | sha256sum | awk '{print $1}')" || return 1
+  [ "$actual" = "$target" ]
+}
+
 recover_incomplete_reconfigure() {
   local trigger="${1:-manual-recover}" original_rc="${2:-0}" phase transaction_json stage='metadata-validation'
   state_exists || { error '没有需要恢复的带宽重配置事务。'; return 1; }
@@ -2056,6 +2222,12 @@ recover_incomplete_reconfigure() {
     return 1
   fi
 
+  stage='external-ownership-validation'
+  if ! reconfigure_external_guard; then
+    error '重配置恢复前的外部来源或受管文件归属核验失败；未修改系统配置或运行值。'
+    record_reconfigure_recovery_failure "$transaction_json" "$trigger" "$original_rc" "$stage"
+    return 1
+  fi
   stage='restore-sysctl-file'
   if ! restore_reconfigure_sysctl_backup; then
     error '无法原子恢复重配置前的 sysctl 管理文件。'
@@ -2063,6 +2235,11 @@ recover_incomplete_reconfigure() {
     return 1
   fi
   stage='apply-restored-sysctl'
+  if ! reconfigure_external_guard; then
+    error '加载恢复配置前的归属复查失败；未写入内核参数，恢复材料保留。'
+    record_reconfigure_recovery_failure "$transaction_json" "$trigger" "$original_rc" "$stage"
+    return 1
+  fi
   if ! sysctl -p "$SYSCTL_FILE" >/dev/null; then
     error '已恢复旧 sysctl 文件，但无法重新应用其参数。'
     record_reconfigure_recovery_failure "$transaction_json" "$trigger" "$original_rc" "$stage"
@@ -2212,11 +2389,19 @@ remove_fstab_swap_line() {
     return 1
   fi
   if grep -Fqx "$line" "$tmp" ||
-    ! cp --attributes-only --preserve=mode,ownership -- "$fstab_file" "$tmp" ||
-    ! mv -fT -- "$tmp" "$fstab_file"; then
+    ! cp --attributes-only --preserve=mode,ownership -- "$fstab_file" "$tmp"; then
     rm -f -- "$tmp"
     return 1
   fi
+  if external_sysctl_active && ! external_sysctl_python sync "$tmp"; then
+    rm -f -- "$tmp"
+    return 1
+  fi
+  if ! mv -fT -- "$tmp" "$fstab_file"; then
+    rm -f -- "$tmp"
+    return 1
+  fi
+  if external_sysctl_active; then external_sysctl_python sync "$(dirname "$fstab_file")" || return 1; fi
 }
 
 purge_owned_swap() {
@@ -2257,7 +2442,8 @@ purge_owned_swap() {
   if [ "$fstab_owned" = true ]; then
     remove_fstab_swap_line || return 1
   fi
-  rm -f -- "$SWAP_FILE"
+  rm -f -- "$SWAP_FILE" || return 1
+  if external_sysctl_active; then external_sysctl_python sync "$(dirname "$SWAP_FILE")" || return 1; fi
 }
 
 sysctl_defined_elsewhere() {
@@ -2292,8 +2478,9 @@ original_sysctl_vectors_are_complete() {
 
 restore_original_sysctls() {
   local key value failures=0
+  if external_sysctl_active; then external_sysctl_python guard "$STATE_FILE" || return 1; fi
   for key in "${PROFILE_SYSCTL_KEYS[@]}"; do
-    if ! provider_sysctl_key_was_transferred "$key" && sysctl_defined_elsewhere "$key"; then
+    if ! external_sysctl_active && ! provider_sysctl_key_was_transferred "$key" && sysctl_defined_elsewhere "$key"; then
       continue
     fi
     value="$(jq -r --arg key "$key" '.original_sysctls[$key] // empty' "$STATE_FILE")"
@@ -2474,7 +2661,7 @@ restore_provider_sysctl_ownership() {
 original_sysctls_match_current() {
   local key expected actual
   for key in "${PROFILE_SYSCTL_KEYS[@]}"; do
-    if ! provider_sysctl_key_was_transferred "$key" && sysctl_defined_elsewhere "$key"; then
+    if ! external_sysctl_active && ! provider_sysctl_key_was_transferred "$key" && sysctl_defined_elsewhere "$key"; then
       continue
     fi
     expected="$(jq -r --arg key "$key" '.original_sysctls[$key] // empty' "$STATE_FILE")"
@@ -2485,9 +2672,10 @@ original_sysctls_match_current() {
 }
 
 rollback_already_restored() {
+  if external_sysctl_active; then external_sysctl_python original "$STATE_FILE" || return 1; fi
   project_managed_files_exist && return 1
   [ ! -e "$SWAP_FILE" ] && [ ! -L "$SWAP_FILE" ] || return 1
-  state_get '.swap.created_by_script' | grep -qx false || return 1
+  jq -e '.swap.created_by_script == false' "$STATE_FILE" >/dev/null || return 1
   provider_sysctl_transfer_matches_original || return 1
   qdisc_snapshot_matches_current || return 1
   original_sysctls_match_current
@@ -2497,6 +2685,8 @@ recover_empty_legacy_state() {
   [ "$ALLOW_EMPTY_STATE_RECOVERY" = '1' ] ||
     die "$EXIT_CONFLICT" 'recover 只用于已确认的 rc.2 首次系统写入前空状态；确认历史证据后设置 ALLOW_EMPTY_STATE_RECOVERY=1。'
   state_exists || die "$EXIT_CONFLICT" '没有需要恢复的 state.json。'
+  [ ! -e "${STATE_DIR}/external-sysctl.original" ] && [ ! -L "${STATE_DIR}/external-sysctl.original" ] ||
+    die "$EXIT_CONFLICT" '存在新接管原件，不能使用旧空状态恢复；请保留原位置和材料，人工核对接管责任。'
   state_file_is_valid && die "$EXIT_CONFLICT" 'state.json 有效；请使用 rollback，不得使用 recover。'
   if [ ! -d "$STATE_DIR" ] || [ -L "$STATE_DIR" ] ||
     [ "$(stat -c '%u' "$STATE_DIR" 2>/dev/null || true)" != '0' ]; then
@@ -2549,8 +2739,20 @@ remove_managed_state() {
   for path in "$STATE_DIR"/* "$STATE_DIR"/.[!.]* "$STATE_DIR"/..?*; do
     [ -e "$path" ] || [ -L "$path" ] || continue
     case "${path##*/}" in
-      state.json | qdisc-original.json | provider-sysctl.conf.original | reconfigure-state.previous.json | reconfigure-sysctl.previous.conf | reconfigure-last-failure.json)
+      state.json | qdisc-original.json | provider-sysctl.conf.original | external-sysctl.original | reconfigure-state.previous.json | reconfigure-sysctl.previous.conf | reconfigure-last-failure.json)
         if [ -f "$path" ] && [ ! -L "$path" ]; then
+          if external_sysctl_active; then
+            [ "$(stat -c '%u:%g:%a:%h' "$path")" = '0:0:600:1' ] || {
+              error "清理材料属性异常，保留：${path}"; return 1;
+            }
+            case "${path##*/}" in
+              external-sysctl.original)
+                [ "$(sha256sum "$path" | awk '{print $1}')" = "$(state_get '.external_sysctl_takeover.original_sha256')" ] || return 1 ;;
+              qdisc-original.json)
+                [ "$(sha256sum "$path" | awk '{print $1}')" = "$(state_get '.qdisc.sha256')" ] || return 1 ;;
+              provider-sysctl.conf.original) error '新接管状态出现未归属的旧厂商备份；保留现场。'; return 1 ;;
+            esac
+          fi
           owned_paths+=("$path")
           continue
         fi ;;
@@ -2562,11 +2764,18 @@ remove_managed_state() {
   for path in "${owned_paths[@]}"; do
     [ "$path" = "$STATE_FILE" ] || rm -f -- "$path" || return 1
   done
+  local durable_cleanup=0
+  if external_sysctl_active; then
+    durable_cleanup=1
+    external_sysctl_python sync "$STATE_DIR" || return 1
+  fi
   rm -f -- "$STATE_FILE" || return 1
+  if [ "$durable_cleanup" -eq 1 ]; then external_sysctl_python sync "$STATE_DIR" || return 1; fi
   if ! rmdir -- "$STATE_DIR"; then
     error "系统配置已完成回滚，状态目录清理失败。事务文件可能已移除，请保全剩余内容并检查目录：${STATE_DIR}"
     return 1
   fi
+  if [ "$durable_cleanup" -eq 1 ]; then external_sysctl_python sync "$(dirname "$STATE_DIR")" || return 1; fi
 }
 
 rollback_internal() {
@@ -2593,9 +2802,28 @@ rollback_internal() {
     return 0
   fi
   original_sysctl_vectors_are_complete || return 1
+  if external_sysctl_active; then
+    if ! qdisc_snapshot_file_is_valid || [ "$(sha256sum "$QDISC_STATE_FILE" | awk '{print $1}')" != "$(state_get '.qdisc.sha256')" ]; then
+      external_sysctl_python failure "$STATE_FILE" rollback || error '无法记录 DEGRADED；原状态保留。'
+      return 1
+    fi
+    external_sysctl_python guard "$STATE_FILE" || {
+      error '接管回滚前检查失败；未修改服务、队列、配置文件或内核参数。'
+      external_sysctl_python failure "$STATE_FILE" rollback || error '无法记录 DEGRADED；原状态保留。'
+      return 1
+    }
+    external_sysctl_reconcile_swap || {
+      external_sysctl_python failure "$STATE_FILE" rollback || error '无法记录 DEGRADED；原状态保留。'
+      return 1
+    }
+  fi
   case "$phase" in
     PREPARED | ROLLBACK_PENDING | DEGRADED)
       if rollback_already_restored; then
+        if external_sysctl_active; then
+          external_sysctl_python restore "$STATE_FILE" || return 1
+          external_sysctl_python restored "$STATE_FILE" || return 1
+        fi
         remove_managed_state || return 1
         info "状态 ${phase} 未检测到仍生效的项目配置；已清理残留事务状态。"
         return 0
@@ -2603,7 +2831,7 @@ rollback_internal() {
       ;;
   esac
   for path in "$SYSCTL_FILE" "$JOURNAL_FILE" "$FQ_HELPER" "$FQ_SERVICE" "$XUI_DROPIN"; do
-    [ -e "$path" ] || continue
+    [ -e "$path" ] || [ -L "$path" ] || continue
     assert_owned_file "$path"
   done
   if ! provider_sysctl_transfer_is_restorable; then
@@ -2611,7 +2839,18 @@ rollback_internal() {
     state_set_phase 'DEGRADED' || error '同时无法记录 DEGRADED；原状态文件已保留。'
     return 1
   fi
-  state_set_phase 'ROLLBACK_PENDING' || return 1
+  if external_sysctl_active; then
+    # 新接管必须先恢复外部原件，之后才可停服务、动队列或移除 DVT 配置。
+    external_sysctl_python restore "$STATE_FILE" || {
+      external_sysctl_python failure "$STATE_FILE" restore || error '无法记录 DEGRADED；原状态保留。'
+      return 1
+    }
+    rm -f -- "$SYSCTL_FILE" || return 1
+    external_sysctl_python sync "$(dirname "$SYSCTL_FILE")" || return 1
+    external_sysctl_python restored "$STATE_FILE" || return 1
+  else
+    state_set_phase 'ROLLBACK_PENDING' || return 1
+  fi
   if [ -e "$FQ_SERVICE" ]; then
     if ! systemctl disable --now "$FQ_SERVICE_NAME" >/dev/null 2>&1; then
       error "回滚步骤失败：无法停止或禁用 ${FQ_SERVICE_NAME}。"
@@ -2642,12 +2881,17 @@ rollback_internal() {
     error '回滚步骤失败：无法删除一个或多个项目管理文件。'
     failures=$((failures + 1))
   fi
+  if external_sysctl_active; then
+    for path in "$JOURNAL_FILE" "$FQ_HELPER" "$FQ_SERVICE" "$XUI_DROPIN"; do
+      [ ! -d "$(dirname "$path")" ] || external_sysctl_python sync "$(dirname "$path")" || failures=$((failures + 1))
+    done
+  fi
   rmdir -- "$XUI_DROPIN_DIR" >/dev/null 2>&1 || true
   if ! systemctl daemon-reload; then
     error '回滚步骤失败：systemctl daemon-reload。'
     failures=$((failures + 1))
   fi
-  if ! sysctl --system >/dev/null; then
+  if ! external_sysctl_active && ! sysctl --system >/dev/null; then
     error '回滚步骤失败：sysctl --system；请检查上方内核参数错误。'
     failures=$((failures + 1))
   fi
@@ -2664,12 +2908,16 @@ rollback_internal() {
     fi
   fi
   if [ "$failures" -ne 0 ]; then
-    state_set_phase 'DEGRADED' || error '同时无法记录 DEGRADED；原状态文件已保留。'
+    if external_sysctl_active; then
+      external_sysctl_python failure "$STATE_FILE" rollback || error '同时无法记录 DEGRADED；原状态文件已保留。'
+    else
+      state_set_phase 'DEGRADED' || error '同时无法记录 DEGRADED；原状态文件已保留。'
+    fi
     return 1
   fi
   if state_get '.swap.created_by_script' | grep -qx true && [ -e "$SWAP_FILE" ]; then
     state_set_phase 'SWAP_RETAINED' || return 1
-    rm -f -- "$QDISC_STATE_FILE"
+    if ! external_sysctl_active; then rm -f -- "$QDISC_STATE_FILE"; fi
     info "系统配置已回滚；应急 swap 保留：${SWAP_FILE}"
   else
     remove_managed_state || return 1
@@ -2692,6 +2940,7 @@ reconfigure_failure_handler() {
 
 reconfigure_port_settings() {
   local requested_port old_port old_rtt old_buf old_mode target_network values_changed=false
+  local takeover_reconfigure=0
   [ -n "$PORT_SPEED_MBPS_INPUT" ] ||
     die "$EXIT_USAGE" 'reconfigure 必须显式提供 PORT_SPEED_MBPS；通过总控请使用 dvt reconfigure --port <MBPS>。'
   [ -z "$BUFFER_TARGET_RTT_MS_INPUT" ] ||
@@ -2763,7 +3012,12 @@ reconfigure_port_settings() {
   if [ "$BUF_MAX" != "$old_buf" ]; then values_changed=true; fi
 
   prepare_reconfigure_backups || die "$EXIT_CONFLICT" '无法建立并校验带宽重配置备份。'
+  if external_sysctl_active; then takeover_reconfigure=1; fi
   if ! begin_reconfigure_transaction "$target_network" "$values_changed"; then
+    if [ "$takeover_reconfigure" -eq 1 ]; then
+      # rename 后目录同步也可能失败；非零返回不能证明 RECONFIGURING 未发布。
+      die "$EXIT_CONFLICT" '重配置状态提交未确认；状态与恢复备份已保留。请先检查 status，未完成事务用 recover 接续。'
+    fi
     cleanup_reconfigure_backups || true
     die "$EXIT_CONFLICT" '无法原子记录 RECONFIGURING；原配置未写入。'
   fi
@@ -2840,12 +3094,22 @@ apply_settings() {
     die "$EXIT_CONFLICT" "存在状态 ${state}；重新应用前请先完成 rollback，保留 swap 时需显式 purge 后再 apply。"
   fi
   profile_service_units >/dev/null || die "$EXIT_USAGE" '代理服务列表无效；尚未开始写入配置。'
+  if [ -n "${EXTERNAL_SYSCTL_PLAN:-}" ]; then
+    [ "$DVT_SYSCTL_TAKEOVER_ACCEPT" = "$(jq -r '.sha256' <<<"$EXTERNAL_SYSCTL_PLAN")" ] ||
+      die "$EXIT_CONFLICT" '缺少或过期的 --accept-sysctl-plan；请重新预检并确认准确计划。'
+  fi
   APPLY_ACTIVE=1
   trap 'rc=$?; [ "$rc" -eq 0 ] || apply_failure_handler "$rc"' EXIT
   trap 'exit 130' INT
   trap 'exit 143' TERM
   write_initial_state || die "$EXIT_CONFLICT" '无法建立初始事务状态。'
   state_set_phase 'APPLYING' || die "$EXIT_CONFLICT" '无法记录 APPLYING。'
+  if external_sysctl_active; then
+    external_sysctl_python transfer "$STATE_FILE" || {
+      external_sysctl_python failure "$STATE_FILE" transfer || error '无法记录 DEGRADED；原状态保留。'
+      die "$EXIT_CONFLICT" '无法安全接管外部 sysctl。'
+    }
+  fi
   transfer_provider_sysctl_ownership || die "$EXIT_CONFLICT" '无法安全迁移厂商 sysctl 配置归属。'
   write_sysctl_profile || die "$EXIT_CONFLICT" '无法写入 sysctl 配置。'
   refresh_managed_files || die "$EXIT_CONFLICT" '无法记录 sysctl 文件所有权。'
@@ -2872,7 +3136,14 @@ show_status() {
   check_supported_os
   if ! state_exists; then info 'State: UNMANAGED'; return 0; fi
   validate_state_file
-  jq '{script_version,state,profile,network,reconfigure,swap,timestamps,managed_files}' "$STATE_FILE"
+  jq '{script_version,state,profile,network,reconfigure,swap,timestamps,managed_files,external_sysctl_takeover}' "$STATE_FILE"
+  if external_sysctl_active; then
+    case "$(state_get '.state')" in
+      SWAP_RETAINED) ;;
+      ROLLBACK_PENDING) jq -e '.rollback_cleanup_ready == true' "$STATE_FILE" >/dev/null || external_sysctl_python guard "$STATE_FILE" || return 1 ;;
+      *) external_sysctl_python guard "$STATE_FILE" || return 1 ;;
+    esac
+  fi
   if [ -e "$RECONFIGURE_FAILURE_EVIDENCE" ] || [ -L "$RECONFIGURE_FAILURE_EVIDENCE" ]; then
     if [ -f "$RECONFIGURE_FAILURE_EVIDENCE" ] && [ ! -L "$RECONFIGURE_FAILURE_EVIDENCE" ] &&
       [ "$(stat -c '%u' "$RECONFIGURE_FAILURE_EVIDENCE" 2>/dev/null || true)" = '0' ] &&
@@ -3477,6 +3748,18 @@ EOF_USAGE
 
 main() {
   local action="${1:-}"
+  if [ -n "$DVT_SYSCTL_TAKEOVER_PATH$DVT_SYSCTL_TAKEOVER_ACCEPT" ]; then
+    case "$action" in preflight | apply) ;; *) die "$EXIT_USAGE" '此动作不接受外部 sysctl 接管参数。' ;; esac
+    [ -n "$DVT_SYSCTL_TAKEOVER_PATH" ] || die "$EXIT_USAGE" '确认摘要必须同时指定接管路径。'
+    [[ "${DVT_SYSCTL_TAKEOVER_PATH%/*}" = /etc/sysctl.d && "$DVT_SYSCTL_TAKEOVER_PATH" = *.conf &&
+       "${DVT_SYSCTL_TAKEOVER_PATH##*/}" != .conf && "$DVT_SYSCTL_TAKEOVER_PATH" != "$SYSCTL_FILE" &&
+       ! "$DVT_SYSCTL_TAKEOVER_PATH" =~ [[:cntrl:]] ]] ||
+      die "$EXIT_USAGE" '接管路径必须是 /etc/sysctl.d 下规范的非 DVT .conf 直接子文件。'
+    [ -z "$DVT_SYSCTL_TAKEOVER_ACCEPT" ] || {
+      [ "$action" = 'apply' ] && [[ "$DVT_SYSCTL_TAKEOVER_ACCEPT" =~ ^[0-9a-f]{64}$ ]] ||
+        die "$EXIT_USAGE" '确认摘要仅用于 apply，必须为 64 位小写十六进制。'
+    }
+  fi
   # 旧状态兼容只服务只读预检；不能借环境变量进入其他动作。
   [ "$UPDATE_PREFLIGHT" = '0' ] || [ "$action" = 'preflight' ] ||
     die "$EXIT_USAGE" 'UPDATE_PREFLIGHT 只能用于 preflight，不能用于其他动作。'
@@ -3508,7 +3791,17 @@ main() {
       ;;
     rollback)
       need_root; acquire_lock; ensure_required_tools; check_supported_os
-      state_exists || { info '没有可回滚的管理状态。'; exit 0; }
+      if ! state_exists; then
+        if [ -e "$STATE_DIR" ] || [ -L "$STATE_DIR" ]; then
+          [ -d "$STATE_DIR" ] && [ ! -L "$STATE_DIR" ] &&
+            [ "$(stat -c '%u:%g:%a' "$STATE_DIR")" = '0:0:700' ] &&
+            [ -z "$(find "$STATE_DIR" -mindepth 1 -print -quit)" ] ||
+            die "$EXIT_ROLLBACK" '无状态目录中仍有未知内容或属性异常；保留现场。'
+          rmdir -- "$STATE_DIR" || die "$EXIT_ROLLBACK" '空状态目录清理失败。'
+          external_sysctl_python sync "$(dirname "$STATE_DIR")" || die "$EXIT_ROLLBACK" '目录清理同步失败。'
+        fi
+        info '没有可回滚的管理状态。'; exit 0
+      fi
       rollback_internal 0 || die "$EXIT_ROLLBACK" '回滚不完整；状态已保留。'
       ;;
     recover)

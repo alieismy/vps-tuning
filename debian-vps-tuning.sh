@@ -6,8 +6,8 @@ IFS=$'\n\t'
 PATH='/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin'
 export PATH
 
-CONTROLLER_VERSION='0.3.1'
-RELEASE_TAG='v0.3.1'
+CONTROLLER_VERSION='0.3.2-rc.1'
+RELEASE_TAG='v0.3.2-rc.1'
 REPOSITORY='alieismy/debian-vps-tuning'
 RELEASE_BASE_URL="https://github.com/${REPOSITORY}/releases/download/${RELEASE_TAG}"
 
@@ -25,6 +25,10 @@ EXIT_INTEGRITY=11
 ACTION=''
 ACTION_FROM_MENU=0
 CLI_PORT_SPEED_MBPS=''
+CLI_SYSCTL_TAKEOVER_PATH=''
+CLI_SYSCTL_TAKEOVER_ACCEPT=''
+SYSCTL_TAKEOVER_PATH_SEEN=0
+SYSCTL_TAKEOVER_ACCEPT_SEEN=0
 PORT_SPEED_MBPS_SELECTED=''
 DETECTED_PROFILE=''
 DETECTED_LABEL=''
@@ -127,6 +131,9 @@ Usage:
 Options:
   --port MBPS    provider port cap for guided/preflight/apply; default 200;
                  required explicitly by CLI reconfigure
+  --takeover-sysctl PATH  select one external /etc/sysctl.d/*.conf file;
+                         only preflight/apply/guided; never authorizes a write
+  --accept-sysctl-plan SHA256  accept the exact preflight plan; only apply
   --target TAG    update target, for example v0.2.0; default is the
                   highest non-draft Release in the installed major.minor line;
                   stable installations ignore prereleases automatically
@@ -327,6 +334,25 @@ parse_arguments() {
         shift
         ;;
       --port=*) CLI_PORT_SPEED_MBPS="${1#*=}" ;;
+      --takeover-sysctl | --accept-sysctl-plan)
+        [ "$#" -ge 2 ] || die "$EXIT_USAGE" "$1 缺少数值。"
+        if [ "$1" = --takeover-sysctl ]; then
+          [ "$SYSCTL_TAKEOVER_PATH_SEEN" -eq 0 ] || die "$EXIT_USAGE" '--takeover-sysctl 只能指定一次。'
+          SYSCTL_TAKEOVER_PATH_SEEN=1 CLI_SYSCTL_TAKEOVER_PATH="$2"
+        else
+          [ "$SYSCTL_TAKEOVER_ACCEPT_SEEN" -eq 0 ] || die "$EXIT_USAGE" '--accept-sysctl-plan 只能指定一次。'
+          SYSCTL_TAKEOVER_ACCEPT_SEEN=1 CLI_SYSCTL_TAKEOVER_ACCEPT="$2"
+        fi
+        shift
+        ;;
+      --takeover-sysctl=*)
+        [ "$SYSCTL_TAKEOVER_PATH_SEEN" -eq 0 ] || die "$EXIT_USAGE" '--takeover-sysctl 只能指定一次。'
+        SYSCTL_TAKEOVER_PATH_SEEN=1 CLI_SYSCTL_TAKEOVER_PATH="${1#*=}"
+        ;;
+      --accept-sysctl-plan=*)
+        [ "$SYSCTL_TAKEOVER_ACCEPT_SEEN" -eq 0 ] || die "$EXIT_USAGE" '--accept-sysctl-plan 只能指定一次。'
+        SYSCTL_TAKEOVER_ACCEPT_SEEN=1 CLI_SYSCTL_TAKEOVER_ACCEPT="${1#*=}"
+        ;;
       --target)
         [ "$#" -ge 2 ] || die "$EXIT_USAGE" '--target 缺少 Release tag。'
         CLI_UPDATE_TAG="$2"
@@ -896,6 +922,139 @@ select_port_speed() {
   fi
 }
 
+validate_takeover_options() {
+  local arg
+  # Companion commands receive their own argument vector; takeover authorization
+  # must never be forwarded through that escape hatch.
+  for arg in "${ACTION_ARGS[@]}"; do
+    case "$arg" in --takeover-sysctl | --takeover-sysctl=* | --accept-sysctl-plan | --accept-sysctl-plan=*)
+      die "$EXIT_USAGE" "${ACTION} 不接受接管参数。" ;;
+    esac
+  done
+  if [ "$SYSCTL_TAKEOVER_PATH_SEEN" -eq 1 ]; then
+    case "$ACTION" in preflight | apply | guided) ;; *) die "$EXIT_USAGE" "${ACTION} 不接受 --takeover-sysctl。" ;; esac
+    [[ "$CLI_SYSCTL_TAKEOVER_PATH" =~ ^/etc/sysctl\.d/[^/]+\.conf$ ]] &&
+      [[ ! "$CLI_SYSCTL_TAKEOVER_PATH" =~ [[:cntrl:]] ]] &&
+      [ "$CLI_SYSCTL_TAKEOVER_PATH" != /etc/sysctl.d/90-proxy-vps.conf ] ||
+      die "$EXIT_USAGE" '--takeover-sysctl 必须是 /etc/sysctl.d/ 下的外部 .conf 绝对路径。'
+  fi
+  if [ "$SYSCTL_TAKEOVER_ACCEPT_SEEN" -eq 1 ]; then
+    [ "$ACTION" = apply ] && [ "$SYSCTL_TAKEOVER_PATH_SEEN" -eq 1 ] ||
+      die "$EXIT_USAGE" '--accept-sysctl-plan 只能与 apply 和 --takeover-sysctl 一起使用。'
+    [[ "$CLI_SYSCTL_TAKEOVER_ACCEPT" =~ ^[0-9a-f]{64}$ ]] ||
+      die "$EXIT_USAGE" '--accept-sysctl-plan 必须为 64 位小写 SHA-256。'
+  fi
+}
+
+takeover_boot_id() { cat /proc/sys/kernel/random/boot_id; }
+
+validate_takeover_plan_output() {
+  local boot_id
+  need_command python3
+  boot_id="$(takeover_boot_id)" || return 1
+  python3 -c '
+import hashlib, json, re, sys
+def pairs(items):
+    obj = {}
+    for key, value in items:
+        if key in obj: raise ValueError("duplicate JSON key")
+        obj[key] = value
+    return obj
+def fields(obj, names):
+    if type(obj) is not dict or set(obj) != set(names.split()): raise ValueError("fields")
+def string(value):
+    if type(value) is not str or not value or any(ord(c) < 32 or ord(c) == 127 for c in value): raise ValueError("string")
+def sha(value):
+    if type(value) is not str or not re.fullmatch("[0-9a-f]{64}", value): raise ValueError("sha256")
+def integer(value, low, high):
+    if type(value) is not int or not low <= value <= high: raise ValueError("integer")
+try:
+    version, profile, script_sha, path, port, boot = sys.argv[1:]
+    prefix = "DVT_SYSCTL_TAKEOVER_PLAN_V1="
+    rows = [row[len(prefix):] for row in sys.stdin.read().splitlines() if row.startswith(prefix)]
+    if len(rows) != 1: raise ValueError("expected exactly one plan")
+    envelope = json.loads(rows[0], object_pairs_hook=pairs)
+    fields(envelope, "plan sha256")
+    plan = envelope["plan"]
+    fields(plan, "plan_version target source inventory_sha256 keys distribution_baselines apply_intent source_attestation")
+    if type(plan["plan_version"]) is not int or plan["plan_version"] != 1: raise ValueError("plan version")
+    target = plan["target"]
+    fields(target, "script_version script_sha256 os_id os_version profile_id boot_id")
+    for value in target.values(): string(value)
+    if (target["script_version"], target["profile_id"], target["script_sha256"], target["boot_id"]) != (version, profile, script_sha, boot): raise ValueError("target binding")
+    sha(target["script_sha256"])
+    source = plan["source"]
+    fields(source, "path sha256 metadata transferred_sha256")
+    if source["path"] != path: raise ValueError("source binding")
+    sha(source["sha256"]); sha(source["transferred_sha256"]); sha(plan["inventory_sha256"])
+    metadata = source["metadata"]
+    fields(metadata, "uid gid mode size device inode")
+    for key in ("uid", "gid", "size", "device", "inode"): integer(metadata[key], 0, 2**64-1)
+    if metadata["uid"] != 0 or metadata["size"] > 1048576 or type(metadata["mode"]) is not str or not re.fullmatch("[0-7]{3,4}", metadata["mode"]): raise ValueError("metadata")
+    keys = plan["keys"]
+    if type(keys) is not list or not 1 <= len(keys) <= 3: raise ValueError("keys")
+    allowed = {"net.core.default_qdisc": "fq", "net.ipv4.tcp_congestion_control": "bbr", "vm.swappiness": None}
+    names = []
+    for key in keys:
+        fields(key, "key line_number persisted_value runtime_value target_value")
+        name = key["key"]
+        if name not in allowed: raise ValueError("key")
+        names.append(name); integer(key["line_number"], 1, 1048576)
+        for field in ("persisted_value", "runtime_value", "target_value"): string(key[field])
+        if name == "vm.swappiness":
+            if not re.fullmatch("[0-9]{1,3}", key["persisted_value"]) or int(key["persisted_value"]) > 200 or key["target_value"] != "20": raise ValueError("swappiness")
+        elif key["persisted_value"] != allowed[name] or key["target_value"] != allowed[name]: raise ValueError("algorithm")
+    if names != sorted(set(names)): raise ValueError("key order")
+    baselines = plan["distribution_baselines"]
+    expected_baseline = {"path": "/usr/lib/sysctl.d/50-default.conf", "key": "net.core.default_qdisc",
+                         "value": "fq_codel", "package": "linux-sysctl-defaults", "action": "preserve"}
+    if type(baselines) is not list or (baselines and baselines != [expected_baseline]): raise ValueError("distribution baseline")
+    if baselines and ("net.core.default_qdisc" not in names or
+                      source["path"].rsplit("/", 1)[-1] <= "50-default.conf" or
+                      (target["os_id"], target["os_version"]) != ("debian", "13")):
+        raise ValueError("distribution baseline ordering/target")
+    intent = plan["apply_intent"]
+    fields(intent, "port_mbps target_rtt_ms buffer_mode buffer_max_bytes swap_enabled swap_mib proxy_units require_proxy_service")
+    integer(intent["port_mbps"], 1, 10000); integer(intent["target_rtt_ms"], 20, 500)
+    integer(intent["buffer_max_bytes"], 1048576, 268435456)
+    if intent["port_mbps"] != int(port) or intent["buffer_mode"] not in ("auto", "auto-clamped", "explicit"): raise ValueError("intent")
+    if type(intent["swap_enabled"]) is not bool or type(intent["require_proxy_service"]) is not bool: raise ValueError("boolean")
+    if intent["swap_enabled"]: integer(intent["swap_mib"], 512, 4096)
+    elif intent["swap_mib"] is not None: raise ValueError("disabled swap")
+    units = intent["proxy_units"]
+    if type(units) is not list or any(type(u) is not str or not re.fullmatch("[A-Za-z0-9_.@:-]+\\.service", u) for u in units) or units != sorted(set(units)): raise ValueError("units")
+    if plan["source_attestation"] != "operator-attested-static": raise ValueError("attestation")
+    sha(envelope["sha256"])
+    encoded = json.dumps(plan, sort_keys=True, separators=(",", ":"), ensure_ascii=False).encode("utf-8")
+    if hashlib.sha256(encoded).hexdigest() != envelope["sha256"]: raise ValueError("plan digest")
+    print(envelope["sha256"])
+except (ValueError, TypeError, KeyError, OverflowError) as error:
+    print("接管计划封装校验失败：" + str(error), file=sys.stderr)
+    sys.exit(1)
+' "$CONTROLLER_VERSION" "$DETECTED_PROFILE" "$PROFILE_SHA256" "$CLI_SYSCTL_TAKEOVER_PATH" "$PORT_SPEED_MBPS_SELECTED" "$boot_id"
+}
+
+run_takeover_preflight() {
+  local output rc digest
+  if output="$(run_profile preflight)"; then rc=0; else rc=$?; fi
+  printf '%s\n' "$output"
+  [ "$rc" -eq 0 ] || return "$rc"
+  if digest="$(printf '%s\n' "$output" | validate_takeover_plan_output)"; then
+    CLI_SYSCTL_TAKEOVER_ACCEPT="$digest"
+  else
+    error '预检未提供唯一且有效的接管计划；没有执行 apply。'
+    return "$EXIT_CONFLICT"
+  fi
+}
+
+confirm_takeover_apply() {
+  printf '\n接管范围：%s 中计划列出的行；完整备份后移交本版本管理。\n' "$CLI_SYSCTL_TAKEOVER_PATH"
+  printf '请核对上方每项的原文件值、当前运行值及目标值。其他内容保留。\n'
+  printf '确认即声明：该文件当前由您负责，且没有镜像工具、cloud-init 或配置管理持续生成它。\n'
+  printf '确认摘要：%s\n' "$CLI_SYSCTL_TAKEOVER_ACCEPT"
+  confirm_answer '是否接受此准确计划及静态维护责任，并执行 apply？[y/N]：'
+}
+
 parse_release_version() {
   local value="${1#v}" stable rc part
   if [[ "$value" =~ ^([0-9]+)\.([0-9]+)\.([0-9]+)(-rc\.([0-9]+))?$ ]]; then
@@ -1128,6 +1287,8 @@ resolve_profile_script() {
 
 resolve_companion_assets() {
   local local_dir local_manifest controller_source manifest logical source target remote_name
+  # 校验 companion 时只更新局部摘要，不能覆盖执行计划所显示的 profile 摘要。
+  local PROFILE_SHA256="$PROFILE_SHA256"
   local -a required=(dvt-traffic-budget.sh)
   case "$ACTION" in
     diagnose | measure | htb-sweep | report) required=(dvt-measure.py dvt-measure-runtime.sh dvt_htb_transaction.py measurement-endpoints.json dvt-traffic-budget.sh) ;;
@@ -1350,14 +1511,44 @@ render_result() {
 run_profile() {
   local action="$1"
   case "$action" in
-    preflight | apply | reconfigure)
-      env PORT_SPEED_MBPS="$PORT_SPEED_MBPS_SELECTED" bash "$PROFILE_PATH" "$action"
+    preflight | apply)
+      env PORT_SPEED_MBPS="$PORT_SPEED_MBPS_SELECTED" \
+        DVT_SYSCTL_TAKEOVER_PATH="$CLI_SYSCTL_TAKEOVER_PATH" \
+        DVT_SYSCTL_TAKEOVER_ACCEPT="$(if [ "$action" = apply ]; then printf '%s' "$CLI_SYSCTL_TAKEOVER_ACCEPT"; fi)" \
+        bash "$PROFILE_PATH" "$action"
+      ;;
+    reconfigure)
+      env PORT_SPEED_MBPS="$PORT_SPEED_MBPS_SELECTED" DVT_SYSCTL_TAKEOVER_PATH='' \
+        DVT_SYSCTL_TAKEOVER_ACCEPT='' bash "$PROFILE_PATH" "$action"
       ;;
     benchmark)
-      env DVT_TRAFFIC_BUDGET_TOOL="$TRAFFIC_BUDGET_PATH" bash "$PROFILE_PATH" "$action"
+      env DVT_TRAFFIC_BUDGET_TOOL="$TRAFFIC_BUDGET_PATH" DVT_SYSCTL_TAKEOVER_PATH='' \
+        DVT_SYSCTL_TAKEOVER_ACCEPT='' bash "$PROFILE_PATH" "$action"
       ;;
-    *) bash "$PROFILE_PATH" "$action" ;;
+    *) env DVT_SYSCTL_TAKEOVER_PATH='' DVT_SYSCTL_TAKEOVER_ACCEPT='' bash "$PROFILE_PATH" "$action" ;;
   esac
+}
+
+interactive_apply_preflight() {
+  local rc selected=''
+  if [ -n "$CLI_SYSCTL_TAKEOVER_PATH" ]; then
+    run_takeover_preflight
+    return $?
+  fi
+  if run_profile preflight; then return 0; else rc=$?; fi
+  # Selection is not authorization. The profile remains responsible for every
+  # admissibility check, including whether this conflict can be transferred.
+  if [ "$rc" -ne "$EXIT_CONFLICT" ] || [ -n "$STATE_PROFILE" ]; then return "$rc"; fi
+  printf '\n若冲突来自您负责的单个静态文件，可输入 /etc/sysctl.d/*.conf 的绝对路径重新预检。\n'
+  printf '不能确认文件归属或存在持续生成者时请取消；Enter 取消：'
+  if ! IFS= read -r selected || [ -z "$selected" ]; then
+    DISPATCH_NOTE='declined'
+    info '已停止；没有执行 apply。'
+    return "$EXIT_CONFLICT"
+  fi
+  CLI_SYSCTL_TAKEOVER_PATH="$selected" SYSCTL_TAKEOVER_PATH_SEEN=1
+  validate_takeover_options
+  run_takeover_preflight
 }
 
 run_update() {
@@ -1378,9 +1569,9 @@ run_update() {
   printf '  模式：只读检查；不会执行 rollback、purge、apply 或 reboot\n\n'
 
   info "先验证当前 ${STATE_VERSION} 配置。"
-  bash "$SOURCE_PROFILE_PATH" verify
+  env DVT_SYSCTL_TAKEOVER_PATH='' DVT_SYSCTL_TAKEOVER_ACCEPT='' bash "$SOURCE_PROFILE_PATH" verify
   info "用目标 ${UPDATE_TAG_SELECTED} 执行只读 update-preflight。"
-  env UPDATE_PREFLIGHT=1 PORT_SPEED_MBPS="$STATE_PORT_SPEED_MBPS" \
+  env UPDATE_PREFLIGHT=1 PORT_SPEED_MBPS="$STATE_PORT_SPEED_MBPS" DVT_SYSCTL_TAKEOVER_PATH='' DVT_SYSCTL_TAKEOVER_ACCEPT='' \
     bash "$UPDATE_CONTROLLER_PATH" preflight --port "$STATE_PORT_SPEED_MBPS"
   source_tag="v${STATE_VERSION#v}"
   source_url="https://github.com/${REPOSITORY}/releases/download/${source_tag}/${PROFILE_FILE}"
@@ -1427,8 +1618,11 @@ dispatch_action() {
   case "$ACTION" in
     guided)
       is_interactive_terminal || die "$EXIT_USAGE" 'guided 需要交互终端；自动化请分别执行 preflight 和 apply。'
-      if run_profile preflight; then :; else rc=$?; return "$rc"; fi
-      if confirm_apply; then
+      if interactive_apply_preflight; then :; else
+        rc=$?; [ "$DISPATCH_NOTE" != declined ] || return 0; return "$rc"
+      fi
+      if { [ -n "$CLI_SYSCTL_TAKEOVER_PATH" ] && confirm_takeover_apply; } ||
+        { [ -z "$CLI_SYSCTL_TAKEOVER_PATH" ] && confirm_apply; }; then
         run_profile apply
       else
         DISPATCH_NOTE='declined'
@@ -1437,8 +1631,19 @@ dispatch_action() {
       ;;
     apply)
       if [ "$ACTION_FROM_MENU" -eq 1 ]; then
-        [ "$UI_STYLED" -eq 0 ] || confirm_write_page apply
-        if ! confirm_answer 'apply 会写入系统配置。是否继续？[y/N]：'; then
+        if [ -n "$CLI_SYSCTL_TAKEOVER_PATH" ] || [ -z "$STATE_PROFILE" ]; then
+          if interactive_apply_preflight; then :; else
+            rc=$?; [ "$DISPATCH_NOTE" != declined ] || return 0; return "$rc"
+          fi
+        fi
+        if [ -n "$CLI_SYSCTL_TAKEOVER_PATH" ]; then
+          if confirm_takeover_apply; then :; else
+            DISPATCH_NOTE='declined'
+            info '已停止；没有执行 apply。'
+            return 0
+          fi
+        elif { [ "$UI_STYLED" -eq 0 ] || confirm_write_page apply; } &&
+          ! confirm_answer 'apply 会写入系统配置。是否继续？[y/N]：'; then
           DISPATCH_NOTE='declined'
           info '已停止；没有执行 apply。'
           return 0
@@ -1494,6 +1699,8 @@ dispatch_action() {
 }
 
 main() {
+  # A controller invocation only accepts authorization from its own CLI inputs.
+  export DVT_SYSCTL_TAKEOVER_PATH='' DVT_SYSCTL_TAKEOVER_ACCEPT=''
   ui_init
   trap on_exit EXIT
   trap 'exit 130' INT
@@ -1505,6 +1712,7 @@ main() {
     is_interactive_terminal || no_terminal_guidance
     choose_action_interactively
   fi
+  validate_takeover_options
   case "$ACTION" in
     diagnose | measure | htb-sweep | report)
       if [ "$ACTION" = diagnose ] && [ "${ACTION_ARGS[0]:-}" = --managed ]; then

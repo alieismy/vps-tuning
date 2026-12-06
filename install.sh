@@ -6,10 +6,11 @@ IFS=$'\n\t'
 PATH='/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin'
 export PATH
 
-INSTALLER_VERSION='0.3.1'
-RELEASE_TAG='v0.3.1'
+INSTALLER_VERSION='0.3.2-rc.1'
+RELEASE_TAG='v0.3.2-rc.1'
 REPOSITORY='alieismy/debian-vps-tuning'
-EXPECTED_MANIFEST_SHA256='c80d6daa58c078576f0222454a6f258141f0944e5059e9fcc8e74b58e814c6e5'
+# 本地候选尚未发布，不复用旧 Release 的信任摘要。
+EXPECTED_MANIFEST_SHA256='854a2a165add42232c5fa9f953cd54d6bbf6ca009567633b6e73511f6e6d33de'
 DEFAULT_PREFIX='/usr/local'
 
 source_dir=''
@@ -55,9 +56,9 @@ Usage:
   bash install.sh [--no-launch]
   bash install.sh --source-dir /absolute/release-assets [--prefix /usr/local] [--no-launch]
 
-Remote mode downloads only the fixed v0.3.1 Release. It first verifies
-the pinned SHA-256 of SHA256SUMS, then verifies every installed asset. Local
-mode is intended for release validation and also requires a complete matching
+This 0.3.2-rc.1 local candidate requires --source-dir; remote installation
+is unavailable until a separately authorized release pins its manifest. Local
+mode is intended for candidate validation and requires a complete matching
 SHA256SUMS. Installation itself does not apply tuning or run network traffic.
 With an interactive terminal it opens the dvt menu after installation unless
 --no-launch is specified.
@@ -96,6 +97,7 @@ main() {
   local release_base manifest manifest_actual logical source target stage_root final_root lib_root
   local asset_name wrapper_tmp current_tmp existing_manifest
   parse_args "$@"
+  [ -n "$source_dir" ] || die '0.3.2-rc.1 是未发布的本地候选；必须指定 --source-dir，不下载旧版或未发布的 Release。'
   [ "$(id -u)" -eq 0 ] || die '必须在 root shell 中运行。'
   for command in awk bash chmod cp curl dirname find install ln mkdir mv readlink rm sha256sum stat; do
     [ -n "$source_dir" ] && [ "$command" = curl ] && continue
