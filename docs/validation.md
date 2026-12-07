@@ -2,6 +2,35 @@
 
 当前正式版 `v0.3.1` 的准确工程、代表主机灰度与公开发布证据见下方记录。[v0.3.1-rc.1](releases/v0.3.1-rc.1.md#验证状态) 和 [v0.3.0](#stable-030-public-release) 的历史证据继续绑定各自版本，不互相替代。
 
+<a id="external-sysctl-032-ci"></a>
+
+## 0.3.2-rc.1 准确提交工程与平台验证（2026-12-07）
+
+用户授权提交、推送并跟进完整 Linux 工程 CI 与 25 个隔离生命周期，不创建 tag、发布或连接真实 VPS。测试准备提交为 `03aa540e9689fe2626a36c8be7e4fb1f909309c1`，推送分支 `codex/sysctl-032-ci`，包含此前本地实现 `9dbcdf1`；没有合并默认分支。运行清单仍为 `854a2a165add42232c5fa9f953cd54d6bbf6ca009567633b6e73511f6e6d33de`，安装器为 `b5666cb00549e0375633a9b2e8f90aab4823e6aea7084f17000f85e188503837`。25 项运行资产、清单、安装器及测试入口的 Git blob 已与本地冻结内容逐字节核对。
+
+**工程门禁通过。** [Linux CI 47744356321](https://github.com/alieismy/vps-tuning/actions/runs/47744356321) attempt 1 成功。完整发现执行 360 项（19.416 秒），非 root 条件跳过 42 项；按测试顺序和模块核对，分别为接管核心 35 项、迁移 6 项、TCP 恢复 1 项，全部由后续零跳过 root 模块补齐。root TCP 恢复 22、迁移 21、profile 恢复/ACL 19、接管核心 47、接管生命周期 24 项全部通过，共 133 项模块执行，包含与普通发现重叠的测试，不作为额外独立用例数量累加。六个固定来源 tag 已准备，旧消费者的三个测试（其中一个遍历六来源）实际执行通过，没有缺 tag 的跳过。安装器、10 个生成脚本、既有实验静态入口、PTY、原生 tc/netns 隔离流量及完整/INT/TERM 恢复、ShellCheck 0.11.0 均通过；日志中的预期负例和信号中断按对应断言核对。
+
+**平台最终 24/25 通过，唯一一次定向复验仍失败；发布门禁未闭合。** [平台 run 47744356295](https://github.com/alieismy/vps-tuning/actions/runs/47744356295) 绑定同一准确提交，矩阵与入口见[25 场景准备](#external-sysctl-032-matrix-preparation)。首轮 24 成功、1 失败，第二轮只复验失败场景；其余 24 项的执行时间和步骤均保持首轮记录。三个专用模式的预期 skip 不属于这 25 项。
+
+| 组别 | 场景数 | 已核对结果 |
+|---|---:|---|
+| 普通新装 | 9 | 8 成功；Ubuntu 26.04/arm64/adaptive 首次启动失败，原样复验在 rollback 后第二次重启再次失败，未闭合 |
+| Debian 来源迁移 | 9 | 首轮全部成功，包括新增 0.3.1 legacy 来源；目标 null 扩展、意图、17 原值与 COMPLETE checkpoint 核对通过 |
+| Ubuntu 旧版退出后新装 | 5 | 首轮全部成功，包括 Ubuntu 24.04/amd64 的 0.3.1 来源，以及 Ubuntu 26.04/arm64 的 rc.2 来源；四次重启链、原值及恢复快照通过 |
+| Debian 13 有限接管 | 2 | 首轮全部成功；amd64/legacy 真实 1 GiB 项目 swap 与 arm64/adaptive 无 swap，原件/计划、重复 apply、500→600→500、两次重启与 rollback 清理通过 |
+
+首轮失败 job `146382633810` 的准确链路为：内核已经识别 `vda1/vda13/vda15`，但 real-root 启动中 `/dev/disk/by-label/BOOT` 和 `UEFI` 设备等待超时，导致 `/boot`、`/boot/efi` 与 `local-fs.target` 依赖失败并进入 emergency，最终触发 1500 秒 guest readiness 超时。不是 UEFI 固件未进入 Linux，也没有进入任何 guest phase 或安装执行目标候选。失败 artifact `16028981383` 大小为 16,767 bytes，SHA-256 为 `2f6f89b25442701f2329b830aa3e29614697119549a8b6874942febce68e5d44`，原始串口、job 日志及 0 字节 guest tar 均保留，不计为通过。
+
+历史 `v0.3.1` 主线成功原件与本轮成功的 Ubuntu 26.04 ARM 迁移原件，均与失败项具有相同的镜像和 hypervisor 配置；实际启动与挂载成功反驳了该配置必然失败的判断。成功对照同样出现 cloud-config schema 和 root-ro 只读软链警告，不能单独用这些警告解释本次失败。udev 启动与设备截止时序是有证据支持的假设，但缺少失败现场的 fstab、udev 事件和 journal 关键链，深层原因尚未证明。这些证据支持了唯一一次原样定向复验，没有据此认定环境故障已经修复。
+
+attempt 2 的 job `146408195713` 没有改变 HEAD、镜像、QEMU 参数、CPU/RAM、超时或断言。本次初启成功，apply 阶段、第一次重启、after-reboot 阶段的 verify/重复 apply/即时 rollback 均退出 0；准确 guest 中的 17 项即时恢复比较、状态/受管文件和项目 swap 清理断言已执行通过。随后第二次重启再次发生 BOOT/UEFI 标签设备超时及 local-fs/emergency，另有 `ttyAMA0` 设备等待超时，最终触发 600 秒重启就绪门禁。没有执行 `after-rollback-reboot` 的最终恢复验证，不能把即时 rollback 成功升级为完整生命周期通过。第二份失败 artifact `16032270965` 为 60,544 bytes，SHA-256 为 `4b5c5c3b55576de73885632655a6d6ed384646cc99ee143cb286b8917f6c6663`。已停止同条件重试，未修改运行代码、放宽期限或跳过断言。
+
+取证缺口已明确：runner 在最后通过 SSH 抓取 guest archive；两次失败时 SSH 都不可达，`guest-evidence.tar` 均为空。第二次虽保留 `apply.log`、`after-reboot.log` 和完整串口，但没有成功导出阶段状态快照、fstab、udev/journal 关键链或失败磁盘。因此本轮只能确认共同的设备发现/启动依赖失败链，不能判定深层原因，也不能排除所有测试编排与系统启动交互。下一步最小工作应为重启前导出阶段证据、保存可诊断的失败磁盘或独立通道启动记录，再针对 UEFI/BOOT 标签发现与 systemd/udev 关键链做有界定位；这不是继续原样重跑，也不是调整调优参数的依据。
+
+完整日志、两次 attempt 的 API 元数据、26 份不同 ID 的原始 ZIP、下载摘要回执和逐组审计保存在忽略目录 `.tmp/local/ci-032-20261207/`。已逐项核对 API 大小/digest、实际 ZIP 字节、准确 checkout 及 artifact ID；24 份成功原件完成状态、配置意图、原值、重启与恢复核验，两份失败按各自阶段保留，不按同名覆盖。接管计划及原样/变换字节、状态和运行快照可离线复算；文件清理、最终文件属性等未另存最终副本的项目由准确源码的成功 guest 断言与阶段日志证明，不声称独立重新观察了现场。完整目标清单的绑定来自已核对的 Git tree、runner 封装与安装器校验，归档内另有 profile 摘要；来源 pin 记录不能冒充来源全部下载资产原件。
+
+本节记录仍不是公开发布或真实 VPS 验收。在线安装器继续保持本地候选限制；线上固定下载路径、发布后资产回验和真实业务门禁均未执行。既有最终制品重配置中断恢复证据按[本地修复验证](#external-sysctl-032-review-fixes)保留独立效力。
+
 <a id="external-sysctl-032-matrix-preparation"></a>
 
 ## 0.3.2-rc.1 的 25 场景入口准备（2026-12-07，生命周期待 CI）
