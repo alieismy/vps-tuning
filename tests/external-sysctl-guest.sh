@@ -1,21 +1,67 @@
 #!/usr/bin/env bash
-# 仅在 platform-vm.py 创建的可丢弃 Debian 13 / amd64 / legacy 客体执行。
+# 仅在 platform-vm.py 批准的 Debian 13 双架构接管组合客体执行。
 # 此文件定义待运行的隔离门禁；静态检查不证明真实重启或故障恢复已通过。
 set -Eeuo pipefail
 export LC_ALL=C
+[ "$#" = 4 ] || { printf 'expected phase platform arch resource-profile\n' >&2; exit 2; }
+expected_platform="$2"; expected_arch="$3"; resource_profile="$4"
+case "$expected_platform:$expected_arch:$resource_profile" in
+  debian13:amd64:legacy)
+    profile_id=debian13-1c1g; profile=debian13-1c1g-vps-tuning.sh; expected_uname=x86_64
+    [ "${ENABLE_SWAP:-}" = 1 ] && [ "${SWAP_MB:-}" = 1024 ] || exit 2 ;;
+  debian13:arm64:adaptive)
+    profile_id=debian13-adaptive; profile=debian13-adaptive-vps-tuning.sh; expected_uname=aarch64
+    [ "${ENABLE_SWAP:-}" = 0 ] || exit 2 ;;
+  *) printf 'unsupported takeover guest combination\n' >&2; exit 2 ;;
+esac
 cd /root/dvt-bundle
 
 # shellcheck disable=SC1091
 . /etc/os-release
-[ "$ID:$VERSION_ID:$(uname -m)" = debian:13:x86_64 ]
+[ "$ID:$VERSION_ID" = debian:13 ]
+[ "$(dpkg --print-architecture)" = "$expected_arch" ]
+[ "$(uname -m)" = "$expected_uname" ]
 evidence=/root/dvt-evidence
 state=/var/lib/proxy-vps-tuning/state.json
 source=/etc/sysctl.d/99-bbr-network.conf
 vendor=/usr/lib/sysctl.d/50-default.conf
-profile=debian13-1c1g-vps-tuning.sh
 mkdir -p "$evidence"
 target_version="$(sed -n "s/^CONTROLLER_VERSION='\([^']*\)'$/\1/p" debian-vps-tuning.sh)"
 [[ "$target_version" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-rc\.[0-9]+)?$ ]]
+
+assert_installed_state() {
+  local port="$1" swaps
+  jq -e --arg version "$target_version" --arg profile "$profile_id" --arg arch "$expected_uname" --argjson port "$port" '
+    .schema_version==4 and .script_version==$version and .profile.id==$profile and
+    .profile.os_id=="debian" and .profile.os_version=="13" and .profile.architecture==$arch and
+    .network.port_speed_mbps==$port and .state=="VERIFIED" and
+    .external_sysctl_takeover.phase=="TRANSFERRED" and (.external_sysctl_takeover.keys|length)==3 and
+    .swap.creation_pending==false' "$state" >/dev/null
+  swaps="$(swapon --show=NAME --noheadings)"
+  if [ "$ENABLE_SWAP" = 1 ]; then
+    jq -e '.swap.created_by_script==true and .swap.active==true and .swap.size_mib==1024 and
+      .swap.path=="/swapfile-proxy" and .swap.fstab_entry_created==true' "$state" >/dev/null
+    [ "$swaps" = /swapfile-proxy ]
+    [ -f /swapfile-proxy ] && [ ! -L /swapfile-proxy ]
+    [ "$(stat -c '%u:%g:%a:%h:%s' /swapfile-proxy)" = 0:0:600:1:1073741824 ]
+    [ "$(stat -c '%d' /swapfile-proxy)" = "$(jq -r '.swap.device' "$state")" ]
+    [ "$(stat -c '%i' /swapfile-proxy)" = "$(jq -r '.swap.inode' "$state")" ]
+    [ "$(grep -Fxc '/swapfile-proxy none swap sw 0 0' /etc/fstab)" = 1 ]
+  else
+    jq -e '.swap.created_by_script==false and .swap.active==false and .swap.size_mib==0 and
+      .swap.fstab_entry_created==false' "$state" >/dev/null
+    [ ! -e /swapfile-proxy ] && [ ! -L /swapfile-proxy ] && [ -z "$swaps" ]
+    [ -z "$(awk '$1 !~ /^#/ && ($3=="swap" || $1=="/swapfile-proxy") {print}' /etc/fstab)" ]
+  fi
+}
+
+assert_contract() {
+  jq -e --arg platform "$expected_platform" --arg arch "$expected_arch" --arg resource "$resource_profile" \
+    --arg profile "$profile_id" --argjson swap "$ENABLE_SWAP" '
+    . == {platform:$platform,arch:$arch,resource_profile:$resource,profile_id:$profile,
+      enable_swap:$swap,swap_size_mib:(if $swap==1 then 1024 else 0 end)}' \
+    "$evidence/takeover-contract.json" >/dev/null
+}
 
 snapshot() {
   python3 - "$1" "$profile" <<'PY'
@@ -79,6 +125,8 @@ case "${1:-}" in
     modprobe sch_fq
     test ! -e "$source" && test ! -L "$source"
     test ! -e /var/lib/proxy-vps-tuning && test ! -L /var/lib/proxy-vps-tuning
+    test ! -e /swapfile-proxy && test ! -L /swapfile-proxy
+    test -z "$(swapon --show=NAME --noheadings)"
     test -z "$(find /etc/sysctl.d -maxdepth 1 -name '.dvt-sysctl-*.tmp' -print -quit)"
     test ! -L "$vendor" && test "$(stat -c '%F' "$vendor")" = 'regular file'
     cp "$vendor" "$evidence/distribution-baseline.original"
@@ -123,7 +171,7 @@ EOF_SAMPLE
     test ! -e "$state"
     assert_source_restored
     dvt preflight --port 500 --takeover-sysctl "$source" | tee "$evidence/selected-preflight.log"
-    python3 - "$evidence/selected-preflight.log" "$evidence/accepted-plan.sha256" <<'PY'
+    python3 - "$evidence/selected-preflight.log" "$evidence/accepted-plan.sha256" "$profile_id" "$profile" "$ENABLE_SWAP" <<'PY'
 import hashlib, json, pathlib, sys
 def unique(items):
     obj = {}
@@ -137,6 +185,11 @@ rows = [line[len(prefix):] for line in pathlib.Path(sys.argv[1]).read_text().spl
 assert len(rows) == 1
 item = json.loads(rows[0], object_pairs_hook=unique)
 assert set(item) == {'plan', 'sha256'} and item['plan']['plan_version'] == 1
+assert item['plan']['target']['profile_id'] == sys.argv[3]
+assert item['plan']['target']['script_sha256'] == hashlib.sha256(pathlib.Path(sys.argv[4]).read_bytes()).hexdigest()
+assert item['plan']['apply_intent']['port_mbps'] == 500
+assert item['plan']['apply_intent']['swap_enabled'] is (sys.argv[5] == '1')
+assert item['plan']['apply_intent']['swap_mib'] == (1024 if sys.argv[5] == '1' else None)
 assert item['plan']['distribution_baselines'] == [{
     'path': '/usr/lib/sysctl.d/50-default.conf', 'key': 'net.core.default_qdisc',
     'value': 'fq_codel', 'package': 'linux-sysctl-defaults', 'action': 'preserve'}]
@@ -148,14 +201,17 @@ PY
     dvt apply --port 500 --takeover-sysctl "$source" --accept-sysctl-plan "$plan"
     dvt verify
     assert_vendor_unchanged
-    jq -e --arg version "$target_version" '.schema_version==4 and .script_version==$version and
-      .state=="VERIFIED" and .external_sysctl_takeover.phase=="TRANSFERRED" and
-      (.external_sysctl_takeover.keys|length)==3' "$state" >/dev/null
+    assert_installed_state 500
+    jq --arg platform "$expected_platform" --arg arch "$expected_arch" --arg resource "$resource_profile" \
+      --argjson swap "$ENABLE_SWAP" '{platform:$platform,arch:$arch,resource_profile:$resource,
+        profile_id:.profile.id,enable_swap:$swap,swap_size_mib:.swap.size_mib}' "$state" >"$evidence/takeover-contract.json"
+    assert_contract
     cmp /var/lib/proxy-vps-tuning/external-sysctl.original "$evidence/source.original"
     cp "$state" "$evidence/applied-state.json"
     # 同一确认重复 apply 只核验，既不重建备份也不改写状态。
     dvt apply --port 500 --takeover-sysctl "$source" --accept-sysctl-plan "$plan"
     cmp "$state" "$evidence/applied-state.json"
+    assert_installed_state 500
     python3 - "$source" "$evidence/source.original" <<'PY'
 import pathlib, sys
 actual, original = map(pathlib.Path, sys.argv[1:])
@@ -170,16 +226,19 @@ PY
     assert_vendor_unchanged
     ;;
   after-reboot)
+    assert_contract
     test "$(cat /proc/sys/kernel/random/boot_id)" != "$(cat "$evidence/boot-before")"
     cat /proc/sys/kernel/random/boot_id >"$evidence/boot-after"
     assert_vendor_unchanged
     dvt verify
     dvt apply --port 500
+    assert_installed_state 500
     cp "$state" "$evidence/after-reboot-state.json"
     # T15：已有接管责任必须跨两次端口重配置原样保留；不额外重启。
     for port in 600 500; do
       dvt reconfigure --port "$port"
       dvt verify
+      assert_installed_state "$port"
       assert_vendor_unchanged
       python3 - "$state" "$evidence/after-reboot-state.json" "$source" "$evidence/source.transferred" "$port" <<'PY'
 import hashlib, json, pathlib, stat, sys
@@ -207,6 +266,7 @@ PY
     cat /proc/sys/kernel/random/boot_id >"$evidence/rollback-boot-before"
     ;;
   after-rollback-reboot)
+    assert_contract
     test "$(cat /proc/sys/kernel/random/boot_id)" != "$(cat "$evidence/rollback-boot-before")"
     cat /proc/sys/kernel/random/boot_id >"$evidence/rollback-boot-after"
     assert_clean

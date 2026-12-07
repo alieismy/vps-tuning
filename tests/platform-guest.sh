@@ -5,6 +5,8 @@ export LC_ALL=C
 cd /root/dvt-bundle
 evidence=/root/dvt-evidence
 state=/var/lib/proxy-vps-tuning/state.json
+target_version="$(sed -n "s/^CONTROLLER_VERSION='\([^']*\)'$/\1/p" debian-vps-tuning.sh)"
+[ -n "$target_version" ]
 mkdir -p "$evidence"
 initial_port=1
 # 新平台以用户关注的2000Mbps输入验证；既有平台仍保留1Mbps下界。
@@ -49,7 +51,10 @@ case "$1" in
     dvt preflight --port "$initial_port"
     dvt apply --port "$initial_port"
     dvt verify
-    jq -e --argjson port "$initial_port" '.network.port_speed_mbps==$port' "$state" >/dev/null
+    jq -e --arg version "$target_version" --argjson port "$initial_port" '
+      .schema_version==4 and .script_version==$version and
+      has("external_sysctl_takeover") and .external_sysctl_takeover==null and
+      .network.port_speed_mbps==$port' "$state" >/dev/null
     cp "$state" "$evidence/initial-state.json"
     dvt apply --port "$initial_port"
     # 第二次 apply 应只验证，不重写状态或受管文件。
@@ -68,7 +73,10 @@ case "$1" in
     dvt verify
     dvt apply --port "$initial_port"
     cp "$state" "$evidence/after-reboot-state.json"
-    jq -e '.schema_version==4 and .state=="VERIFIED" and
+    jq -e --arg version "$target_version" '
+      .schema_version==4 and .script_version==$version and
+      has("external_sysctl_takeover") and .external_sysctl_takeover==null and
+      .state=="VERIFIED" and
       (.profile.os_id=="debian" or .profile.os_id=="ubuntu") and
       (.profile.architecture=="x86_64" or .profile.architecture=="aarch64") and
       (if .profile.os_id=="ubuntu" then .profile.debian_version==null else true end)' "$state" >/dev/null

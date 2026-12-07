@@ -8,7 +8,10 @@ on:
       - 'debian-vps-tuning.sh'
       - 'install.sh'
       - 'tools/profile-template.sh.in'
+      - 'tools/external_sysctl.py'
       - 'tests/platform-*'
+      - 'tests/test_platform_vm_takeover.py'
+      - 'tests/external-sysctl*.sh'
       - 'tests/migration-*'
       - 'tests/ubuntu-release-upgrade-guest.sh'
       - 'tests/stable020-release-upgrade-guest.sh'
@@ -98,6 +101,9 @@ jobs:
             source: 0.3.1-rc.1
             resource: legacy
           - platform: debian13
+            source: 0.3.1
+            resource: legacy
+          - platform: debian13
             source: 0.3.0
             resource: adaptive
           - platform: debian12
@@ -142,6 +148,9 @@ jobs:
           - platform: ubuntu2404
             arch: amd64
             source: 0.3.1-rc.1
+          - platform: ubuntu2404
+            arch: amd64
+            source: 0.3.1
     runs-on: ${{ matrix.arch == 'arm64' && 'ubuntu-24.04-arm' || 'ubuntu-24.04' }}
     timeout-minutes: 60
     steps:
@@ -157,6 +166,36 @@ jobs:
         if: always()
         with:
           name: ubuntu-release-upgrade-${{ matrix.platform }}-${{ matrix.arch }}-${{ matrix.source }}
+          path: .tmp/platform-vm/evidence/
+          retention-days: 14
+
+  sysctl-takeover:
+    if: ${{ !inputs.verify_public_release && !inputs.verify_frozen_stable020_exit }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - platform: debian13
+            arch: amd64
+            resource: legacy
+          - platform: debian13
+            arch: arm64
+            resource: adaptive
+    runs-on: ${{ matrix.arch == 'arm64' && 'ubuntu-24.04-arm' || 'ubuntu-24.04' }}
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install isolated takeover runner
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y qemu-system-x86 qemu-system-arm qemu-efi-aarch64 qemu-utils cloud-image-utils
+          if test -e /dev/kvm; then sudo chmod a+rw /dev/kvm; fi
+      - name: Verify takeover, repeat apply, reconfigure, reboots and rollback
+        run: python3 tests/platform-vm.py --platform '${{ matrix.platform }}' --arch '${{ matrix.arch }}' --resource-profile '${{ matrix.resource }}' --sysctl-takeover
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: sysctl-takeover-${{ matrix.platform }}-${{ matrix.arch }}-${{ matrix.resource }}
           path: .tmp/platform-vm/evidence/
           retention-days: 14
 

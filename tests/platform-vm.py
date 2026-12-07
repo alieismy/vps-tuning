@@ -11,6 +11,10 @@ import time
 import urllib.request
 
 ROOT = Path(__file__).resolve().parents[1]
+TAKEOVER_PROFILES = {
+    ('debian13', 'amd64', 'legacy'): ('debian13-1c1g', 1),
+    ('debian13', 'arm64', 'adaptive'): ('debian13-adaptive', 0),
+}
 
 
 def run(argv, **kwargs):
@@ -23,20 +27,20 @@ def parse_arguments(argv=None):
     parser.add_argument('--arch', choices=['amd64', 'arm64'], required=True)
     parser.add_argument('--resource-profile', choices=['adaptive', 'legacy'], default='adaptive')
     parser.add_argument('--migration-source', choices=['0.2.0-rc.4', '0.2.0-rc.5', '0.3.0-rc.2', '0.3.0', '0.3.1-rc.1', '0.3.1'])
-    parser.add_argument('--ubuntu-release-upgrade-source', choices=['0.3.0-rc.2', '0.3.0', '0.3.1-rc.1'],
+    parser.add_argument('--ubuntu-release-upgrade-source', choices=['0.3.0-rc.2', '0.3.0', '0.3.1-rc.1', '0.3.1'],
                         help='verify old-version restore and fresh target apply on the same Ubuntu release')
     parser.add_argument('--frozen-stable020-exit-source', action='store_true',
                         help='verify only frozen 0.2.0 Debian 13 amd64 adaptive/no-swap exit and fresh apply')
     parser.add_argument('--verify-public-release', action='store_true',
                         help='also verify the checkout-pinned public installer and read-only update in the migration guest')
     parser.add_argument('--sysctl-takeover', action='store_true',
-                        help='verify the external sysctl lifecycle in a disposable Debian 13 amd64 legacy guest')
+                        help='verify takeover on Debian 13 amd64 legacy with 1024 MiB swap or arm64 adaptive without swap')
     args = parser.parse_args(argv)
     if args.sysctl_takeover:
         if args.migration_source or args.ubuntu_release_upgrade_source or args.frozen_stable020_exit_source or args.verify_public_release:
             parser.error('sysctl takeover cannot be combined with a migration or public-release mode')
-        if (args.platform, args.arch, args.resource_profile) != ('debian13', 'amd64', 'legacy'):
-            parser.error('sysctl takeover requires Debian 13 amd64 legacy')
+        if (args.platform, args.arch, args.resource_profile) not in TAKEOVER_PROFILES:
+            parser.error('sysctl takeover requires Debian 13 amd64 legacy or arm64 adaptive')
     if args.verify_public_release and not args.migration_source:
         parser.error('public release verification requires a migration source')
     if args.migration_source:
@@ -55,6 +59,33 @@ def parse_arguments(argv=None):
         if (args.platform, args.arch, args.resource_profile) != ('debian13', 'amd64', 'adaptive'):
             parser.error('frozen 0.2.0 exit/fresh-apply requires Debian 13 amd64 adaptive')
     return args
+
+
+def guest_phase_command(args, phase):
+    script = ('external-sysctl-guest.sh' if args.sysctl_takeover else
+              'stable020-release-upgrade-guest.sh' if args.frozen_stable020_exit_source else
+              'migration-guest.sh' if args.migration_source else
+              'ubuntu-release-upgrade-guest.sh' if args.ubuntu_release_upgrade_source else
+              'platform-guest.sh')
+    command = 'bash /root/dvt-bundle/tests/' + script + ' ' + phase
+    if args.sysctl_takeover:
+        _, swap = TAKEOVER_PROFILES[(args.platform, args.arch, args.resource_profile)]
+        command = 'ENABLE_SWAP=' + str(swap) + (' SWAP_MB=1024 ' if swap else ' ') + command
+        command += ' ' + ' '.join((args.platform, args.arch, args.resource_profile))
+    elif args.migration_source:
+        command += ' ' + args.resource_profile
+        if args.verify_public_release:
+            command += ' public-release'
+    return command
+
+
+def verify_takeover_contract(args, observed):
+    profile, swap = TAKEOVER_PROFILES[(args.platform, args.arch, args.resource_profile)]
+    expected = {'platform': args.platform, 'arch': args.arch, 'resource_profile': args.resource_profile,
+                'profile_id': profile, 'enable_swap': swap, 'swap_size_mib': 1024 if swap else 0}
+    assert type(observed) is dict and set(observed) == set(expected), 'guest takeover contract fields mismatch'
+    assert all(type(observed[key]) is type(value) and observed[key] == value for key, value in expected.items()), \
+        ('guest takeover contract mismatch', observed, expected)
 
 
 def main():
@@ -183,17 +214,12 @@ touch /root/dvt-cloud-ready''']]
         path = evidence / (name + '.log')
         try:
             with path.open('wb') as log:
-                guest_script = ('external-sysctl-guest.sh' if args.sysctl_takeover else
-                                'stable020-release-upgrade-guest.sh' if args.frozen_stable020_exit_source else
-                                'migration-guest.sh' if args.migration_source else
-                                'ubuntu-release-upgrade-guest.sh' if args.ubuntu_release_upgrade_source else
-                                'platform-guest.sh')
-                guest_command = 'bash /root/dvt-bundle/tests/' + guest_script + ' ' + name
-                if args.migration_source:
-                    guest_command += ' ' + args.resource_profile
-                    if args.verify_public_release:
-                        guest_command += ' public-release'
+                guest_command = guest_phase_command(args, name)
                 run(ssh + [guest_command], stdout=log, stderr=subprocess.STDOUT, timeout=600)
+            if args.sysctl_takeover:
+                observed = json.loads(wait_guest('cat /root/dvt-evidence/takeover-contract.json'))
+                verify_takeover_contract(args, observed)
+                (evidence / 'takeover-contract.json').write_text(json.dumps(observed, indent=2))
         except (subprocess.CalledProcessError, subprocess.TimeoutExpired):
             print(path.read_text(errors='replace'), flush=True)
             raise

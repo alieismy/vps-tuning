@@ -2,6 +2,42 @@
 
 当前正式版 `v0.3.1` 的准确工程、代表主机灰度与公开发布证据见下方记录。[v0.3.1-rc.1](releases/v0.3.1-rc.1.md#验证状态) 和 [v0.3.0](#stable-030-public-release) 的历史证据继续绑定各自版本，不互相替代。
 
+<a id="external-sysctl-032-matrix-preparation"></a>
+
+## 0.3.2-rc.1 的 25 场景入口准备（2026-12-07，生命周期待 CI）
+
+用户批准按 25 个场景补齐入口、矩阵、必要断言和本地检查，包含 Ubuntu `0.3.1` 固定旧版恢复退出后新装。本轮基于本地提交 `9dbcdf1738e74173c306e6ccd7be0f4767de13ae`；仅修改测试、workflow 和验证记录。运行清单仍为 `854a2a165add42232c5fa9f953cd54d6bbf6ca009567633b6e73511f6e6d33de`，25 项运行资产及安装器均未改动。下表是待执行门禁，不是 25 项通过回执。
+
+| 组别 | 准确组合 | 数量与当前状态 |
+|---|---|---|
+| 普通新装 | Debian 12/13、Ubuntu 24.04/26.04 各 amd64/arm64 adaptive；另 Debian 13/amd64 legacy 1C1G | 9；入口已核对，生命周期待 CI |
+| Debian 来源迁移 | Debian 13/amd64/legacy：`0.2.0-rc.4`、`0.2.0-rc.5`、`0.3.0-rc.2`、`0.3.0`、`0.3.1-rc.1`、`0.3.1`；Debian 12/amd64/legacy：`0.2.0-rc.5`；Debian 13/amd64/adaptive 无 swap：`0.2.0-rc.4`、`0.3.0` | 9；入口已核对，生命周期待 CI |
+| Ubuntu 旧版退出后新装 | Ubuntu 24.04/amd64/adaptive：`0.3.0-rc.2`、`0.3.0`、`0.3.1-rc.1`、`0.3.1`；Ubuntu 26.04/arm64/adaptive：`0.3.0-rc.2` | 5；入口已核对，生命周期待 CI；不提供 Ubuntu checkpoint |
+| 有限外部 sysctl 接管 | Debian 13/amd64/legacy 1C1G，显式 `ENABLE_SWAP=1 SWAP_MB=1024`；Debian 13/arm64/adaptive，显式 `ENABLE_SWAP=0` | 2；入口已核对，准确制品正常接管生命周期待 CI |
+
+执行入口为 [平台 workflow](../.github/workflows/platform-lifecycle.yml) 和 [VM runner](../tests/platform-vm.py)。ARM 组合沿用原生 ARM runner；public-release 和 frozen-stable020-exit 两个专用模式保持独立，不计入 25 场景。没有扩展为来源×平台×资源全排列，也没有新增旧 schema 3、跨 OS/profile 或冻结 `0.2.0` 直接迁移承诺。
+
+本轮新增或强化的门禁：
+
+- 普通新装及 Ubuntu 新装目标在 apply、重启后均要求 schema 4、准确当前版本、`external_sysctl_takeover` 字段存在且严格为 null；旧来源状态不强加新字段。
+- 接管 guest 核对实际 OS/架构/profile，逐阶段核对持久状态与 runner 回执；amd64 要求真实活动的 1 GiB 项目 swap、文件属性/device/inode 与 fstab 登记一致，ARM 要求无项目或其他活动 swap。保留原件及发行版基线完整性、非受管哨兵、重复 apply、500→600→500 重配置、两次真实重启和 rollback 后清理断言。
+- [工程 CI](../.github/workflows/shellcheck.yml) 在完整静态入口前根据既有 [来源 pins](../tests/migration-sources.json) 准备六个固定 tag，获取或解析失败即停止；旧消费者测试继续校验准确清单/资产，不接受缺 tag 导致的静默跳过。原有 root 恢复检查另加入接管核心和生命周期模块。
+
+本地检查结果：
+
+| 检查 | 证据与限制 |
+|---|---|
+| workflow 矩阵与固定来源 | 从实际 YAML 展开并校验 25 个命令，数量为 9/9/5/2，无重复，均通过实际 runner 参数解析；六个本地来源 tag 的 installer/manifest 与既有 pins 匹配；两个 workflow 共 18 个 shell 命令块通过 Bash 语法检查。固定 tag 准备代码仅编译检查，本轮未联网 fetch 或触发 CI；未运行 actionlint。 |
+| 接管入口回归 | 最终测试文件 11 项通过，零跳过（2.114 秒），包含两种允许组合、14 种拒绝组合、模式互斥、每阶段实际命令、回执严格类型/字段校验、Ubuntu 0.3.1 来源与既有 dispatch；执行 guest 纯参数段 8 个子场景及实际 jq 状态表达式 18 个子场景。 |
+| 新装与 Ubuntu 状态断言 | 提取实际 guest 表达式验证 21 个子场景：四个目标断言各含合法 null、字段缺失、对象、错误版本和错误 schema；另确认真实 0.3.1 来源缺少新字段仍合法。这是断言反例验证，不是 guest 生命周期执行。 |
+| ShellCheck 与脚本语法 | 修改的三个 guest 使用 ShellCheck 0.11.0、Bash `-n` 检查通过；runner 与回归模块编译检查通过。 |
+| 完整本地静态入口 | 原样执行 `bash tests/static-check.sh`，完整退出 0：360 项 unittest（872.920 秒，24 项 Windows 平台条件跳过），controller 与 10 个生成脚本的全部既有语法/fixture 检查通过。本轮没有移除 discovery 或删减入口；完整运行启动后又将拒绝组合测试的预期集合改为独立常量，最终文件以单独 11 项零跳过复验补齐，不将两个时点写成同一次测试。此结果不替代 Linux/root/PTY/原生 tc 门禁。 |
+| 既有实验工具入口 | `bash experiments/htb-aggregate/tests/static-check.sh` 完整退出 0；无新增公网流量或性能试验。 |
+
+完整证据保留在忽略目录 `.tmp/local/matrix-032-20261207/`，断言反例另见 `.tmp/local/sysctl-testplan-032/guest-state-assertions.json`。旧的最终制品重配置中断恢复证据继续见[修复验证](#external-sysctl-032-review-fixes)，本轮没有重复启动客体，也没有将旧 `9dd3...` 正常接管或 `d8bf...` 来源迁移结果改记为 `854a...`。
+
+准备结果须在推送前报告；本轮未提交、推送、创建 tag、发布或连接真实 VPS。完整 Linux/root/原生 ARM 工程结果和上述 25 场景仍待 CI，不能标记为通过。安装器继续保持本地候选限制；在线安装器、固定公开路径和发布后资产回验属于后续发布准备，不包含在本轮测试入口授权中。
+
 <a id="external-sysctl-032-review-fixes"></a>
 
 ## 0.3.2-rc.1 评审修复验证（2026-12-06，本轮本地门禁完成）
