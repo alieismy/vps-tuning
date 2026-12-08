@@ -597,7 +597,7 @@ check_preflight_state() {
 }
 
 report_sysctl_conflicts() {
-  local key file found=0 escaped canonical managed_canonical provider_file expected count
+  local key file found=0 escaped canonical managed_canonical provider_file expected count declaration token normalized
   local -a files=()
   declare -A seen=()
 
@@ -618,13 +618,27 @@ report_sysctl_conflicts() {
     seen["$canonical"]=1
     for key in "${PROFILE_SYSCTL_KEYS[@]}"; do
       escaped="${key//./\\.}"
-      if grep -Eq "^[[:space:]]*${escaped}[[:space:]]*=" "$file"; then
+      count=0
+      while IFS= read -r declaration || [ -n "$declaration" ]; do
+        [[ "$declaration" = *'='* ]] || continue
+        token="${declaration%%=*}"
+        token="${token#"${token%%[![:space:]]*}"}"
+        token="${token%%[[:space:]]*}"
+        case "$token" in '' | \#* | \;*) continue ;; esac
+        normalized="${token#-}"
+        while [[ "$normalized" = /* ]]; do normalized="${normalized#/}"; done
+        normalized="${normalized//\//.}"
+        while [[ "$normalized" = *..* ]]; do normalized="${normalized//../.}"; done
+        # RHS 保持 glob 模式，识别会命中受管键的括号、星号和问号声明。
+        # shellcheck disable=SC2053
+        if [[ "$key" = $normalized ]]; then count=$((count + 1)); fi
+      done <"$file"
+      if [ "$count" -gt 0 ]; then
         expected=''
         case "$key" in
           net.core.default_qdisc) expected='fq' ;;
           net.ipv4.tcp_congestion_control) expected='bbr' ;;
         esac
-        count="$(grep -Ec "^[[:space:]]*${escaped}[[:space:]]*=" "$file")"
         if [ "$file" = "$provider_file" ] && [ -n "$expected" ] && [ "$count" -eq 1 ] &&
           [ ! -L "$file" ] && [ "$(stat -c '%u' "$file" 2>/dev/null || true)" = '0' ] &&
           grep -Eq "^[[:space:]]*${escaped}[[:space:]]*=[[:space:]]*${expected}[[:space:]]*$" "$file"; then
@@ -1596,12 +1610,12 @@ external_sysctl_register_swap() {
 }
 
 external_sysctl_reconcile_swap() {
-  local swaps tmp SWAP_MB references
+  local swaps tmp references
   jq -e '.swap.creation_pending == true' "$STATE_FILE" >/dev/null || return 0
   [ "$(state_get '.swap.path')" = "$SWAP_FILE" ] || return 1
   swaps="$(swapon --show=NAME --noheadings)" || return 1
   if awk '{$1=$1;print}' <<<"$swaps" | grep -Fx -- "$SWAP_FILE" >/dev/null; then return 1; fi
-  # 登记的空文件尚未分配/初始化/激活；未知内容不提升为项目所有权。
+  # 创建意图不能证明 inode 归属：排他创建可能败给其他 root 进程。
   references="$(awk -v path="$SWAP_FILE" '
     /^[[:space:]]*#/ {next}
     {sub(/[[:space:]]+#.*/, "")}
@@ -1609,13 +1623,8 @@ external_sysctl_reconcile_swap() {
   ' "$FSTAB_FILE")" || return 1
   [ -z "$references" ] || return 1
   if [ -e "$SWAP_FILE" ] || [ -L "$SWAP_FILE" ]; then
-    [ -f "$SWAP_FILE" ] && [ ! -L "$SWAP_FILE" ] && [ ! -s "$SWAP_FILE" ] &&
-      [ "$(stat -c '%u:%g:%a:%h' "$SWAP_FILE")" = '0:0:600:1' ] || {
-        error '待登记的 swap 不是预期空文件；保留现场。'; return 1;
-      }
-    SWAP_MB="$(state_get '.swap.size_mib')" || return 1
-    external_sysctl_python sync "$SWAP_FILE" "$(dirname "$SWAP_FILE")" || return 1
-    state_set_swap_created false
+    error 'swap 路径存在但尚未持久登记 inode；即使是 root 空文件也不能证明归属，请保留并人工对账。'
+    return 1
   else
     tmp="$(mktemp "${STATE_FILE}.tmp.XXXXXX")" || return 1
     if ! jq '.swap.creation_pending=false' "$STATE_FILE" >"$tmp" || ! atomic_json_commit "$STATE_FILE" "$tmp"; then
@@ -2248,6 +2257,7 @@ confirm_published_reconfigure_state() {
 
 recover_incomplete_reconfigure() {
   local trigger="${1:-manual-recover}" original_rc="${2:-0}" phase transaction_json stage='metadata-validation'
+  local restored_state_hash restored_backup_hash
   state_exists || { error '没有需要恢复的带宽重配置事务。'; return 1; }
   state_file_is_valid || { error 'state.json 无法通过当前版本校验；拒绝猜测恢复。'; return 1; }
   phase="$(state_get '.state')"
@@ -2297,6 +2307,14 @@ recover_incomplete_reconfigure() {
   stage='restore-state'
   if ! restore_reconfigure_state_backup; then
     error '旧配置验证通过，但无法原子恢复旧 state.json。'
+    if external_sysctl_active && state_file_is_valid &&
+      jq -e '.state == "VERIFIED" and ((.reconfigure? // null) == null)' "$STATE_FILE" >/dev/null &&
+      restored_state_hash="$(sha256sum "$STATE_FILE" | awk '{print $1}')" &&
+      restored_backup_hash="$(sha256sum "$RECONFIGURE_STATE_BACKUP" | awk '{print $1}')" &&
+      [ "$restored_state_hash" = "$restored_backup_hash" ]; then
+      error '旧 VERIFIED 已发布但同步未确认；保留状态及备份，请使用 recover 重试完成确认。'
+      return 1
+    fi
     record_reconfigure_recovery_failure "$transaction_json" "$trigger" "$original_rc" "$stage"
     return 1
   fi
@@ -2489,6 +2507,25 @@ purge_owned_swap() {
   fi
   rm -f -- "$SWAP_FILE" || return 1
   if external_sysctl_active; then external_sysctl_python sync "$(dirname "$SWAP_FILE")" || return 1; fi
+}
+
+cleanup_uninitialized_owned_swap() {
+  # 只有已持久登记身份的空文件可自动清理；已初始化 swap 保持既有保留契约。
+  jq -e '.swap.created_by_script == true and .swap.active == false and .swap.fstab_entry_created == false' \
+    "$STATE_FILE" >/dev/null || return 0
+  [ -f "$SWAP_FILE" ] && [ ! -L "$SWAP_FILE" ] && [ ! -s "$SWAP_FILE" ] || return 0
+  local swaps references
+  swaps="$(swapon --show=NAME --noheadings)" || return 1
+  if awk '{$1=$1;print}' <<<"$swaps" | grep -Fx -- "$SWAP_FILE" >/dev/null; then
+    error '登记的未初始化 swap 被实际激活；保留现场。'; return 1
+  fi
+  references="$(awk -v path="$SWAP_FILE" '
+    /^[[:space:]]*#/ {next}
+    {sub(/[[:space:]]+#.*/, "")}
+    $1 == path || $2 == path {print "referenced"}
+  ' "$FSTAB_FILE")" || return 1
+  [ -z "$references" ] || { error '未初始化 swap 存在 fstab 引用；保留现场。'; return 1; }
+  purge_owned_swap
 }
 
 sysctl_defined_elsewhere() {
@@ -2824,7 +2861,7 @@ remove_managed_state() {
 }
 
 rollback_internal() {
-  local force_purge="$1" path failures=0 phase
+  local force_purge="$1" path failures=0 phase child_phase
   validate_state_file || return 1
   phase="$(state_get '.state')"
   if [ "$phase" = 'RECONFIGURING' ] || jq -e '.reconfigure | type == "object"' "$STATE_FILE" >/dev/null 2>&1; then
@@ -2866,15 +2903,24 @@ rollback_internal() {
     PREPARED | ROLLBACK_PENDING | DEGRADED)
       if rollback_already_restored; then
         if external_sysctl_active; then
+          child_phase="$(state_get '.external_sysctl_takeover.phase')" || return 1
           external_sysctl_python restore "$STATE_FILE" || return 1
           external_sysctl_python restored "$STATE_FILE" || return 1
           for path in "$SYSCTL_FILE" "$JOURNAL_FILE" "$FQ_HELPER" "$FQ_SERVICE" "$XUI_DROPIN"; do
             [ ! -d "$(dirname "$path")" ] || external_sysctl_python sync "$(dirname "$path")" || return 1
           done
+          case "$child_phase" in RESTORE_PENDING | RESTORED)
+            systemctl daemon-reload || return 1
+            systemctl try-restart systemd-journald.service >/dev/null 2>&1 || return 1 ;;
+          esac
         fi
         remove_managed_state || return 1
         info "状态 ${phase} 未检测到仍生效的项目配置；已清理残留事务状态。"
         return 0
+      fi
+      if [ "$phase" = PREPARED ] && external_sysctl_active; then
+        error 'PREPARED 尚未写入系统，但原基线已不匹配；禁止写回快照，请保留材料并检查外部变化。'
+        return 1
       fi
       ;;
   esac
@@ -2948,8 +2994,14 @@ rollback_internal() {
     error '回滚步骤失败：sysctl 读回值与原始快照不一致。'
     failures=$((failures + 1))
   fi
-  systemctl try-restart systemd-journald.service >/dev/null 2>&1 || true
-  if [ "$force_purge" = '1' ] || [ "$PURGE_CREATED_SWAP" = '1' ]; then
+  if ! systemctl try-restart systemd-journald.service >/dev/null 2>&1 && external_sysctl_active; then
+    error '回滚步骤失败：systemd-journald 重启未完成。'
+    failures=$((failures + 1))
+  fi
+  if external_sysctl_active && ! cleanup_uninitialized_owned_swap; then
+    error '回滚步骤失败：无法安全清理未初始化的已登记 swap。'
+    failures=$((failures + 1))
+  elif [ "$force_purge" = '1' ] || [ "$PURGE_CREATED_SWAP" = '1' ]; then
     if ! purge_owned_swap; then
       error '回滚步骤失败：无法安全清理脚本创建的 swap。'
       failures=$((failures + 1))

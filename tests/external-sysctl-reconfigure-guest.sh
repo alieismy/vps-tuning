@@ -260,6 +260,18 @@ snapshot blocked-after
 for part in runtime unmanaged qdisc files identities service; do
   cmp "$evidence/blocked-before/$part.json" "$evidence/blocked-after/$part.json"
 done
+# 拒绝会记录 DEGRADED 和更新时间；其他状态字段及恢复责任必须不变。
+/usr/bin/python3 - "$evidence" <<'PY'
+import json,pathlib,sys
+base=pathlib.Path(sys.argv[1])
+before=json.loads((base/'blocked-before/state.json').read_text())
+after=json.loads((base/'blocked-after/state.json').read_text())
+assert before.pop('state')=='RECONFIGURING'
+assert after.pop('state')=='DEGRADED'
+before['timestamps'].pop('last_update')
+after['timestamps'].pop('last_update')
+assert before==after, 'guard refusal changed unrelated state or recovery responsibility'
+PY
 assert_responsibility
 [ -f "$competitor" ] && [ ! -L "$competitor" ] || exit 1
 [ "$(sha256sum "$competitor" | awk '{print $1}')" = "$competitor_hash" ]
@@ -281,4 +293,4 @@ cmp "$evidence/before/qdisc.json" "$evidence/rollback/qdisc.json"
 assert_baseline_unchanged
 require_absent /var/lib/proxy-vps-tuning /swapfile-proxy
 cat /proc/sys/kernel/random/boot_id >"$evidence/rollback-boot-before"
-printf 'PASS SIGKILL durable reconfigure, competing source zero-write refusal and successful recover/rollback\n'
+printf 'PASS SIGKILL durable reconfigure, competing source refusal without system changes and successful recover/rollback\n'

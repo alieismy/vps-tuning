@@ -121,7 +121,7 @@ class PlatformVMTakeoverMode(unittest.TestCase):
     @unittest.skipUnless(shutil.which('bash'), 'requires Bash for argument-only guest prefix')
     def test_guest_prefix_accepts_only_approved_explicit_swap_contracts(self):
         # 只执行 cd/系统识别之前的纯参数段，不读写任何客体路径。
-        prefix = (ROOT / 'tests/external-sysctl-guest.sh').read_text().split('cd /root/dvt-bundle', 1)[0]
+        prefix = (ROOT / 'tests/external-sysctl-guest.sh').read_text(encoding='utf-8').split('cd /root/dvt-bundle', 1)[0]
         for arch, resource, swap, size, expected in (
                 ('amd64', 'legacy', '1', '1024', 0), ('arm64', 'adaptive', '0', None, 0),
                 ('amd64', 'adaptive', '0', None, 2), ('arm64', 'legacy', '1', '1024', 2),
@@ -140,7 +140,7 @@ class PlatformVMTakeoverMode(unittest.TestCase):
 
     @unittest.skipUnless(shutil.which('jq'), 'requires jq for real guest state filter')
     def test_guest_state_filter_rejects_wrong_version_profile_architecture_and_phase(self):
-        source = (ROOT / 'tests/external-sysctl-guest.sh').read_text()
+        source = (ROOT / 'tests/external-sysctl-guest.sh').read_text(encoding='utf-8')
         expression = re.search(r'--argjson port "\$port" \'(.*?)\' "\$state"', source, re.S)[1]
         for arch, profile in [('x86_64', 'debian13-1c1g'), ('aarch64', 'debian13-adaptive')]:
             good = {'schema_version': 4, 'script_version': '0.3.2-rc.1', 'state': 'VERIFIED',

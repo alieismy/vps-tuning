@@ -2,6 +2,17 @@
 
 当前正式版 `v0.3.1` 的准确工程、代表主机灰度与公开发布证据见下方记录。[v0.3.1-rc.1](releases/v0.3.1-rc.1.md#验证状态) 和 [v0.3.0](#stable-030-public-release) 的历史证据继续绑定各自版本，不互相替代。
 
+<a id="release-032-final-recovery-validation"></a>
+## 0.3.2-rc.1 恢复边界修复与重新冻结（2026-12-08）
+
+启动修正 `9fa2e93` 的工程 push/PR 检查已通过；该提交的平台矩阵仍在运行。随后核实 PR 反馈，修复 PREPARED 基线变化时的写回、未登记 swap inode 的错误归属、已登记空 swap 的清理、快捷恢复的服务完成确认、旧 VERIFIED 恢复后同步失败的重试，以及 restore 临时文件已经消失时的目录同步。拒绝清理后不得继续 forced purge。父目录默认 ACL 在计划阶段拒绝；常规 preflight、接管与旧状态退出检查均识别命中受管键的 slash/glob 声明，非受管定义继续保留。
+
+交互确认遇到 EOF 不接受残留的 y/yes，取消接管选择保留原 preflight 失败码。取证搬移失败时恢复原 backing 链；COMPLETED 仅在最终归档与关机成功后写入。否定断言改为显式失败，未放宽原条件。实机拒绝探针允许预期的 RECONFIGURING→DEGRADED 与更新时间变化，逐字段禁止其他状态变化；系统文件和运行值仍须保持。
+
+本地验证：engine 61 项通过（Windows 跳过 7 项 Linux 能力检查），migration 21 项通过（Windows 跳过 6），lifecycle 36 项全通过后追加 forced-purge 反例先红后绿，最终共 37 项；controller 22 项、平台取证 20 项均通过。profile recovery 25 项通过（Windows 跳过 1）。新增 Linux ACL 用例、最终统一源码与完整生命周期由新 CI 验证，不能用 Windows 结果替代。
+
+新的 SHA256SUMS 摘要为 `b938562426978ec81e1b7ff3793f7a24311f77f4843c3195ea1cc1b26c58a702`，install.sh 为 `03d6cbd2f1fd1df7e20d504c4d4d5204e2d3387ace32952f1579dc2d7a28fed5`。下方 `2749483` 的运行证据仍属于历史冻结点；新字节的完整工程、25 场景、指定 VPS 隔离恢复补测均待完成，当前不构成合并或发布通过。
+
 <a id="release-032-arm-boot-validation"></a>
 
 ## Ubuntu 26.04 ARM 启动修正候选（2026-12-08）
@@ -40,7 +51,7 @@ attempt 2 仅复验上述两项，最终为 **24/25，工作流仍失败**：新
 
 使用用户指定测试 VPS，在 Debian 13/amd64、1 vCPU/1024 MiB 的 QEMU TCG guest 内组合现有 `tests/platform-vm.py --sysctl-takeover` 和 `tests/external-sysctl-reconfigure-guest.sh` 入口。36 项仓库输入与受测 Git blob 逐字节一致，另有一个临时组合脚本；上传后全部 37 项摘要再次核对。最终 SHA256SUMS 摘要仍为 `b2eda7d8eae7460cc079fbeed7f8031779c4dfe781294ec15bc605cf593d3170`。初始就绪 1500 秒、各阶段及重启就绪 600 秒保持不变。
 
-首次组合补测在故障注入前被隔离授权标记检查拒绝，原因是新入口遗漏了旧本地入口的准备步骤；没有执行强杀。失败归档、完整磁盘及退出码 1 保留，宿主临时 swap 已移除。补齐显式隔离标记后，第二次从新 guest 执行原保护检查，正常接管、两次重启及回滚完成；随后真实 SIGKILL 返回 137，竞争配置下 recover 返回 6 且前后状态零写入对比通过，移除测试竞争文件后 recover/verify/rollback 成功。即时回滚的 17 项 sysctl、非受管值及 qdisc 与原基线相等，额外一次实际重启后 fixture 的恢复与清理检查通过。两层成功标记齐全，整个运行器退出码 0。
+首次组合补测在故障注入前被隔离授权标记检查拒绝，原因是新入口遗漏了旧本地入口的准备步骤；没有执行强杀。失败归档、完整磁盘及退出码 1 保留，宿主临时 swap 已移除。补齐显式隔离标记后，第二次从新 guest 执行原保护检查，正常接管、两次重启及回滚完成；随后真实 SIGKILL 返回 137，竞争配置下 recover 返回 6，运行值、非受管值、qdisc、文件、身份及服务对比不变；后续回读两份 state.json 确认仅 RECONFIGURING→DEGRADED 和 last_update 改变，其他状态字段及恢复责任一致，移除测试竞争文件后 recover/verify/rollback 成功。即时回滚的 17 项 sysctl、非受管值及 qdisc 与原基线相等，额外一次实际重启后 fixture 的恢复与清理检查通过。两层成功标记齐全，整个运行器退出码 0。
 
 成功诊断归档 212175 字节，SHA-256 `a07c7febc3d4e3e5ae1a22cabaeabc696d4ab0e916de09292a1e5c580f254700`；本地回读核对了固定输入、两个不同恢复 boot ID、17 项恢复值和 SIGKILL 退出码。原件及回执位于 `.tmp/local/release-032-rc1-20261208/reconfigure-attempt-2-diagnostics.zip` 和 `reconfigure-audit.json`。宿主 3 GiB 临时 swap 已移除，测试前后现有服务的状态与主 PID 一致；QEMU 依赖保留用于后续隔离测试。没有对宿主执行 DVT apply 或重启，也不据此宣称生产代理业务或 ARM 启动问题已通过。
 

@@ -80,7 +80,10 @@ PROXY_SERVICE_UNITS_INPUT='x-ui.service xray.service'
 external_sysctl_context >"$test_root/explicit.json"
 jq -e '.apply_intent.proxy_units_explicit==false' "$test_root/implicit.json" >/dev/null
 jq -e '.apply_intent.proxy_units_explicit==true' "$test_root/explicit.json" >/dev/null
-jq -e -s '.[0].apply_intent.proxy_units==.[1].apply_intent.proxy_units' "$test_root/implicit.json" "$test_root/explicit.json" >/dev/null
+jq -e '.apply_intent.proxy_units==["x-ui.service","xray.service"]' "$test_root/implicit.json" "$test_root/explicit.json" >/dev/null
+PROXY_SERVICE_UNITS_INPUT='sing-box.service'
+external_sysctl_context >"$test_root/override.json"
+jq -e '.apply_intent.proxy_units_explicit==true and .apply_intent.proxy_units==["sing-box.service"]' "$test_root/override.json" >/dev/null
 ''')
 
     def test_fstab_without_final_newline_adds_standalone_entry(self):
@@ -400,7 +403,7 @@ for path in "${STATE_DIR}.init."*; do [ ! -d "$path" ] || stage="$path"; done
 APPLY_ACTIVE=1
 result=0; (apply_failure_handler 79) > "$test_root/handler.out" 2>&1 || result=$?
 [ "$result" = 79 ]
-! grep -Fq '不完整状态已清理' "$test_root/handler.out"
+if grep -Fq '不完整状态已清理' "$test_root/handler.out"; then exit 1; fi
 grep -Fq "$stage" "$test_root/handler.out"
 [ -d "$stage" ]
 ''')
@@ -420,7 +423,7 @@ result=0; qdisc_counter_snapshot "$test_root/ifaces" > "$test_root/sample" || re
 grep -Fq 'eth0.root.fq.0:.bytes' "$test_root/sample"
 grep -Fq 'eth1.root.fq.0:.bytes' "$test_root/sample"
 ''' if failure == 'none' else '''[ "$result" -ne 0 ]
-! grep -Fq 'eth1.' "$test_root/sample"
+if grep -Fq 'eth1.' "$test_root/sample"; then exit 1; fi
 '''))
 
 

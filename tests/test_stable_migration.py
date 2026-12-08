@@ -149,7 +149,14 @@ register() {
   jq -n --arg path "$backup" --arg hash "$digest" '{provider_sysctl_transfer:{required:true,source_path:"/etc/sysctl.conf",backup_path:$path,state:"TRANSFERRED",original_uid:0,original_sha256:$hash,backup_sha256:$hash,keys:[{key:"net.core.default_qdisc",value:"fq"},{key:"net.ipv4.tcp_congestion_control",value:"bbr"}]}}' >"$STATE_FILE"
 }
 register; validate_restored_sysctl_ownership
-for extra in 'vm.swappiness = 15' 'net/ipv4/tcp_rmem = 1 2 3' '-vm.swappiness = 15' 'net.ipv4.tcp_* = 1' 'net.core.default_qdisc = fq'; do
+for extra in 'kernel.* = -1' '[k]ernel.panic = -1' 'net.ipv6.conf.*.accept_ra = 2'; do
+  printf 'net.core.default_qdisc = fq\nnet.ipv4.tcp_congestion_control = bbr\n%s\n' "$extra" >"$backup"
+  register
+  before="$(sha256sum "$STATE_FILE" "$backup")"
+  validate_restored_sysctl_ownership
+  [ "$(sha256sum "$STATE_FILE" "$backup")" = "$before" ]
+done
+for extra in 'vm.swappiness = 15' 'net/ipv4/tcp_rmem = 1 2 3' '/vm/swappiness = 15' 'vm//swappiness = 15' 'vm..swappiness = 15' '-vm.swappiness = 15' 'net.ipv4.tcp_* = 1' '[v]m.swappiness = 15' '?m.swappiness = 15' '[!n]m.swappiness = 15' '* = 15' '[n]et.ipv4.tcp_rmem = 1 2 3' 'net.core.default_qdisc = fq'; do
   printf 'net.core.default_qdisc = fq\nnet.ipv4.tcp_congestion_control = bbr\n%s\n' "$extra" >"$backup"
   register
   before="$(sha256sum "$STATE_FILE" "$backup")"

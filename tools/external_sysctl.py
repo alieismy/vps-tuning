@@ -179,6 +179,8 @@ class Takeover:
     def read_source(self, logical, *, max_bytes=1048576):
         path = self.source_path(logical)
         metadata = self.metadata(path)
+        require("system.posix_acl_default" not in os.listxattr(path.parent, follow_symlinks=False),
+                "source directory default ACL is unsupported")
         require(metadata["size"] <= max_bytes,
                 "source exceeds 1 MiB" if max_bytes == 1048576 else "source exceeds registered transformation size")
         data = path.read_bytes()
@@ -195,7 +197,7 @@ class Takeover:
             if not stripped or stripped.startswith(("#", ";")):
                 continue
             token = re.split(r"[\s=]", stripped, maxsplit=1)[0]
-            normalized = token.lstrip("-").replace("/", ".")
+            normalized = re.sub(r"[./]+", ".", token.lstrip("-/"))
             relevant = [key for key in KEYS if fnmatch.fnmatchcase(key, normalized)]
             require(token and re.fullmatch(r"[-A-Za-z0-9_./*?\[\]!]+", token), "unrecognized sysctl syntax")
             if not relevant:
@@ -525,7 +527,7 @@ class Takeover:
             path = self.path(pending["path"])
             if path.exists():
                 path.unlink()
-                fsync_path(path.parent)
+            fsync_path(path.parent)
             # 旧意图先清除；不让第二条随机路径覆盖尚未对账的证据。
             e["pending_file"] = None
         desired = e["transferred_sha256" if purpose == "transfer" else "original_sha256"]

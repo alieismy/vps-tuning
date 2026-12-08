@@ -15,7 +15,7 @@ class TakeoverGuestCleanup(unittest.TestCase):
     source = ROOT / 'tests/external-sysctl-guest.sh'
 
     def exercise(self, leftover):
-        function = re.search(r'^assert_clean\(\) \{.*?^\}', self.source.read_text(), re.M | re.S)[0]
+        function = re.search(r'^assert_clean\(\) \{.*?^\}', self.source.read_text(encoding='utf-8'), re.M | re.S)[0]
         scratch = ROOT / '.tmp/local/guest-cleanup-tests'
         scratch.mkdir(parents=True, exist_ok=True)
         with tempfile.TemporaryDirectory(dir=scratch) as directory:

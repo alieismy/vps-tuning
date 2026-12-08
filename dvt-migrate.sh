@@ -135,7 +135,9 @@ run_profile_clean() {
 }
 
 validate_restored_sysctl_ownership() {
-  local backup expected keys directory
+  local backup expected keys directory line lhs normalized value key matched bad=0
+  local -a managed_keys=()
+  local -A seen=()
   # 当前落盘冲突由目标 preflight 检查；这里补查旧 rollback 将重新带回的内容。
   # 不把来源恢复材料交给目标 apply，也不从 checkpoint 继承接管授权。
   jq -e '(has("external_sysctl_takeover") | not)' "$STATE_FILE" >/dev/null ||
@@ -166,23 +168,36 @@ validate_restored_sysctl_ownership() {
   keys="$(sed -n '/^PROFILE_SYSCTL_KEYS=(/,/^)/p' "$target_profile" | sed '1d;$d' | awk '{$1=$1;print}')"
   # 保守预测：恢复原件中的受管定义只允许既有的严格 fq/bbr 窄例外。
   # 无法可靠解释的 net/vm 语法直接停止，不先退出来源再要求人工编辑。
-  awk -v managed="$keys" '
-    BEGIN {n=split(managed, a, "\n"); for(i=1;i<=n;i++) own[a[i]]=1}
-    /^[[:space:]]*([#;]|$)/ {next}
-    {
-      line=$0; sub(/^[[:space:]]*/, "", line)
-      if (line !~ /=/) {if(line ~ /^-?(net|vm)[.\/]/) bad=1; next}
-      lhs=line; sub(/[[:space:]]*=.*/, "", lhs)
-      normalized=lhs; sub(/^-/, "", normalized); gsub(/\//, ".", normalized)
-      if(normalized ~ /[\*?\[\]]/ && normalized ~ /^(net|vm)[.]/) {bad=1; next}
-      if(!(normalized in own)) next
-      value=line; sub(/^[^=]*=[[:space:]]*/, "", value); sub(/[[:space:]]*$/, "", value)
-      if(lhs!=normalized || ++seen[normalized]>1) bad=1
-      if(!((normalized=="net.core.default_qdisc" && value=="fq") ||
-           (normalized=="net.ipv4.tcp_congestion_control" && value=="bbr"))) bad=1
-    }
-    END {exit bad?1:0}
-  ' "$backup" || die '来源退出将恢复需要新接管或无法解释的 sysctl 定义；未执行来源回滚。'
+  mapfile -t managed_keys <<<"$keys"
+  while IFS= read -r line || [ -n "$line" ]; do
+    line="${line#"${line%%[![:space:]]*}"}"
+    case "$line" in '' | \#* | \;*) continue ;; esac
+    if [[ "$line" != *'='* ]]; then
+      if [[ "$line" =~ ^-?(net|vm)[./] ]]; then bad=1; fi
+      continue
+    fi
+    lhs="${line%%=*}"; lhs="${lhs%"${lhs##*[![:space:]]}"}"
+    normalized="${lhs#-}"
+    while [[ "$normalized" = /* ]]; do normalized="${normalized#/}"; done
+    normalized="${normalized//\//.}"
+    while [[ "$normalized" = *..* ]]; do normalized="${normalized//../.}"; done
+    matched=0
+    for key in "${managed_keys[@]}"; do
+      # 使用 Bash 的 glob 语义，只拒绝会命中受管键的模式；无关 kernel.* 原样保留。
+      # shellcheck disable=SC2053
+      if [[ "$key" = $normalized ]]; then matched=1; break; fi
+    done
+    [ "$matched" = 1 ] || continue
+    if [ "$lhs" != "$key" ] || [ -n "${seen[$key]:-}" ]; then bad=1; fi
+    seen["$key"]=1
+    value="${line#*=}"; value="${value#"${value%%[![:space:]]*}"}"
+    value="${value%"${value##*[![:space:]]}"}"
+    case "$key:$value" in
+      net.core.default_qdisc:fq | net.ipv4.tcp_congestion_control:bbr) ;;
+      *) bad=1 ;;
+    esac
+  done <"$backup"
+  [ "$bad" = 0 ] || die '来源退出将恢复需要新接管或无法解释的 sysctl 定义；未执行来源回滚。'
 }
 
 validate_swap_recreation_plan() {

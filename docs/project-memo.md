@@ -12,6 +12,14 @@
 
 阅读说明：各轮记录按新到旧排列，同日记录也按此顺序接续；“尚未迁移”“待验收”“未提交”等表述描述该轮结束时的状态。当前状态以顶部阶段说明及最新相关记录为准，后继完成记录补充历史结果，不改写原始执行证据。
 
+## 0.3.2-rc.1 恢复边界修复后重新验证：2026-12-08
+
+Ubuntu 26.04 ARM 启动候选 `9fa2e93` 的工程 push/PR 检查通过，平台仍在执行。合并前核实恢复、归属和拒绝路径反馈，完成最小修复与针对性反例；已登记空 swap 与未知 inode 分别处理，清理拒绝不再被 forced purge 绕过，PREPARED 外部变化保持现场，服务与目录同步成功前保留恢复材料。10 个 profile、manifest 和 installer 已同步生成，固定摘要及本地测试范围见[重新冻结记录](validation.md#release-032-final-recovery-validation)。
+
+旧实机拒绝记录已纠正：系统资源未变，但状态合法记录 DEGRADED 和更新时间，不能描述为整个 state.json 零写入。对应 guest 断言逐字段核对该窄变化。旧完整测试只证明旧冻结字节；本轮新制品继续执行完整 CI 和指定 VPS 隔离恢复，不继承旧结论。
+
+当前成熟度为“恢复边界本地回归通过、最终运行门禁待完成”。无新增产品功能延期事项；创建 swap 后尚未登记 inode 的崩溃窗口明确保留为人工对账边界。尚未合并、tag 或发布；用户已授权的 v0.3.2-rc.1 Pre-release 继续以原门禁通过为前提，v0.3.1 Latest 保持不变。
+
 ## Ubuntu 26.04 ARM 启动修正候选：2026-12-08
 
 继续使用已保留的失败磁盘和日志，确认系统 BOOT/UEFI 设备期限先于 root udevd ready 触发，项目代码尚未执行。副本对照排除了单线程 TCG、具名 CPU 和关闭 SVE/SME 方案；仅关闭 max 的 PAuth 模拟时，udevd ready 从约 141 秒提前到 101 秒，BOOT/UEFI 于 134 秒前挂载，ssh active 且 failed unit 为 0。诊断未观察到 cloud-ready 标记，不作为完整生命周期通过。具体时序、证据摘要和边界见[启动修正候选](validation.md#release-032-arm-boot-validation)。
@@ -22,7 +30,7 @@
 
 工程 push/PR 检查在 `2861270` 通过，运行资产与冻结点 `2749483` 一致；root Linux 专项共 152 项无跳过。最终平台首轮 23/25、唯一一次两项定向复验后 **24/25，工作流仍失败**。原目标 Ubuntu 26.04 ARM 新装生命周期已通过；固定旧版退出后新装场景在初始启动、项目 apply 执行前进入 emergency mode，原 1500 秒就绪门禁失败。27 份不同 ID 原件已核验，三份完整失败磁盘保存在指定测试主机并通过 qemu-img 检查；未放宽门禁或继续盲目重跑。详见[最终工程与平台记录](validation.md#release-032-review-validation)。
 
-同一最终制品在指定 VPS 的 Debian 13 隔离 guest 完成正常接管/回滚、真实重配置强杀、竞争配置零写入拒绝、recover/verify/rollback 和额外重启，退出码 0；成功归档及 17 项恢复值已回读核对。首次临时组合入口漏建隔离授权标记的失败证据也保留，补齐前置条件后才重新执行；没有更改生产制品或 fixture 断言。临时 3 GiB swap 已移除，宿主现有服务状态与主 PID 未变，未对宿主调优或重启。详见[最终恢复补测](validation.md#release-032-final-reconfigure-validation)。
+同一最终制品在指定 VPS 的 Debian 13 隔离 guest 完成正常接管/回滚、真实重配置强杀、竞争配置拒绝且系统资源不变（状态记录 DEGRADED）、recover/verify/rollback 和额外重启，退出码 0；成功归档及 17 项恢复值已回读核对。首次临时组合入口漏建隔离授权标记的失败证据也保留，补齐前置条件后才重新执行；没有更改生产制品或 fixture 断言。临时 3 GiB swap 已移除，宿主现有服务状态与主 PID 未变，未对宿主调优或重启。详见[最终恢复补测](validation.md#release-032-final-reconfigure-validation)。
 
 当前成熟度为“最终工程与指定恢复用例通过，平台启动门禁未闭合”，PR #59 保持未合并，未创建 tag 或 Release，v0.3.1 仍为 Latest。无新增产品功能延期事项；既有 Ubuntu 26.04 ARM 启动问题继续阻塞合并和预发布，具体根因未确认。下一步须取得该启动失败的可解释修复与原门禁通过证据，随后才能执行已授权的发行；公开 27 项资产和固定 tag 下载回验尚未执行。
 

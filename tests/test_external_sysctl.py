@@ -10,7 +10,9 @@ import importlib.util
 import os
 from pathlib import Path
 import re
+import shutil
 import stat
+import struct
 import subprocess
 import sys
 import tempfile
@@ -159,6 +161,15 @@ class ScannerTests(FilesystemFixture):
             with self.assertRaises(e.Conflict):
                 self.engine.selected(SOURCE, SAMPLE)
 
+    def test_slash_prefixed_competitors_cannot_bypass_inventory(self):
+        for key in ('/vm/swappiness', '//vm/swappiness', 'vm//swappiness', 'vm..swappiness',
+                    '-/vm/swappiness', '/[v]m/swappiness'):
+            self.put('/run/sysctl.d/competitor.conf', (key + ' = 17\n').encode())
+            with self.subTest(key=key), self.assertRaises(e.Conflict):
+                self.engine.selected(SOURCE, SAMPLE)
+        self.put('/run/sysctl.d/competitor.conf', b'kernel/panic = -1\n')
+        self.assertEqual(len(self.engine.selected(SOURCE, SAMPLE)[0]), 3)
+
     def test_inventory_rejects_special_configuration_before_reading_it(self):
         special = self.put('/run/sysctl.d/special.conf', b'')
         real_stat, real_read = Path.stat, Path.read_bytes
@@ -260,6 +271,38 @@ class ScannerTests(FilesystemFixture):
             e.loads('{"phase":"PREPARED","phase":"TRANSFERRED"}')
 
 
+@unittest.skipUnless(shutil.which('bash'), 'requires Bash')
+class ProfileConflictScannerTests(FilesystemFixture):
+    def report(self):
+        template = (ROOT / 'tools/profile-template.sh.in').read_text(encoding='utf-8')
+        function = re.search(r'^report_sysctl_conflicts\(\) \{.*?^\}', template, re.M | re.S)[0]
+        script = ('set -Eeuo pipefail\nSYSCTL_SCAN_ROOT="$FIXTURE/etc"\n'
+            'SYSCTL_FILE="$FIXTURE/etc/sysctl.d/99-bbr-network.conf"\n'
+            'warn() { :; }; error() { :; }; stat() { echo 0; }\n'
+            'PROFILE_SYSCTL_KEYS=(' + ' '.join(e.KEYS) + ')\n' + function + '\nreport_sysctl_conflicts\n')
+        return subprocess.run(['bash'], input=script, text=True, capture_output=True,
+            env={**os.environ, 'FIXTURE': self.root.as_posix()}, timeout=15)
+
+    def test_report_refuses_managed_slash_and_glob_aliases(self):
+        for key in ('vm.swappiness', 'vm/swappiness', '/vm/swappiness', '//vm/swappiness',
+                    'vm//swappiness', 'vm..swappiness',
+                    '-vm.swappiness', '[v]m.swappiness', '/[v]m/swappiness'):
+            self.put('/etc/sysctl.d/competitor.conf', (key + ' = 17\n').encode())
+            result = self.report()
+            with self.subTest(key=key):
+                self.assertEqual(result.returncode, 1, result.stderr)
+        self.put('/etc/sysctl.d/competitor.conf', b'kernel/panic = -1\n')
+        self.assertEqual(self.report().returncode, 0)
+
+    def test_report_preserves_only_exact_dotted_provider_exception(self):
+        for key, expected in (('net.core.default_qdisc', 0), ('net/core/default_qdisc', 1),
+                              ('/net/core/default_qdisc', 1), ('net.[c]ore.default_qdisc', 1)):
+            self.put('/etc/sysctl.conf', (key + ' = fq\n').encode())
+            result = self.report()
+            with self.subTest(key=key):
+                self.assertEqual(result.returncode, expected, result.stderr)
+
+
 @unittest.skipUnless(os.name == 'nt' or (hasattr(os, 'geteuid') and os.geteuid() == 0),
                      'transaction metadata requires Linux root or explicit Windows simulation')
 class TransactionTests(FilesystemFixture):
@@ -290,6 +333,7 @@ class TransactionTests(FilesystemFixture):
             patch.object(e.os, 'fchmod', lambda *args: None, create=True).start()
             patch.object(e.os, 'statvfs', lambda *args: SimpleNamespace(f_flag=0), create=True).start()
             patch.object(e.os, 'ST_RDONLY', 1, create=True).start()
+            patch.object(e.os, 'listxattr', lambda *args, **kwargs: [], create=True).start()
             patch.object(e, 'fsync_path', lambda path: None).start()
 
     def prepared(self):
@@ -306,6 +350,31 @@ class TransactionTests(FilesystemFixture):
     def snapshots(self):
         return {str(path.relative_to(self.root)): path.read_bytes()
                 for path in self.root.rglob('*') if path.is_file()}
+
+    def test_source_directory_default_acl_is_refused_before_preparation(self):
+        parent = self.engine.source_path(SOURCE).parent
+        def attributes(path, **kwargs):
+            return ['system.posix_acl_default'] if Path(path) == parent else []
+        before = self.snapshots()
+        with patch.object(e.os, 'listxattr', side_effect=attributes, create=True):
+            with self.assertRaisesRegex(e.Conflict, 'source directory default ACL'):
+                self.engine.plan(SOURCE, copy.deepcopy(self.context))
+        self.assertEqual(self.snapshots(), before)
+        self.assertIsNone(self.state()['external_sysctl_takeover'])
+        self.assertFalse(self.state_path.with_name('external-sysctl.original').exists())
+
+    def test_source_directory_acl_change_blocks_transfer_and_restore_without_writes(self):
+        self.applying()
+        parent = self.engine.source_path(SOURCE).parent
+        before = self.snapshots()
+        with patch.object(e.os, 'listxattr',
+                          side_effect=lambda path, **kwargs: ['system.posix_acl_default'] if Path(path) == parent else [],
+                          create=True):
+            for purpose in ('transfer', 'restore'):
+                with self.subTest(purpose=purpose), self.assertRaisesRegex(e.Conflict, 'source directory default ACL'):
+                    self.engine.replace_source(self.state_path, purpose)
+                self.assertEqual(self.snapshots(), before)
+        self.assertFalse(list(parent.glob('.dvt-sysctl-*.tmp')))
 
     def test_distribution_baseline_plan_transfer_restore_preserves_package_bytes_and_metadata(self):
         baseline = self.install_baseline()
@@ -796,6 +865,38 @@ class TransactionTests(FilesystemFixture):
         self.assertEqual(source.read_bytes(), SAMPLE)
         self.assertIsNone(self.state()['external_sysctl_takeover']['pending_file'])
 
+    def test_restore_retry_syncs_absent_temp_before_clearing_its_registration(self):
+        self.applying(); self.engine.replace_source(self.state_path, 'transfer')
+        source = self.engine.source_path(SOURCE)
+        transferred = source.read_bytes()
+        real_replace = e.durable_replace
+        def fail_before_rename(temporary, destination):
+            if destination == source:
+                raise Interrupted('restore-before-rename')
+            real_replace(temporary, destination)
+        with patch.object(e, 'durable_replace', side_effect=fail_before_rename), self.assertRaises(Interrupted):
+            self.engine.replace_source(self.state_path, 'restore')
+        registered = self.state()['external_sysctl_takeover']['pending_file']
+        temporary = self.engine.path(registered['path'])
+        self.assertTrue(temporary.exists())
+        real_sync = e.fsync_path
+        def fail_directory_sync(path):
+            if Path(path) == source.parent:
+                raise Interrupted('restore-temp-unlink-not-durable')
+            real_sync(path)
+        with patch.object(e, 'fsync_path', side_effect=fail_directory_sync), self.assertRaises(Interrupted):
+            self.engine.replace_source(self.state_path, 'restore')
+        self.assertFalse(temporary.exists())
+        before = self.state_path.read_bytes()
+        with patch.object(e, 'fsync_path', side_effect=fail_directory_sync), self.assertRaises(Interrupted):
+            self.engine.replace_source(self.state_path, 'restore')
+        self.assertEqual(self.state()['external_sysctl_takeover']['pending_file'], registered)
+        self.assertEqual(self.state_path.read_bytes(), before)
+        self.assertEqual(source.read_bytes(), transferred)
+        self.engine.replace_source(self.state_path, 'restore')
+        self.assertEqual(source.read_bytes(), SAMPLE)
+        self.assertIsNone(self.state()['external_sysctl_takeover']['pending_file'])
+
     def test_restore_rename_failure_preserves_transferred_source_and_can_resume(self):
         self.applying(); self.engine.replace_source(self.state_path, 'transfer')
         transferred = self.engine.source_path(SOURCE).read_bytes()
@@ -836,6 +937,23 @@ class TransactionTests(FilesystemFixture):
 
 @unittest.skipUnless(sys.platform.startswith('linux') and os.geteuid() == 0, 'requires native Linux root metadata')
 class NativeMetadata(FilesystemFixture):
+    def test_native_default_acl_on_source_directory_is_refused_before_plan_writes(self):
+        source = self.engine.source_path(SOURCE)
+        # Linux POSIX ACL xattr，含命名用户，确保新文件会继承扩展 access ACL。
+        entries = ((1, 7, 0xffffffff), (2, 4, 65534), (4, 5, 0xffffffff),
+                   (16, 5, 0xffffffff), (32, 0, 0xffffffff))
+        acl = struct.pack('<I', 2) + b''.join(struct.pack('<HHI', *entry) for entry in entries)
+        os.setxattr(source.parent, 'system.posix_acl_default', acl)
+        self.addCleanup(os.removexattr, source.parent, 'system.posix_acl_default')
+        self.assertNotIn('system.posix_acl_access', os.listxattr(source))
+        with patch.object(e, 'command', side_effect=self.command), \
+             self.assertRaisesRegex(e.Conflict, 'source directory default ACL'):
+            self.engine.plan(SOURCE, copy.deepcopy(self.context))
+        self.assertEqual(source.read_bytes(), SAMPLE)
+        self.assertIsNone(self.state()['external_sysctl_takeover'])
+        self.assertFalse(self.state_path.with_name('external-sysctl.original').exists())
+        self.assertFalse(list(source.parent.glob('.dvt-sysctl-*.tmp')))
+
     def test_real_single_link_root_owned_file_and_unsafe_attributes(self):
         source = self.engine.source_path(SOURCE)
         metadata = self.engine.metadata(source)
