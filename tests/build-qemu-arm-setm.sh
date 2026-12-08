@@ -23,7 +23,7 @@ work="$root/.tmp/qemu-arm-setm"
 mkdir -p -- "$root/.tmp"
 mkdir -- "$work"
 evidence="$work/evidence"
-mkdir -- "$evidence" "$work/downloads" "$work/build"
+mkdir -- "$evidence" "$work/downloads" "$work/build" "$work/bin"
 patch_file="$root/tests/qemu-arm-setm.patch"
 [ -f "$patch_file" ] && [ ! -L "$patch_file" ] || fail 'missing fixed SETM patch'
 started="$(date -u +%FT%TZ)"
@@ -36,12 +36,12 @@ receipt() {
   "$python" - "$work" "$patch_file" "$started" "$stage" "$result" <<'PY'
 import hashlib,json,pathlib,sys,time
 work,patch,started,stage,result=sys.argv[1:]
-work=pathlib.Path(work); binary=work/'build/qemu-system-aarch64'
+work=pathlib.Path(work); binary=work/'bin/qemu-system-aarch64'
 def digest(p):
     return hashlib.file_digest(p.open('rb'),'sha256').hexdigest() if p.is_file() else None
 data={'source_version':'1:8.2.2+ds-0ubuntu1.20', 'started_at':started,
       'finished_at':time.strftime('%Y-%m-%dT%H:%M:%SZ',time.gmtime()),
-      'stage':stage,'exit_code':int(result),'build_path':str(work/'build'),
+      'stage':stage,'exit_code':int(result),'build_path':str(work/'build'),'runtime_path':str(work/'bin'),
       'upstream_fix':'0c826be9969433abb6045240d17eb031c755bf24',
       'source_sha256':{p.name:digest(p) for p in sorted((work/'downloads').iterdir())},
       'patch_sha256':digest(pathlib.Path(patch)), 'binary_sha256':digest(binary)}
@@ -111,7 +111,7 @@ configure_args=(
   --enable-slirp --enable-pixman --enable-fdt --disable-download --disable-docs
   --disable-tools --disable-guest-agent --disable-install-blobs --disable-relocatable
   --disable-werror --python=/usr/bin/python3 --ninja="$(command -v ninja)"
-  --prefix="$work/unused-install"
+  --prefix=/usr --datadir=/usr/share
   --firmwarepath=/usr/share/qemu:/usr/share/seabios:/usr/lib/ipxe/qemu
 )
 "$python" - "$evidence/configure-arguments.json" "${configure_args[@]}" <<'PY'
@@ -122,10 +122,29 @@ PY
 stage=build
 ninja -j "$(getconf _NPROCESSORS_ONLN)" qemu-system-aarch64 >"$evidence/build.log" 2>&1
 stage=verify
-[ -x "$work/build/qemu-system-aarch64" ] || fail 'built ARM64 QEMU binary is missing'
-"$work/build/qemu-system-aarch64" --version >"$evidence/qemu-version.log" 2>&1
-"$work/build/qemu-system-aarch64" -machine none -nic help >"$evidence/network-backends.log" 2>&1
+# build/qemu-bundle 优先重定向固件路径；复制真实 ELF 到无 bundle 的目录运行。
+cp -- "$work/build/qemu-system-aarch64" "$work/bin/qemu-system-aarch64"
+[ -x "$work/bin/qemu-system-aarch64" ] || fail 'built ARM64 QEMU binary is missing'
+"$work/bin/qemu-system-aarch64" --version >"$evidence/qemu-version.log" 2>&1
+"$work/bin/qemu-system-aarch64" -machine none -nic help >"$evidence/network-backends.log" 2>&1
 grep -Fxq 'user' "$evidence/network-backends.log" || fail 'built QEMU has no user network backend'
-printf '%s\n' "$work/build" >"$evidence/build-path.txt"
+"$work/bin/qemu-system-aarch64" -machine none -L help >"$evidence/data-directories.log" 2>&1
+# 实现与运行器相同的 CPU/固件/网卡组合；-S 不执行 guest CPU，QMP 随即退出。
+"$python" - "$work/bin/qemu-system-aarch64" "$evidence" <<'PY'
+import json,pathlib,subprocess,sys
+binary,evidence=sys.argv[1:]; evidence=pathlib.Path(evidence)
+argv=[binary,'-machine','virt','-accel','tcg','-cpu','max,pauth=off','-m','128',
+      '-S','-display','none','-monitor','none','-serial','none',
+      '-bios','/usr/share/qemu-efi-aarch64/QEMU_EFI.fd',
+      '-nic','user,model=virtio-net-pci','-qmp','stdio']
+with (evidence/'device-realization.log').open('w') as errors:
+    result=subprocess.run(argv,input='{"execute":"qmp_capabilities"}\n{"execute":"quit"}\n',
+                          stdout=subprocess.PIPE,stderr=errors,text=True,timeout=30,check=True)
+(evidence/'device-qmp.jsonl').write_text(result.stdout)
+responses=[json.loads(line) for line in result.stdout.splitlines() if line.strip()]
+assert not any('error' in response for response in responses)
+assert sum('return' in response for response in responses)==2
+PY
+printf '%s\n' "$work/bin" >"$evidence/build-path.txt"
 stage=complete
-printf '%s\n' "$(realpath -- "$work/build")"
+printf '%s\n' "$(realpath -- "$work/bin")"

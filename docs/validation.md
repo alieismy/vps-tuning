@@ -13,6 +13,12 @@
 
 `40a10c4` 工程 push `48075377395` 完整通过；PR 工程 `48075395012` 的原生 HTB 样本因 receiver-duration/window 超差失败，未改阈值。平台发现 Ubuntu 24.04 的六个既有路径被新别名扫描拒绝；官方 procps 源包确认原装 `10-bufferbloat.conf` 使用前导 `-`。已按[兼容修正规则](external-sysctl-takeover-design.md#24-无接管路径的-ubuntu-2404-兼容回归修正)保留该固定、包记录匹配的只读默认值；真实 fixture 先红后绿，engine 66 项通过（Windows 8 项跳过），最后入口调整后 report 7 项通过（1 项跳过）。未知或改动配置仍拒绝。
 
+后续 `2a11055` 的两个 ARM 构建通过，实际 QEMU 在启动前报告 `failed to find romfile "efi-virtio.rom"`。源码确认 build/qemu-bundle 在 relocatable 开关之前重定向数据目录。现将真实 ELF 复制到独立 bin 目录运行，保留系统数据目录，新增不执行 guest CPU/OS 的 `-S` 加 QMP 设备实现探针，要求实际 CPU/EFI/virtio NIC 组合成功并正常退出；完整 guest 门禁不变。
+
+最终运行资产在指定 VPS 的独立 attempt 4 已通过：正常接管和两次重启、重配置 SIGKILL（137）、竞争配置拒绝、recover/verify/rollback 与第三次重启，17 项原值全部恢复。成功原件 212860 字节，SHA-256 `390feaf56a26d6b3efe393128001972a1af28be23df218467c4479af71c6de69`；37 项输入逐字节绑定清单 `9f3ac5d9825067a351e02dda7240dc5df906353f3f30e6489b4e0993ad57de48`，临时 swap 已移除，宿主原服务状态和 PID 不变。该结果不代替 Ubuntu ARM CI。
+
+PAuth 候选失败原件 `16174845743` 已在指定主机完整保全：935164695 字节，SHA-256 `8874def03c1fa0a31cd64091f50791d19a32279c3de00b46a44a4fb01602024b` 与 GitHub 一致，base/overlay 均通过 qemu-img check；先前 Windows 慢速下载部分保留但不计完整证据。被最终提交替代的中间 CI 已取消，已有失败和成功原件保留，取消不计通过。
+
 兼容修正后的 SHA256SUMS 为 `9f3ac5d9825067a351e02dda7240dc5df906353f3f30e6489b4e0993ad57de48`，installer 为 `9ef633666c2406d3ae4511d56a92a3868ae5eaaf2a72cea5e89a56947974ddd1`。新矩阵和工程门禁待完成，未合并、tag 或发布。
 
 <a id="release-032-final-recovery-validation"></a>
