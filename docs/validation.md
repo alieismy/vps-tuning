@@ -11,6 +11,8 @@
 
 10 个 profile 与安装器重新生成、冻结；SHA256SUMS 为 `aace557a514e312075ada2386e29869179db1f7f687fb8b97d4459325b243a5f`，installer 为 `8c1a01331ad9d9ec6f39229c7e39d0c77bbda6a95c263ff57aaa208c19042fd7`，生成一致性与 diff 检查通过。新制品的完整工程、平台及指定 VPS 恢复仍待执行。下方清单 `9f3ac5d` 的成功只证明其自身字节，不能代替新制品。原 ARM 无插桩复验继续保存启动证据，暂不据此合并或发布。
 
+`e002005` 工程 run `48104951627` 检出集成回归：扫描所有 canonical 别名使普通同源冲突重复报告，原静态门禁 `canonical sysctl alias was reported more than once` 失败。未修改该断言；修复收窄为仅在固定 procps 基线合法豁免后清除其 seen 标记，普通冲突继续按原规则去重。10 项 scanner 测试通过（Windows 两项原生符号链接跳过），新增对照明确要求普通 canonical 别名只报告一次；原静态 fixture 原样重执行通过。重新生成后的最终清单为 `37d22fde8aba8169bd5d4b1c69a3224730f2d47349ac7f6c54397c05e1b29f67`，installer 为 `b4f268c5cec89147b1cecf554c30e631447103cbae44d35d690d0271fd843c73`。`aace557a` 的执行结果保留原绑定，不作为此最终制品通过。
+
 <a id="release-032-setm-validation"></a>
 ## Ubuntu ARM 模拟器 SETM 缺陷与兼容回归候选（2026-12-08）
 

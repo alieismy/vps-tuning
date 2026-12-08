@@ -391,6 +391,21 @@ readlink() {
 '''
         self.assertEqual(self.report(setup).returncode, 1)
 
+    def test_nonexempt_canonical_alias_keeps_single_conflict_diagnostic(self):
+        content = b'net.core.default_qdisc = fq\n'
+        self.put('/etc/sysctl.d/00-external.conf', content)
+        self.put('/etc/sysctl.d/01-external-alias.conf', content)
+        result = self.report(r'''
+error() { printf '%s\n' "$*" >&2; }
+readlink() {
+  if [ "${@: -1}" = "$FIXTURE/etc/sysctl.d/01-external-alias.conf" ]; then
+    command readlink -f "$FIXTURE/etc/sysctl.d/00-external.conf"
+  else command readlink "$@"; fi
+}
+''')
+        self.assertEqual(result.returncode, 1)
+        self.assertEqual(result.stderr.count('net.core.default_qdisc 已在'), 1)
+
     @unittest.skipIf(os.name == 'nt', 'requires native symlinks')
     def test_noble_late_alias_real_symlink_cannot_bypass_conflict(self):
         content = self.noble_bufferbloat()

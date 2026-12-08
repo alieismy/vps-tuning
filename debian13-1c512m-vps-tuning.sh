@@ -1243,6 +1243,7 @@ ubuntu2404_qdisc_baseline_is_valid() {
 report_sysctl_conflicts() {
   local key file found=0 escaped canonical managed_canonical provider_file expected count declaration token normalized
   local -a files=()
+  declare -A seen=()
 
   PROVIDER_SYSCTL_TRANSFER_REQUIRED=0
   provider_file="${SYSCTL_SCAN_ROOT}/sysctl.conf"
@@ -1257,7 +1258,8 @@ report_sysctl_conflicts() {
     canonical="$(readlink -f "$file" 2>/dev/null || printf '%s' "$file")"
     [ "$file" = "$SYSCTL_FILE" ] && continue
     [ "$canonical" = "$managed_canonical" ] && continue
-    # 不按 inode/真实路径合并不同加载名；晚于受管文件的别名仍会覆盖运行值。
+    [ -z "${seen[$canonical]:-}" ] || continue
+    seen["$canonical"]=1
     for key in "${PROFILE_SYSCTL_KEYS[@]}"; do
       escaped="${key//./\\.}"
       count=0
@@ -1279,6 +1281,8 @@ report_sysctl_conflicts() {
         if [ "${TARGET_OS_ID:-}:${TARGET_OS_VERSION:-}" = ubuntu:24.04 ] &&
           [ "$key" = net.core.default_qdisc ] && [ "$count" -eq 1 ] &&
           ubuntu2404_qdisc_baseline_is_valid "$file"; then
+          # 豁免只属于这个加载名；其后加载别名仍须作为竞争定义检查。
+          seen["$canonical"]=''
           continue
         fi
         expected=''

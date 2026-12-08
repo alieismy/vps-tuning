@@ -18,6 +18,8 @@
 
 发布前新增反馈经代码与反例核实，发现最终 SSH 归档非零未传播失败，以及 PREPARED 子阶段、swap 目录同步重试、fq 服务停止和 Ubuntu 基线别名的范围内缺口，均已最小修复并通过针对性反例。10 个 profile、清单和安装器重新生成；新冻结清单 `aace557a`，详见[边界核验记录](validation.md#release-032-retry-boundaries)。原通过结果不冒充修正后制品验证。当前成熟度为“范围内缺陷本地回归通过，完整工程、平台与指定恢复待验证”，未合并、tag 或 Release，v0.3.1 Latest 不变。无新增产品延期事项。
 
+后续完整 CI 在 `e002005` 检出普通 canonical 别名重复诊断回归，已将源修复收窄为只清除合法 procps 豁免的 seen 标记，原静态断言保持不变并原样通过。10 项 scanner 测试通过（Windows 两项原生符号链接跳过），最终清单再次冻结为 `37d22fde`，当前运行的 `aace557a` 证据仅绑定中间制品。原 `643fe13` 无插桩 ARM 旧来源场景已通过四次重启，完整原件摘要、CRC 和归档状态已核验，但最终完整门禁仍待新制品执行。无新增延期事项，发布继续受原门禁约束。
+
 ## SETM 候选实测与剩余 ARM 启动诊断：2026-12-08
 
 `643fe13` 工程 push/PR 已通过，各 171 项 Linux root 专项测试零跳过。Ubuntu 26.04 ARM 普通生命周期完整通过，三个 boot ID、17 项回滚原值和 artifact 摘要已核对；同批固定旧版场景仍在初始 1500 秒超时、项目 payload 之前失败。完整失败磁盘及日志已保全、摘要与两层 qemu-img 检查通过，离线 journal 已导出。准确 run、artifact 与摘要见[本轮验证记录](validation.md#release-032-setm-validation)。
