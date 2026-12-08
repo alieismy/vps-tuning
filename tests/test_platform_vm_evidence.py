@@ -18,6 +18,7 @@ SPEC.loader.exec_module(VM)
 
 class PlatformVMEvidence(unittest.TestCase):
     def exercise(self, failure=None, archive_timeout=False, rebase_failure=False, force_kill=False,
+                 archive_status=0,
                  platform='ubuntu2604', arch='arm64', kvm=False):
         temporary = tempfile.TemporaryDirectory()
         self.addCleanup(temporary.cleanup)
@@ -85,8 +86,8 @@ class PlatformVMEvidence(unittest.TestCase):
                 elif guest_command.startswith('tar -cf'):
                     if archive_timeout:
                         raise subprocess.TimeoutExpired(argv, 30)
-                    if readiness_failed:
-                        return subprocess.CompletedProcess(argv, 255, b'', b'SSH unreachable')
+                    if readiness_failed or archive_status:
+                        return subprocess.CompletedProcess(argv, archive_status or 255, b'', b'SSH unreachable')
                     kwargs['stdout'].write(b'guest archive')
                 elif guest_command.startswith('test '):
                     if readiness_failed:
@@ -137,6 +138,16 @@ class PlatformVMEvidence(unittest.TestCase):
                 self.assertEqual(argv[argv.index('-smp') + 1], '4' if kvm else '2')
                 self.assertEqual(argv[argv.index('-m') + 1], '4096' if kvm else '1536')
                 self.assertEqual(json.loads((work / 'evidence/hypervisor.json').read_text())['cpu'], cpu)
+
+    def test_final_archive_nonzero_retains_disk_and_fails_after_success(self):
+        work, events, error = self.exercise(archive_status=255)
+        self.assertIsInstance(error, subprocess.CalledProcessError)
+        self.assertEqual(error.returncode, 255)
+        evidence = work / 'evidence'
+        self.assertFalse((evidence / 'COMPLETED').exists())
+        self.assertTrue((evidence / 'failed-guest/disk.qcow2').exists())
+        self.assertEqual(json.loads((evidence / 'guest-evidence.json').read_text())['returncode'], 255)
+        self.assertLess(events.index('stopped'), events.index('rebase'))
 
     def test_initial_timeout_retains_portable_disk_chain_and_original_failure(self):
         work, events, error = self.exercise('initial', archive_timeout=True)

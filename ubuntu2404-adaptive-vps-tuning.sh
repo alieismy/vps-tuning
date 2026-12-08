@@ -1243,7 +1243,6 @@ ubuntu2404_qdisc_baseline_is_valid() {
 report_sysctl_conflicts() {
   local key file found=0 escaped canonical managed_canonical provider_file expected count declaration token normalized
   local -a files=()
-  declare -A seen=()
 
   PROVIDER_SYSCTL_TRANSFER_REQUIRED=0
   provider_file="${SYSCTL_SCAN_ROOT}/sysctl.conf"
@@ -1258,8 +1257,7 @@ report_sysctl_conflicts() {
     canonical="$(readlink -f "$file" 2>/dev/null || printf '%s' "$file")"
     [ "$file" = "$SYSCTL_FILE" ] && continue
     [ "$canonical" = "$managed_canonical" ] && continue
-    [ -z "${seen[$canonical]:-}" ] || continue
-    seen["$canonical"]=1
+    # 不按 inode/真实路径合并不同加载名；晚于受管文件的别名仍会覆盖运行值。
     for key in "${PROFILE_SYSCTL_KEYS[@]}"; do
       escaped="${key//./\\.}"
       count=0
@@ -3162,7 +3160,8 @@ cleanup_uninitialized_owned_swap() {
   # 只有已持久登记身份的空文件可自动清理；已初始化 swap 保持既有保留契约。
   jq -e '.swap.created_by_script == true and .swap.active == false and .swap.fstab_entry_created == false' \
     "$STATE_FILE" >/dev/null || return 0
-  [ -f "$SWAP_FILE" ] && [ ! -L "$SWAP_FILE" ] && [ ! -s "$SWAP_FILE" ] || return 0
+  { [ ! -e "$SWAP_FILE" ] && [ ! -L "$SWAP_FILE" ]; } ||
+    { [ -f "$SWAP_FILE" ] && [ ! -L "$SWAP_FILE" ] && [ ! -s "$SWAP_FILE" ]; } || return 0
   local swaps references
   swaps="$(swapon --show=NAME --noheadings)" || return 1
   if awk '{$1=$1;print}' <<<"$swaps" | grep -Fx -- "$SWAP_FILE" >/dev/null; then
@@ -3402,6 +3401,25 @@ original_sysctls_match_current() {
   done
 }
 
+ensure_fq_service_stopped() {
+  local attempt query_rc fields load_state active_state
+  for attempt in 1 2; do
+    query_rc=0
+    fields="$(systemctl show -p LoadState -p ActiveState "$FQ_SERVICE_NAME" 2>/dev/null)" || query_rc=$?
+    load_state="$(awk -F= '$1=="LoadState" {n++; value=$2} END {if(n!=1) exit 1; print value}' <<<"$fields")" || return 1
+    active_state="$(awk -F= '$1=="ActiveState" {n++; value=$2} END {if(n!=1) exit 1; print value}' <<<"$fields")" || return 1
+    case "$query_rc:$load_state:$active_state" in
+      0:loaded:inactive | 0:not-found:inactive | 4:not-found:inactive) return 0 ;;
+      0:loaded:active | 0:loaded:activating | 0:loaded:deactivating | 0:loaded:reloading | 0:loaded:failed)
+        [ "$attempt" = 1 ] || return 1
+        # unit 文件可能已在上次回滚中移除；stop 仍能停止 systemd 已加载的实例。
+        systemctl stop "$FQ_SERVICE_NAME" || return 1 ;;
+      *) error '无法确认 fq 服务已停止；保留恢复状态。'; return 1 ;;
+    esac
+  done
+  return 1
+}
+
 rollback_already_restored() {
   if external_sysctl_active; then external_sysctl_python original "$STATE_FILE" || return 1; fi
   project_managed_files_exist && return 1
@@ -3559,6 +3577,7 @@ rollback_internal() {
             [ ! -d "$(dirname "$path")" ] || external_sysctl_python sync "$(dirname "$path")" || return 1
           done
           case "$child_phase" in RESTORE_PENDING | RESTORED)
+            ensure_fq_service_stopped || return 1
             systemctl daemon-reload || return 1
             systemctl try-restart systemd-journald.service >/dev/null 2>&1 || return 1 ;;
           esac
@@ -3567,8 +3586,8 @@ rollback_internal() {
         info "状态 ${phase} 未检测到仍生效的项目配置；已清理残留事务状态。"
         return 0
       fi
-      if [ "$phase" = PREPARED ] && external_sysctl_active; then
-        error 'PREPARED 尚未写入系统，但原基线已不匹配；禁止写回快照，请保留材料并检查外部变化。'
+      if external_sysctl_active && [ "$(state_get '.external_sysctl_takeover.phase')" = PREPARED ]; then
+        error '外部接管仍为 PREPARED，原基线已不匹配；禁止写回快照，请保留材料并检查外部变化。'
         return 1
       fi
       ;;

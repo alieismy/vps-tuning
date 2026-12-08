@@ -27,7 +27,7 @@ FUNCTIONS = ('state_exists', 'state_get', 'external_sysctl_active', 'state_file_
     'normalize_sysctl_value', 'project_managed_files_exist', 'original_sysctl_vectors_are_complete',
     'state_set_swap_created', 'external_sysctl_register_swap', 'external_sysctl_reconcile_swap',
     'cleanup_uninitialized_owned_swap',
-    'restore_original_sysctls', 'original_sysctls_match_current', 'rollback_already_restored',
+    'restore_original_sysctls', 'original_sysctls_match_current', 'ensure_fq_service_stopped', 'rollback_already_restored',
     'prepare_rollback_cleanup', 'remove_managed_state', 'rollback_internal', 'main')
 
 RECONFIGURE_FUNCTIONS = ('prepare_reconfigure_backups', 'cleanup_reconfigure_backups',
@@ -165,7 +165,11 @@ restore_qdiscs() {
   QDISC_MATCH=1
 }
 purge_owned_swap() { printf 'swap-purge\n' >>"$TRACE"; command rm -f "$SWAP_FILE"; mutate '.swap.created_by_script=false'; }
-systemctl() { printf 'service:%s\n' "$1" >>"$TRACE"; return 0; }
+systemctl() {
+  printf 'service:%s\n' "$1" >>"$TRACE"
+  if [ "$1" = show ]; then printf 'LoadState=loaded\nActiveState=inactive\n'; fi
+  return 0
+}
 swapon() { printf '%s\n' "$ACTIVE_SWAP"; }
 sysctl() {
   if [ "$1" = --system ]; then printf 'GLOBAL-LOAD\n' >>"$TRACE"; return 99; fi
@@ -318,16 +322,115 @@ if rollback_internal 0; then exit 99; fi
 if grep -Eq 'source-restore|kernel:|service:|qdisc-restore|GLOBAL' "$TRACE"; then exit 98; fi
 ''')
 
+    def test_release_review_degraded_prepared_runtime_drift_preserves_evidence(self):
+        self.shell(r'''
+mutate '.state="DEGRADED" | .external_sysctl_takeover.phase="PREPARED"'
+QDISC_MATCH=1; ORIGINAL_RC=0
+jq '.["vm.swappiness"]="17"' "$RUNTIME" >"$tmp/runtime.next"; command mv "$tmp/runtime.next" "$RUNTIME"
+before="$(sha256sum "$STATE_FILE" "$RUNTIME" "$STATE_DIR/external-sysctl.original")"
+if rollback_internal 0; then exit 99; fi
+[ "$(sha256sum "$STATE_FILE" "$RUNTIME" "$STATE_DIR/external-sysctl.original")" = "$before" ]
+if grep -Eq 'source-restore|kernel:|service:|qdisc-restore|GLOBAL' "$TRACE"; then exit 98; fi
+''', timeout=150)
+
+    def test_release_review_active_fq_service_blocks_state_cleanup_until_stopped(self):
+        self.shell(r'''
+make_managed_files
+FQ_ACTIVE=1; STOP_FAILS=1
+systemctl() {
+  printf 'service:%s\n' "$1" >>"$TRACE"
+  case "$1" in
+    disable) return 78 ;;
+    show)
+      printf 'LoadState=loaded\n'
+      if [ "$FQ_ACTIVE" = 1 ]; then echo ActiveState=active; else echo ActiveState=inactive; fi ;;
+    stop) [ "$STOP_FAILS" = 0 ] || return 79; FQ_ACTIVE=0 ;;
+  esac
+}
+if rollback_internal 0; then exit 99; fi
+test -f "$STATE_FILE"
+test ! -e "$FQ_SERVICE"
+ORIGINAL_RC=0; : >"$TRACE"
+if rollback_internal 0; then exit 98; fi
+test -f "$STATE_FILE"
+[ "$FQ_ACTIVE" = 1 ]
+grep -Fxq service:stop "$TRACE"
+STOP_FAILS=0
+rollback_internal 0
+test ! -e "$STATE_DIR"
+[ "$FQ_ACTIVE" = 0 ]
+''', timeout=150)
+
+    def test_release_review_absent_empty_swap_retries_unlink_parent_sync(self):
+        self.shell(function('purge_owned_swap') + r'''
+SWAP_FILE="${SWAP_FILE}.nested/swapfile"; mkdir "$(dirname "$SWAP_FILE")"
+jq --arg path "$SWAP_FILE" '.swap.path=$path | .state="APPLYING"' "$STATE_FILE" >"$tmp/state.next"
+command mv "$tmp/state.next" "$STATE_FILE"
+: >"$SWAP_FILE"; state_set_swap_created false
+QDISC_MATCH=1; ORIGINAL_RC=0
+eval "$(declare -f external_sysctl_python | sed '1s/external_sysctl_python/production_external_sysctl_python/')"
+SYNC_FAILS=1
+external_sysctl_python() {
+  if [ "$1" = sync ] && [ "$2" = "$(dirname "$SWAP_FILE")" ]; then
+    printf 'swap-parent-sync\n' >>"$TRACE"
+    [ "$SYNC_FAILS" = 0 ] || return 78
+  fi
+  production_external_sysctl_python "$@"
+}
+if rollback_internal 0; then exit 99; fi
+test ! -e "$SWAP_FILE"
+test -f "$STATE_FILE"
+: >"$TRACE"
+if rollback_internal 0; then exit 98; fi
+test -f "$STATE_FILE"
+grep -Fxq swap-parent-sync "$TRACE"
+SYNC_FAILS=0
+rollback_internal 0
+test ! -e "$STATE_DIR"
+''', timeout=150)
+
+    def test_release_review_fq_query_accepts_unloaded_inactive_but_refuses_errors(self):
+        for unloaded in (True, False):
+            with self.subTest(unloaded=unloaded):
+                self.shell(r'''
+mutate '.state="DEGRADED" | .external_sysctl_takeover.phase="RESTORED"'
+QDISC_MATCH=1; ORIGINAL_RC=0
+systemctl() {
+  printf 'service:%s\n' "$1" >>"$TRACE"
+  if [ "$1" = show ]; then
+''' + (r'''
+    printf 'LoadState=not-found\nActiveState=inactive\n'; return 4
+''' if unloaded else r'''
+    return 1
+''') + r'''
+  fi
+}
+''' + (r'''
+rollback_internal 0
+test ! -e "$STATE_DIR"
+''' if unloaded else r'''
+if rollback_internal 0; then exit 99; fi
+test -f "$STATE_FILE"
+if grep -Fxq service:stop "$TRACE"; then exit 98; fi
+'''), timeout=150)
+
     def test_restored_shortcut_reloads_services_and_preserves_state_on_failure(self):
         self.shell(r'''
 mutate '.state="DEGRADED" | .external_sysctl_takeover.phase="RESTORED"'
 QDISC_MATCH=1; ORIGINAL_RC=0
-systemctl() { printf 'service:%s\n' "$1" >>"$TRACE"; [ "$1" != try-restart ]; }
+systemctl() {
+  printf 'service:%s\n' "$1" >>"$TRACE"
+  if [ "$1" = show ]; then printf 'LoadState=loaded\nActiveState=inactive\n'; fi
+  [ "$1" != try-restart ]
+}
 if rollback_internal 0; then exit 99; fi
 test -f "$STATE_FILE"
 grep -Fxq service:daemon-reload "$TRACE"
 grep -Fxq service:try-restart "$TRACE"
-systemctl() { printf 'service:%s\n' "$1" >>"$TRACE"; }
+systemctl() {
+  printf 'service:%s\n' "$1" >>"$TRACE"
+  if [ "$1" = show ]; then printf 'LoadState=loaded\nActiveState=inactive\n'; fi
+}
 : >"$TRACE"
 rollback_internal 0
 test ! -e "$STATE_DIR"
@@ -492,7 +595,11 @@ test ! -e "$STATE_DIR"
     def test_takeover_full_rollback_journald_failure_retains_retry_evidence(self):
         self.shell(r'''
 make_managed_files
-systemctl() { printf 'service:%s\n' "$1" >>"$TRACE"; [ "$1" != try-restart ]; }
+systemctl() {
+  printf 'service:%s\n' "$1" >>"$TRACE"
+  if [ "$1" = show ]; then printf 'LoadState=loaded\nActiveState=inactive\n'; fi
+  [ "$1" != try-restart ]
+}
 if rollback_internal 0; then exit 99; fi
 test -f "$STATE_FILE"
 jq -e '.state=="DEGRADED"' "$STATE_FILE" >/dev/null

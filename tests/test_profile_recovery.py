@@ -80,7 +80,7 @@ PROXY_SERVICE_UNITS_INPUT='x-ui.service xray.service'
 external_sysctl_context >"$test_root/explicit.json"
 jq -e '.apply_intent.proxy_units_explicit==false' "$test_root/implicit.json" >/dev/null
 jq -e '.apply_intent.proxy_units_explicit==true' "$test_root/explicit.json" >/dev/null
-jq -e '.apply_intent.proxy_units==["x-ui.service","xray.service"]' "$test_root/implicit.json" "$test_root/explicit.json" >/dev/null
+jq -se 'all(.[]; .apply_intent.proxy_units==["x-ui.service","xray.service"])' "$test_root/implicit.json" "$test_root/explicit.json" >/dev/null
 PROXY_SERVICE_UNITS_INPUT='sing-box.service'
 external_sysctl_context >"$test_root/override.json"
 jq -e '.apply_intent.proxy_units_explicit==true and .apply_intent.proxy_units==["sing-box.service"]' "$test_root/override.json" >/dev/null

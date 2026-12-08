@@ -376,6 +376,29 @@ query_md5=''' + hashlib.md5(content).hexdigest() + '\n'
         self.engine.path('/etc/sysctl.d/10-bufferbloat.conf').symlink_to(target)
         self.assertEqual(self.report(self.noble_setup(content)).returncode, 1)
 
+    def test_noble_late_alias_canonical_dedup_cannot_bypass_conflict(self):
+        content = self.noble_bufferbloat()
+        self.engine.source_path(SOURCE).unlink()
+        self.put('/etc/sysctl.d/10-bufferbloat.conf', content)
+        self.put('/etc/sysctl.d/99-bufferbloat.conf', content)
+        # Portable readlink boundary fixture; the native test below uses a real symlink.
+        setup = self.noble_setup(content) + r'''
+readlink() {
+  if [ "${@: -1}" = "$FIXTURE/etc/sysctl.d/99-bufferbloat.conf" ]; then
+    command readlink -f "$FIXTURE/etc/sysctl.d/10-bufferbloat.conf"
+  else command readlink "$@"; fi
+}
+'''
+        self.assertEqual(self.report(setup).returncode, 1)
+
+    @unittest.skipIf(os.name == 'nt', 'requires native symlinks')
+    def test_noble_late_alias_real_symlink_cannot_bypass_conflict(self):
+        content = self.noble_bufferbloat()
+        self.engine.source_path(SOURCE).unlink()
+        target = self.put('/etc/sysctl.d/10-bufferbloat.conf', content)
+        self.engine.path('/etc/sysctl.d/99-bufferbloat.conf').symlink_to(target)
+        self.assertEqual(self.report(self.noble_setup(content)).returncode, 1)
+
     def test_report_refuses_managed_slash_and_glob_aliases(self):
         for key in ('vm.swappiness', 'vm/swappiness', '/vm/swappiness', '//vm/swappiness',
                     'vm//swappiness', 'vm..swappiness',

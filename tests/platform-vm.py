@@ -97,6 +97,8 @@ def collect_guest_evidence(evidence, ssh, name):
             result = subprocess.run(ssh + ['tar -cf - -C /root dvt-evidence'],
                                     stdout=archive, stderr=log, timeout=30)
             status = {'returncode': result.returncode}
+            if result.returncode:
+                error = subprocess.CalledProcessError(result.returncode, result.args)
         except (subprocess.SubprocessError, OSError) as caught:
             error = caught
             status = {'error': type(caught).__name__, 'message': str(caught)}
