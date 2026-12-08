@@ -1429,7 +1429,7 @@ print_execution_plan() {
 confirm_answer() {
   local answer=''
   printf '%s' "$1"
-  if ! IFS= read -r answer; then printf '\n'; fi
+  if ! IFS= read -r answer; then printf '\n'; return 1; fi
   case "$answer" in y | Y | yes | YES) return 0 ;; *) return 1 ;; esac
 }
 

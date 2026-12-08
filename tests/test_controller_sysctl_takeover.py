@@ -283,6 +283,20 @@ dispatch_action <<<'y'
         self.assertEqual(output.count('[y/N]'), 1)
         self.assertEqual(output.count('FIXTURE_APPLY:' + item['sha256']), 1)
 
+    def test_partial_confirmation_at_eof_cannot_apply(self):
+        body = functions('dispatch_action', 'confirm_takeover_apply', 'confirm_answer') + '''
+ACTION=guided CLI_SYSCTL_TAKEOVER_PATH=/etc/sysctl.d/vendor.conf
+CLI_SYSCTL_TAKEOVER_ACCEPT=fixture
+is_interactive_terminal() { return 0; }
+interactive_apply_preflight() { return 0; }
+run_profile() { printf 'UNEXPECTED_APPLY\\n'; }
+for answer in y yes; do
+  dispatch_action < <(printf '%s' "$answer")
+  [ "$DISPATCH_NOTE" = declined ]
+done
+'''
+        self.assertNotIn('UNEXPECTED_APPLY', self.shell(body))
+
     def test_interactive_conflict_selection_eof_cancels_without_apply(self):
         body = functions('dispatch_action', 'interactive_apply_preflight') + '''
 ACTION=guided
