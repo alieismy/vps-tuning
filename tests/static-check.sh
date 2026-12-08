@@ -47,7 +47,7 @@ for syntax_script in "${scripts[@]}" "$controller" "$tcpquality_tool" "$installe
   "$traffic_budget_tool" "$migration_tool" tools/profile-template.sh.in \
   dvt-measure-runtime.sh \
   tests/static-check.sh tests/controller-check.sh tests/installer-check.sh tests/rc18-check.sh \
-  tests/temporary-htb-check.sh tests/migration-guest.sh tests/ubuntu-release-upgrade-guest.sh \
+  tests/build-qemu-arm-setm.sh tests/temporary-htb-check.sh tests/migration-guest.sh tests/ubuntu-release-upgrade-guest.sh \
   tests/stable020-release-upgrade-guest.sh tests/external-sysctl-guest.sh tests/external-sysctl-reconfigure-guest.sh \
   tools/collect-migration-inventory.sh; do
   bash -n "$syntax_script"

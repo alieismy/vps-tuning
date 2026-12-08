@@ -2,6 +2,19 @@
 
 当前正式版 `v0.3.1` 的准确工程、代表主机灰度与公开发布证据见下方记录。[v0.3.1-rc.1](releases/v0.3.1-rc.1.md#验证状态) 和 [v0.3.0](#stable-030-public-release) 的历史证据继续绑定各自版本，不互相替代。
 
+<a id="release-032-setm-validation"></a>
+## Ubuntu ARM 模拟器 SETM 缺陷与兼容回归候选（2026-12-08）
+
+`9fa2e93` 平台 run `48070622034` 最终 24/25：固定旧版 Ubuntu 26.04 ARM 场景通过，但普通新装仍在初始 1500 秒超时，未执行项目 apply。新原件 `16174845743` 的小日志通过 ZIP CRC 读取，确认实际 `max,pauth=off`、2 vCPU/1536 MiB；CRNG 在 0 秒初始化，但 root sysusers 在 BOOT/UEFI 期限之后才完成，udevd 随后才开始。PAuth 修正有启动开销依据，尚不足以单独关闭启动门禁。完整新失败原件摘要核验仍在下载，未冒充已完成。
+
+进一步核对 CI 实装 `1:8.2.2+ds-0ubuntu1.20` 的 Ubuntu 官方源码：orig SHA-256 `5e692dd20950a819ff6550cd3974e00319a93f47c0a15f808c58df1a9e4d2478`，debian patch tar `482280f654165f8738c7d259bffb184309735bd48a39af5cfff132f3510752e3`，均匹配固定 .dsc。137 个发行补丁未修改 ARM helper，实际 SETM 仍传入完整 setsize。上游 [稳定修复 0c826be9](https://github.com/qemu/qemu/commit/0c826be9969433abb6045240d17eb031c755bf24) 将其改为 stagesetsize，避免中断后不对齐重入导致无符号下溢。已确认源包缺陷，尚未证明它是本次启动失败的全部原因。
+
+新的限定构建入口保留同一 Ubuntu 源包及全部发行补丁，只加入该一行上游修复；源码、patch、二进制摘要和构建日志随原 artifact 保存。只供两个 Ubuntu 26.04 ARM CI 场景使用，不安装至宿主，不改变客体镜像、CPU/内存、启动或生命周期期限与断言。原生 ARM 编译及真实完整生命周期仍待新 CI，Windows 只完成脚本语法、ShellCheck 和补丁零 fuzz/单行字节核对。
+
+`40a10c4` 工程 push `48075377395` 完整通过；PR 工程 `48075395012` 的原生 HTB 样本因 receiver-duration/window 超差失败，未改阈值。平台发现 Ubuntu 24.04 的六个既有路径被新别名扫描拒绝；官方 procps 源包确认原装 `10-bufferbloat.conf` 使用前导 `-`。已按[兼容修正规则](external-sysctl-takeover-design.md#24-无接管路径的-ubuntu-2404-兼容回归修正)保留该固定、包记录匹配的只读默认值；真实 fixture 先红后绿，engine 66 项通过（Windows 8 项跳过），最后入口调整后 report 7 项通过（1 项跳过）。未知或改动配置仍拒绝。
+
+兼容修正后的 SHA256SUMS 为 `9f3ac5d9825067a351e02dda7240dc5df906353f3f30e6489b4e0993ad57de48`，installer 为 `9ef633666c2406d3ae4511d56a92a3868ae5eaaf2a72cea5e89a56947974ddd1`。新矩阵和工程门禁待完成，未合并、tag 或发布。
+
 <a id="release-032-final-recovery-validation"></a>
 ## 0.3.2-rc.1 恢复边界修复与重新冻结（2026-12-08）
 

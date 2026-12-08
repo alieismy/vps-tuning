@@ -10,6 +10,8 @@ on:
       - 'tools/profile-template.sh.in'
       - 'tools/external_sysctl.py'
       - 'tests/platform-*'
+      - 'tests/build-qemu-arm-setm.sh'
+      - 'tests/qemu-arm-setm.patch'
       - 'tests/test_platform_vm_takeover.py'
       - 'tests/external-sysctl*.sh'
       - 'tests/migration-*'
@@ -70,8 +72,20 @@ jobs:
           sudo apt-get update -qq
           sudo apt-get install -y qemu-system-x86 qemu-system-arm qemu-efi-aarch64 qemu-utils cloud-image-utils
           if test -e /dev/kvm; then sudo chmod a+rw /dev/kvm; fi
+      - name: Build ARM emulator with upstream SETM correction
+        if: ${{ matrix.platform == 'ubuntu2604' && matrix.arch == 'arm64' }}
+        run: |
+          sudo apt-get install -y build-essential dpkg-dev patch pkg-config ninja-build meson python3-venv libglib2.0-dev libpixman-1-dev libslirp-dev libfdt-dev
+          bash tests/build-qemu-arm-setm.sh >> "$GITHUB_PATH"
       - name: Verify install, apply, reboot and rollback
         run: python3 tests/platform-vm.py --platform '${{ matrix.platform }}' --arch '${{ matrix.arch }}' --resource-profile '${{ matrix.resource }}'
+      - name: Preserve ARM emulator build evidence
+        if: ${{ always() && matrix.platform == 'ubuntu2604' && matrix.arch == 'arm64' }}
+        run: |
+          if test -d .tmp/qemu-arm-setm/evidence; then
+            mkdir -p .tmp/platform-vm/evidence
+            cp -a .tmp/qemu-arm-setm/evidence/. .tmp/platform-vm/evidence/
+          fi
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -160,8 +174,20 @@ jobs:
           sudo apt-get update -qq
           sudo apt-get install -y qemu-system-x86 qemu-system-arm qemu-efi-aarch64 qemu-utils cloud-image-utils
           if test -e /dev/kvm; then sudo chmod a+rw /dev/kvm; fi
+      - name: Build ARM emulator with upstream SETM correction
+        if: ${{ matrix.platform == 'ubuntu2604' && matrix.arch == 'arm64' }}
+        run: |
+          sudo apt-get install -y build-essential dpkg-dev patch pkg-config ninja-build meson python3-venv libglib2.0-dev libpixman-1-dev libslirp-dev libfdt-dev
+          bash tests/build-qemu-arm-setm.sh >> "$GITHUB_PATH"
       - name: Verify fixed Ubuntu source restore and fresh target
         run: python3 tests/platform-vm.py --platform '${{ matrix.platform }}' --arch '${{ matrix.arch }}' --resource-profile adaptive --ubuntu-release-upgrade-source '${{ matrix.source }}'
+      - name: Preserve ARM emulator build evidence
+        if: ${{ always() && matrix.platform == 'ubuntu2604' && matrix.arch == 'arm64' }}
+        run: |
+          if test -d .tmp/qemu-arm-setm/evidence; then
+            mkdir -p .tmp/platform-vm/evidence
+            cp -a .tmp/qemu-arm-setm/evidence/. .tmp/platform-vm/evidence/
+          fi
       - uses: actions/upload-artifact@v4
         if: always()
         with:

@@ -112,6 +112,7 @@ jobs:
             tests/rc18-check.sh \
             tests/temporary-htb-check.sh \
             tests/platform-guest.sh \
+            tests/build-qemu-arm-setm.sh \
             tests/migration-guest.sh \
             tests/external-sysctl-guest.sh \
             tests/external-sysctl-reconfigure-guest.sh \
