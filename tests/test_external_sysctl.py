@@ -273,15 +273,108 @@ class ScannerTests(FilesystemFixture):
 
 @unittest.skipUnless(shutil.which('bash'), 'requires Bash')
 class ProfileConflictScannerTests(FilesystemFixture):
-    def report(self):
+    def report(self, setup=''):
         template = (ROOT / 'tools/profile-template.sh.in').read_text(encoding='utf-8')
         function = re.search(r'^report_sysctl_conflicts\(\) \{.*?^\}', template, re.M | re.S)[0]
+        baseline = re.search(r'^ubuntu2404_qdisc_baseline_is_valid\(\) \{.*?^\}', template, re.M | re.S)
         script = ('set -Eeuo pipefail\nSYSCTL_SCAN_ROOT="$FIXTURE/etc"\n'
             'SYSCTL_FILE="$FIXTURE/etc/sysctl.d/99-bbr-network.conf"\n'
             'warn() { :; }; error() { :; }; stat() { echo 0; }\n'
-            'PROFILE_SYSCTL_KEYS=(' + ' '.join(e.KEYS) + ')\n' + function + '\nreport_sysctl_conflicts\n')
+            'PROFILE_SYSCTL_KEYS=(' + ' '.join(e.KEYS) + ')\n' + setup + '\n' +
+            (baseline[0] if baseline else '') + '\n' + function + '\nreport_sysctl_conflicts\n')
         return subprocess.run(['bash'], input=script, text=True, capture_output=True,
             env={**os.environ, 'FIXTURE': self.root.as_posix()}, timeout=15)
+
+    def noble_bufferbloat(self):
+        # Ubuntu noble procps 2:4.0.4-4ubuntu3.2 的原始源码内容；不是实际 CI guest 的文件快照。
+        # https://launchpad.net/ubuntu/+source/procps/2:4.0.4-4ubuntu3.2
+        # debian.tar.xz SHA-256: 519e5cd39f4a8401dfd892134f3c5ccf5221f23fe32174393ce81cc45526f05e
+        content = b'''# The Fair Queue CoDel packet scheduler is an across the board improvement to
+# the default pfifo_fast qdisc. It reduces bottleneck delays, provides accurate
+# RTT estimates to elephant TCP flows, and still allows shorter (sparser) flows
+# like DNS, ARP, SYN, routing, etc packets priority access. For technical
+# details, refer to https://www.bufferbloat.net/projects/codel/wiki/
+#
+# To fight bufferbloat, set it as the default qdisc in Ubuntu.
+-net.core.default_qdisc = fq_codel
+'''
+        self.assertEqual(hashlib.sha256(content).hexdigest(),
+                         '763c2e237645fb7c3fecf16a54479e49c39aab229c2a646a42f16c83b9dd2974')
+        return content
+
+    def noble_setup(self, content):
+        return r'''
+TARGET_OS_ID=ubuntu; TARGET_OS_VERSION=24.04
+SYSCTL_FILE="$FIXTURE/etc/sysctl.d/90-proxy-vps.conf"
+query_owner=procps; query_rc=0; query_flags=''; fixture_stat=0:1
+stat() { printf '%s\n' "$fixture_stat"; }
+dpkg-query() {
+  case "$1" in
+    -S) printf '%s: /etc/sysctl.d/10-bufferbloat.conf\n' "$query_owner" ;;
+    -W) printf ' /etc/sysctl.d/10-bufferbloat.conf %s%s\n' "$query_md5" "$query_flags" ;;
+    *) return 2 ;;
+  esac
+  return "$query_rc"
+}
+query_md5=''' + hashlib.md5(content).hexdigest() + '\n'
+
+    def test_report_recognizes_official_noble_procps_bufferbloat_assignment(self):
+        content = self.noble_bufferbloat()
+        path = self.put('/etc/sysctl.d/10-bufferbloat.conf', content)
+        self.assertEqual(self.report().returncode, 1)
+        self.assertEqual(path.read_bytes(), content)
+        self.put('/etc/sysctl.d/10-bufferbloat.conf', content.rsplit(b'-net.core.default_qdisc', 1)[0])
+        self.assertEqual(self.report().returncode, 0)
+
+    def test_official_noble_baseline_is_preserved_with_exact_package_registration(self):
+        content = self.noble_bufferbloat()
+        self.engine.source_path(SOURCE).unlink()
+        path = self.put('/etc/sysctl.d/10-bufferbloat.conf', content)
+        before = {str(p): p.read_bytes() for p in self.root.rglob('*') if p.is_file()}
+        result = self.report(self.noble_setup(content))
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(path.read_bytes(), content)
+        self.assertEqual({str(p): p.read_bytes() for p in self.root.rglob('*') if p.is_file()}, before)
+
+    def test_noble_baseline_refuses_registration_metadata_and_platform_drift(self):
+        content = self.noble_bufferbloat()
+        self.engine.source_path(SOURCE).unlink()
+        path = self.put('/etc/sysctl.d/10-bufferbloat.conf', content)
+        for drift in ('query_owner=another-package', 'query_rc=2', 'query_md5=' + '0' * 32,
+                      "query_flags=' obsolete'", 'fixture_stat=1000:1', 'fixture_stat=0:2',
+                      'TARGET_OS_ID=debian', 'TARGET_OS_VERSION=26.04',
+                      'SYSCTL_FILE="$FIXTURE/etc/sysctl.d/05-proxy-vps.conf"'):
+            with self.subTest(drift=drift):
+                result = self.report(self.noble_setup(content) + drift + '\n')
+                self.assertEqual(result.returncode, 1, result.stderr)
+                self.assertEqual(path.read_bytes(), content)
+        path.write_bytes(content + b'# local comment edit\n')
+        self.assertEqual(self.report(self.noble_setup(content)).returncode, 1)
+        self.assertEqual(path.read_bytes(), content + b'# local comment edit\n')
+
+    def test_noble_baseline_does_not_allow_other_sources_or_related_definitions(self):
+        content = self.noble_bufferbloat()
+        self.engine.source_path(SOURCE).unlink()
+        path = self.put('/etc/sysctl.d/10-bufferbloat.conf', content)
+        for changed in (content.replace(b'-net.core.default_qdisc', b'net.core.default_qdisc'),
+                        content.replace(b'-net.core.default_qdisc', b'-net/core/default_qdisc'),
+                        content + b'-net.core.default_qdisc = fq_codel\n',
+                        content + b'vm.swappiness = 15\n'):
+            path.write_bytes(changed)
+            with self.subTest(content=changed[-60:]):
+                self.assertEqual(self.report(self.noble_setup(changed)).returncode, 1)
+                self.assertEqual(path.read_bytes(), changed)
+        path.unlink()
+        self.put('/etc/sysctl.d/11-bufferbloat.conf', content)
+        self.assertEqual(self.report(self.noble_setup(content)).returncode, 1)
+
+    @unittest.skipIf(os.name == 'nt', 'requires native symlinks')
+    def test_noble_baseline_refuses_symlink_even_with_matching_package_content(self):
+        content = self.noble_bufferbloat()
+        self.engine.source_path(SOURCE).unlink()
+        target = self.put('/etc/sysctl.d/11-bufferbloat.conf', content)
+        self.engine.path('/etc/sysctl.d/10-bufferbloat.conf').symlink_to(target)
+        self.assertEqual(self.report(self.noble_setup(content)).returncode, 1)
 
     def test_report_refuses_managed_slash_and_glob_aliases(self):
         for key in ('vm.swappiness', 'vm/swappiness', '/vm/swappiness', '//vm/swappiness',

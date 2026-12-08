@@ -1221,6 +1221,25 @@ check_preflight_state() {
   esac
 }
 
+ubuntu2404_qdisc_baseline_is_valid() {
+  local file="$1" logical=/etc/sysctl.d/10-bufferbloat.conf owner records expected actual LC_ALL=C
+  [ "$file" = "${SYSCTL_SCAN_ROOT}/sysctl.d/10-bufferbloat.conf" ] || return 1
+  [ "$SYSCTL_FILE" = "${SYSCTL_SCAN_ROOT}/sysctl.d/90-proxy-vps.conf" ] || return 1
+  [[ "${file##*/}" < "${SYSCTL_FILE##*/}" ]] || return 1
+  [ -f "$file" ] && [ ! -L "$file" ] && [ "$(stat -c '%u:%h' "$file" 2>/dev/null)" = 0:1 ] || return 1
+  owner="$(dpkg-query -S "$logical" 2>/dev/null)" || return 1
+  [ "$owner" = "procps: $logical" ] || return 1
+  records="$(dpkg-query -W -f='${Conffiles}\n' procps 2>/dev/null)" || return 1
+  expected="$(awk -v path="$logical" '
+    $1==path {count++; if(NF!=2 || length($2)!=32 || $2 !~ /^[0-9a-f]+$/) bad=1; hash=$2}
+    END {if(count!=1 || bad) exit 1; print hash}
+  ' <<<"$records")" || return 1
+  actual="$(md5sum -- "$file")" || return 1
+  [ "${actual%% *}" = "$expected" ] || return 1
+  # report 已要求该键只有一条相关赋值；其他受管键继续按通常规则逐一拒绝。
+  grep -Eq '^[[:space:]]*-net\.core\.default_qdisc[[:space:]]*=[[:space:]]*fq_codel[[:space:]]*$' "$file"
+}
+
 report_sysctl_conflicts() {
   local key file found=0 escaped canonical managed_canonical provider_file expected count declaration token normalized
   local -a files=()
@@ -1259,6 +1278,11 @@ report_sysctl_conflicts() {
         if [[ "$key" = $normalized ]]; then count=$((count + 1)); fi
       done <"$file"
       if [ "$count" -gt 0 ]; then
+        if [ "${TARGET_OS_ID:-}:${TARGET_OS_VERSION:-}" = ubuntu:24.04 ] &&
+          [ "$key" = net.core.default_qdisc ] && [ "$count" -eq 1 ] &&
+          ubuntu2404_qdisc_baseline_is_valid "$file"; then
+          continue
+        fi
         expected=''
         case "$key" in
           net.core.default_qdisc) expected='fq' ;;
