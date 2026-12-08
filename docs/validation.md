@@ -2,6 +2,18 @@
 
 当前正式版 `v0.3.1` 的准确工程、代表主机灰度与公开发布证据见下方记录。[v0.3.1-rc.1](releases/v0.3.1-rc.1.md#验证状态) 和 [v0.3.0](#stable-030-public-release) 的历史证据继续绑定各自版本，不互相替代。
 
+<a id="release-032-review-validation"></a>
+
+## 0.3.2-rc.1 发布前核验与修复（2026-12-08）
+
+用户授权合并默认分支 master 并发布本候选；按 Pre-release 处理，保留 v0.3.1 为 Latest。取证修复提交 `e82d2bb` 的[平台矩阵 48019722546](https://github.com/alieismy/vps-tuning/actions/runs/48019722546) 首轮 25/25 通过，包含此前未闭合的 Ubuntu 26.04/arm64/adaptive。
+
+发布准备提交 `4931aae` 启用固定 tag 在线安装，25 项运行资产和清单仍与上述成功提交一致。[工程 push CI](https://github.com/alieismy/vps-tuning/actions/runs/48020931120) 与 [PR CI](https://github.com/alieismy/vps-tuning/actions/runs/48022125735) 通过；[平台矩阵 48020931072](https://github.com/alieismy/vps-tuning/actions/runs/48020931072) 首轮 24/25，Debian 12 ARM 在 apply 阶段触发原 600 秒门槛，唯一一次定向复验后 25/25。没有改变断言或期限；前一成功运行的同阶段约 591 秒，支持执行时长波动的判断，但不证明波动根因已定位。
+
+该失败的 guest 归档返回 0，normal/kill-owner HTB 状态已恢复，expiry 仍为 ACTIVE，未计成功。约 480 MiB 的完整 artifact 已在指定测试主机保留并核对 GitHub 大小与摘要；overlay/base 的 qemu-img check 均通过，相对 backing 就绪、保留回执无错误。最终 26 份不同 ID 原件含失败及复验，成功选集 25 份均有 COMPLETED，准确提交、大小、摘要、原始 guest tar 和上传标识保存在 `.tmp/local/release-032-rc1-20261208/` 的逐项回执中。原失败及历史 BOOT/UEFI 记录不回写为通过。
+
+合并前 [PR #59](https://github.com/alieismy/vps-tuning/pull/59) 新增评审指出恢复同步、确认摘要和测试断言缺口。经源码及失败回归核实，纳入本候选发布前修复：同步失败后的幂等恢复确认、精确转移尺寸边界、特殊 sysctl 文件拒绝、显式服务核验模式绑定、swap/受管文件持久清理，以及隔离测试断言、故障注入交接和磁盘搬移完整性。修复会改变运行资产，故上方成功矩阵不能直接作为修复后制品的通过证明；最终制品须重新生成、冻结摘要并通过完整 CI。当前尚未创建 tag 或公开 Release。
+
 <a id="platform-032-vps-validation"></a>
 
 ## 0.3.2-rc.1 指定 VPS 的完整 ARM guest 场景（2026-12-08）
@@ -44,6 +56,13 @@
 完整目标场景未执行：当前宿主为 Windows x64，无可用 WSL；虽然忽略目录内已有 Windows QEMU 工具，但缺少 `cloud-localds` 和入口固定使用的 `/usr/share/qemu-efi-aarch64/QEMU_EFI.fd`，不能原样运行 Linux/原生 ARM CI 场景。本轮没有为绕开此阻塞改造宿主、下载镜像或触发远端 CI。具备原运行环境后，仍使用原入口：
 
 ```bash
+# 若已有同名工作目录，先确认其中 QEMU 已停止，再完整移到新的证据目录。
+# 目标使用唯一时间戳；mv -T 避免意外合并目录，原日志/磁盘一并保留。
+if test -e .tmp/platform-vm; then
+  archive=".tmp/platform-vm-saved-$(date -u +%Y%m%dT%H%M%SZ)"
+  test ! -e "$archive" && test ! -L "$archive" || exit 1
+  mv -T -- .tmp/platform-vm "$archive"
+fi
 python3 tests/platform-vm.py --platform ubuntu2604 --arch arm64 --resource-profile adaptive
 ```
 

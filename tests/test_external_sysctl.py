@@ -67,7 +67,7 @@ class FilesystemFixture(unittest.TestCase):
             'boot_id': '12345678-1234-1234-1234-123456789abc'},
             'apply_intent': {'port_mbps': 500, 'target_rtt_ms': 100, 'buffer_mode': 'auto',
                 'buffer_max_bytes': 16777216, 'swap_enabled': False, 'swap_mib': None,
-                'proxy_units': [], 'require_proxy_service': False}}
+                'proxy_units': [], 'proxy_units_explicit': False, 'require_proxy_service': False}}
         for directory in (*e.DIRECTORIES, '/var/lib/proxy-vps-tuning', '/var/lib/dpkg/alternatives'):
             self.engine.path(directory).mkdir(parents=True, exist_ok=True, mode=0o700)
         self.put(SOURCE, SAMPLE)
@@ -158,6 +158,55 @@ class ScannerTests(FilesystemFixture):
             self.put('/run/sysctl.d/another.conf', line)
             with self.assertRaises(e.Conflict):
                 self.engine.selected(SOURCE, SAMPLE)
+
+    def test_inventory_rejects_special_configuration_before_reading_it(self):
+        special = self.put('/run/sysctl.d/special.conf', b'')
+        real_stat, real_read = Path.stat, Path.read_bytes
+        for kind in (stat.S_IFIFO, stat.S_IFCHR, stat.S_IFBLK, stat.S_IFSOCK, stat.S_IFDIR):
+            def attributes(path, *args, **kwargs):
+                item = real_stat(path, *args, **kwargs)
+                if path == special:
+                    values = list(item)
+                    values[0] = kind | 0o644
+                    return os.stat_result(values)
+                return item
+            def read(path):
+                if path == special:
+                    self.fail('inventory opened a special configuration object')
+                return real_read(path)
+            with self.subTest(kind=kind), patch.object(Path, 'stat', attributes), \
+                 patch.object(Path, 'read_bytes', read):
+                with self.assertRaisesRegex(e.Conflict, 'special sysctl configuration'):
+                    self.engine.inventory(SOURCE)
+
+    @unittest.skipIf(os.name == 'nt', 'requires native /dev/null and symlinks')
+    def test_inventory_preserves_dev_null_mask_without_opening_it(self):
+        mask = self.engine.path('/etc/sysctl.d/masked.conf')
+        mask.symlink_to('/dev/null')
+        self.put('/usr/lib/sysctl.d/masked.conf', b'vm.swappiness = 99\n')
+        real_read = Path.read_bytes
+        def read(path):
+            if path == mask:
+                self.fail('inventory opened the /dev/null mask')
+            return real_read(path)
+        with patch.object(Path, 'read_bytes', read):
+            records, active = self.engine.inventory(SOURCE)
+        hidden = next(item for item in records if item['logical'] == '/usr/lib/sysctl.d/masked.conf')
+        self.assertEqual(hidden['loaders'], [])
+        self.assertEqual(len(active), 3)
+
+    @unittest.skipUnless(hasattr(os, 'mkfifo'), 'requires native FIFO')
+    def test_inventory_refuses_native_fifo_without_opening_it(self):
+        fifo = self.engine.path('/run/sysctl.d/pipe.conf')
+        os.mkfifo(fifo)
+        real_read = Path.read_bytes
+        def read(path):
+            if path == fifo:
+                self.fail('inventory opened a FIFO')
+            return real_read(path)
+        with patch.object(Path, 'read_bytes', read), \
+             self.assertRaisesRegex(e.Conflict, 'special sysctl configuration'):
+            self.engine.inventory(SOURCE)
 
     def test_same_basename_shadow_stays_shadowed_and_is_recorded(self):
         self.put('/usr/lib/sysctl.d/99-bbr-network.conf', b'vm.swappiness = 99\n')
@@ -587,6 +636,40 @@ class TransactionTests(FilesystemFixture):
         self.engine.replace_source(self.state_path, 'restore')
         self.assertEqual(self.engine.source_path(SOURCE).read_bytes(), SAMPLE)
 
+    def test_one_mib_source_can_verify_and_restore_registered_prefix_expansion(self):
+        original = SAMPLE + b'#' + b'x' * (1048576 - len(SAMPLE) - 1)
+        self.put(SOURCE, original)
+        self.applying()
+        self.engine.replace_source(self.state_path, 'transfer')
+        transferred = self.engine.source_path(SOURCE).read_bytes()
+        self.assertGreater(len(transferred), 1048576)
+        self.engine.guard(self.state(), self.state_path.parent, 'verify')
+        self.engine.replace_source(self.state_path, 'restore')
+        self.assertEqual(self.engine.source_path(SOURCE).read_bytes(), original)
+
+    def test_one_byte_above_one_mib_source_is_refused_without_writes(self):
+        self.put(SOURCE, SAMPLE + b'#' + b'x' * (1048576 - len(SAMPLE)))
+        before = self.snapshots()
+        with self.assertRaisesRegex(e.Conflict, 'source exceeds 1 MiB'):
+            self.engine.plan(SOURCE, copy.deepcopy(self.context))
+        self.assertEqual(self.snapshots(), before)
+
+    def test_registered_expansion_still_requires_exact_size_and_approved_digest(self):
+        original = SAMPLE + b'#' + b'x' * (1048576 - len(SAMPLE) - 1)
+        source = self.put(SOURCE, original)
+        self.applying()
+        self.engine.replace_source(self.state_path, 'transfer')
+        transferred = source.read_bytes()
+        for edited in (transferred + b'x', transferred[:-1] + b'y'):
+            source.write_bytes(edited)
+            before = self.snapshots()
+            with self.subTest(size=len(edited)), self.assertRaises(e.Conflict):
+                self.engine.guard(self.state(), self.state_path.parent, 'verify')
+            self.assertEqual(self.snapshots(), before)
+        source.write_bytes(transferred)
+        self.engine.replace_source(self.state_path, 'restore')
+        self.assertEqual(source.read_bytes(), original)
+
     def test_repeated_apply_binds_complete_original_intent_and_allows_new_boot(self):
         self.applying(); self.engine.replace_source(self.state_path, 'transfer')
         state = self.state(); state['state'] = 'VERIFIED'; self.set_state(state)
@@ -598,7 +681,8 @@ class TransactionTests(FilesystemFixture):
         for name, changed in (('port_mbps', 1000), ('target_rtt_ms', 200),
                 ('buffer_mode', 'explicit'), ('buffer_max_bytes', 33554432),
                 ('swap_enabled', True), ('swap_mib', 1024),
-                ('proxy_units', ['x-ui.service']), ('require_proxy_service', True)):
+                ('proxy_units', ['x-ui.service']), ('proxy_units_explicit', True),
+                ('require_proxy_service', True)):
             changed_context = copy.deepcopy(self.context)
             changed_context['apply_intent'][name] = changed
             with self.subTest(name=name), self.assertRaisesRegex(e.Conflict, 'repeated apply intent'):
@@ -680,6 +764,36 @@ class TransactionTests(FilesystemFixture):
         self.assertEqual(self.engine.source_path(SOURCE).read_bytes(), SAMPLE)
         self.engine.replace_source(self.state_path, 'restore')
         self.assertEqual(self.engine.source_path(SOURCE).read_bytes(), SAMPLE)
+        self.assertIsNone(self.state()['external_sysctl_takeover']['pending_file'])
+
+    def test_restore_retry_requires_source_directory_sync_before_clearing_pending(self):
+        self.applying(); self.engine.replace_source(self.state_path, 'transfer')
+        source = self.engine.source_path(SOURCE)
+        real_sync = e.fsync_path
+        def fail_source_directory(path):
+            if Path(path) == source.parent:
+                raise Interrupted('source-directory-sync-failed')
+            real_sync(path)
+        with patch.object(e, 'fsync_path', side_effect=fail_source_directory):
+            with self.assertRaises(Interrupted):
+                self.engine.replace_source(self.state_path, 'restore')
+        self.assertEqual(source.read_bytes(), SAMPLE)
+        self.assertIsNotNone(self.state()['external_sysctl_takeover']['pending_file'])
+        before, inode = self.snapshots(), source.stat().st_ino
+        with patch.object(e, 'fsync_path', side_effect=fail_source_directory):
+            with self.assertRaises(Interrupted):
+                self.engine.replace_source(self.state_path, 'restore')
+        self.assertEqual(self.snapshots(), before)
+        synchronized = []
+        def sync(path):
+            if Path(path) == source.parent:
+                synchronized.append(path)
+            real_sync(path)
+        with patch.object(e, 'fsync_path', side_effect=sync):
+            self.engine.replace_source(self.state_path, 'restore')
+        self.assertTrue(synchronized)
+        self.assertEqual(source.stat().st_ino, inode)
+        self.assertEqual(source.read_bytes(), SAMPLE)
         self.assertIsNone(self.state()['external_sysctl_takeover']['pending_file'])
 
     def test_restore_rename_failure_preserves_transferred_source_and_can_resume(self):

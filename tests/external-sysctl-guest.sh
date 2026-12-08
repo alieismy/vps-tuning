@@ -42,7 +42,8 @@ assert_installed_state() {
     jq -e '.swap.created_by_script==true and .swap.active==true and .swap.size_mib==1024 and
       .swap.path=="/swapfile-proxy" and .swap.fstab_entry_created==true' "$state" >/dev/null
     [ "$swaps" = /swapfile-proxy ]
-    [ -f /swapfile-proxy ] && [ ! -L /swapfile-proxy ]
+    [ -f /swapfile-proxy ]
+    [ ! -L /swapfile-proxy ]
     [ "$(stat -c '%u:%g:%a:%h:%s' /swapfile-proxy)" = 0:0:600:1:1073741824 ]
     [ "$(stat -c '%d' /swapfile-proxy)" = "$(jq -r '.swap.device' "$state")" ]
     [ "$(stat -c '%i' /swapfile-proxy)" = "$(jq -r '.swap.inode' "$state")" ]
@@ -50,7 +51,9 @@ assert_installed_state() {
   else
     jq -e '.swap.created_by_script==false and .swap.active==false and .swap.size_mib==0 and
       .swap.fstab_entry_created==false' "$state" >/dev/null
-    [ ! -e /swapfile-proxy ] && [ ! -L /swapfile-proxy ] && [ -z "$swaps" ]
+    [ ! -e /swapfile-proxy ]
+    [ ! -L /swapfile-proxy ]
+    [ -z "$swaps" ]
     [ -z "$(awk '$1 !~ /^#/ && ($3=="swap" || $1=="/swapfile-proxy") {print}' /etc/fstab)" ]
   fi
 }
@@ -102,11 +105,17 @@ assert_source_restored() {
 }
 
 assert_clean() {
-  test ! -e "$state" && test ! -L "$state"
-  test ! -e /var/lib/proxy-vps-tuning && test ! -L /var/lib/proxy-vps-tuning
+  test ! -e "$state"
+  test ! -L "$state"
+  test ! -e /var/lib/proxy-vps-tuning
+  test ! -L /var/lib/proxy-vps-tuning
   jq -r '.managed_files[].path' "$evidence/applied-state.json" |
-    while IFS= read -r path; do test ! -e "$path" && test ! -L "$path"; done
-  test ! -e /swapfile-proxy && test ! -L /swapfile-proxy
+    while IFS= read -r path; do
+      test ! -e "$path"
+      test ! -L "$path"
+    done
+  test ! -e /swapfile-proxy
+  test ! -L /swapfile-proxy
   test -z "$(swapon --show=NAME --noheadings)"
   test -z "$(awk '$1 !~ /^#/ && ($3=="swap" || $1=="/swapfile-proxy") {print}' /etc/fstab)"
   test -z "$(find /etc/sysctl.d -maxdepth 1 -name '.dvt-sysctl-*.tmp' -print -quit)"
@@ -123,12 +132,16 @@ case "${1:-}" in
   apply)
     modprobe tcp_bbr
     modprobe sch_fq
-    test ! -e "$source" && test ! -L "$source"
-    test ! -e /var/lib/proxy-vps-tuning && test ! -L /var/lib/proxy-vps-tuning
-    test ! -e /swapfile-proxy && test ! -L /swapfile-proxy
+    test ! -e "$source"
+    test ! -L "$source"
+    test ! -e /var/lib/proxy-vps-tuning
+    test ! -L /var/lib/proxy-vps-tuning
+    test ! -e /swapfile-proxy
+    test ! -L /swapfile-proxy
     test -z "$(swapon --show=NAME --noheadings)"
     test -z "$(find /etc/sysctl.d -maxdepth 1 -name '.dvt-sysctl-*.tmp' -print -quit)"
-    test ! -L "$vendor" && test "$(stat -c '%F' "$vendor")" = 'regular file'
+    test ! -L "$vendor"
+    test "$(stat -c '%F' "$vendor")" = 'regular file'
     cp "$vendor" "$evidence/distribution-baseline.original"
     vendor_metadata >"$evidence/distribution-baseline.metadata.json"
     cp /etc/os-release "$evidence/os-release"

@@ -264,7 +264,7 @@ validate_inputs() {
 
 missing_commands() {
   local cmd
-  for cmd in awk grep sed sysctl ip tc ss modprobe modinfo systemctl swapon swapoff mkswap findmnt find flock sha256sum pgrep ps jq stat readlink install nproc date tee sort dirname; do
+  for cmd in awk grep sed sysctl ip tc ss modprobe modinfo systemctl swapon swapoff mkswap findmnt find flock sha256sum pgrep ps jq stat readlink install nproc date tee sort dirname sync; do
     command -v "$cmd" >/dev/null 2>&1 || printf '%s\n' "$cmd"
   done
 }
@@ -358,16 +358,17 @@ external_sysctl_plan() {
 }
 
 external_sysctl_context() {
-  local units
-  units="$(profile_service_units | sort -u | jq -Rsc 'split("\n") | map(select(length>0))')" || return 1
+  local units units_explicit=false
+  [ -z "$PROXY_SERVICE_UNITS_INPUT" ] || units_explicit=true
+  units="$(profile_service_units | LC_ALL=C sort -u | jq -Rsc 'split("\n") | map(select(length>0))')" || return 1
   jq -cn --arg version "$SCRIPT_VERSION" --arg hash "$(sha256sum "${BASH_SOURCE[0]}" | awk '{print $1}')" \
     --arg os "$TARGET_OS_ID" --arg osv "$TARGET_OS_VERSION" --arg profile "$PROFILE_ID" \
     --arg boot "$(cat /proc/sys/kernel/random/boot_id)" --argjson port "$PORT_SPEED_MBPS" \
     --argjson rtt "$BUFFER_TARGET_RTT_MS" --arg mode "$BUF_MAX_MODE" --argjson buf "$BUF_MAX" \
-    --argjson swap "$ENABLE_SWAP" --argjson size "$SWAP_MB" --argjson units "$units" --argjson require "$REQUIRE_PROXY_SERVICE" \
+    --argjson swap "$ENABLE_SWAP" --argjson size "$SWAP_MB" --argjson units "$units" --argjson explicit "$units_explicit" --argjson require "$REQUIRE_PROXY_SERVICE" \
     '{target:{script_version:$version,script_sha256:$hash,os_id:$os,os_version:$osv,profile_id:$profile,boot_id:$boot},
       apply_intent:{port_mbps:$port,target_rtt_ms:$rtt,buffer_mode:$mode,buffer_max_bytes:$buf,
-        swap_enabled:($swap==1),swap_mib:(if $swap==1 then $size else null end),proxy_units:$units,require_proxy_service:($require==1)}}'
+         swap_enabled:($swap==1),swap_mib:(if $swap==1 then $size else null end),proxy_units:$units,proxy_units_explicit:$explicit,require_proxy_service:($require==1)}}'
 }
 
 external_sysctl_show_plan() {
@@ -1270,7 +1271,10 @@ write_managed_file() {
       return 1
     fi
   fi
-  if external_sysctl_active; then external_sysctl_python sync "$tmp" || return 1; fi
+  if external_sysctl_active && ! external_sysctl_python sync "$tmp"; then
+    rm -f -- "$tmp"
+    return 1
+  fi
   if ! mv -f -- "$tmp" "$path"; then
     rm -f -- "$tmp"
     return 1
@@ -1584,19 +1588,26 @@ state_set_swap_created() {
 external_sysctl_register_swap() {
   local tmp
   tmp="$(mktemp "${STATE_FILE}.tmp.XXXXXX")" || return 1
-  jq --argjson size "$SWAP_MB" '.swap.creation_pending=true | .swap.size_mib=$size' "$STATE_FILE" >"$tmp" &&
-    atomic_json_commit "$STATE_FILE" "$tmp"
+  if ! jq --argjson size "$SWAP_MB" '.swap.creation_pending=true | .swap.size_mib=$size' "$STATE_FILE" >"$tmp" ||
+    ! atomic_json_commit "$STATE_FILE" "$tmp"; then
+    rm -f -- "$tmp"
+    return 1
+  fi
 }
 
 external_sysctl_reconcile_swap() {
-  local swaps tmp SWAP_MB grep_rc
+  local swaps tmp SWAP_MB references
   jq -e '.swap.creation_pending == true' "$STATE_FILE" >/dev/null || return 0
   [ "$(state_get '.swap.path')" = "$SWAP_FILE" ] || return 1
   swaps="$(swapon --show=NAME --noheadings)" || return 1
   if awk '{$1=$1;print}' <<<"$swaps" | grep -Fx -- "$SWAP_FILE" >/dev/null; then return 1; fi
   # 登记的空文件尚未分配/初始化/激活；未知内容不提升为项目所有权。
-  if grep -Fq -- "$SWAP_FILE" "$FSTAB_FILE"; then return 1
-  else grep_rc=$?; [ "$grep_rc" -eq 1 ] || return 1; fi
+  references="$(awk -v path="$SWAP_FILE" '
+    /^[[:space:]]*#/ {next}
+    {sub(/[[:space:]]+#.*/, "")}
+    $1 == path || $2 == path {print "referenced"}
+  ' "$FSTAB_FILE")" || return 1
+  [ -z "$references" ] || return 1
   if [ -e "$SWAP_FILE" ] || [ -L "$SWAP_FILE" ]; then
     [ -f "$SWAP_FILE" ] && [ ! -L "$SWAP_FILE" ] && [ ! -s "$SWAP_FILE" ] &&
       [ "$(stat -c '%u:%g:%a:%h' "$SWAP_FILE")" = '0:0:600:1' ] || {
@@ -1607,7 +1618,10 @@ external_sysctl_reconcile_swap() {
     state_set_swap_created false
   else
     tmp="$(mktemp "${STATE_FILE}.tmp.XXXXXX")" || return 1
-    jq '.swap.creation_pending=false' "$STATE_FILE" >"$tmp" && atomic_json_commit "$STATE_FILE" "$tmp"
+    if ! jq '.swap.creation_pending=false' "$STATE_FILE" >"$tmp" || ! atomic_json_commit "$STATE_FILE" "$tmp"; then
+      rm -f -- "$tmp"
+      return 1
+    fi
   fi
 }
 
@@ -2208,11 +2222,40 @@ reconfigure_external_guard() {
   [ "$actual" = "$target" ]
 }
 
+confirm_published_reconfigure_state() {
+  external_sysctl_active || return 1
+  state_file_is_valid && reconfigure_source_state_is_valid || return 1
+  local port rtt buf mode path
+  local PORT_SPEED_MBPS_INPUT BUFFER_TARGET_RTT_MS_INPUT BUF_MAX_INPUT
+  local PORT_SPEED_MBPS BUFFER_TARGET_RTT_MS BUF_MAX BUF_MAX_MODE
+  port="$(state_get '.network.port_speed_mbps')" || return 1
+  rtt="$(state_get '.network.target_rtt_ms')" || return 1
+  buf="$(state_get '.network.buffer_max_bytes')" || return 1
+  mode="$(state_get '.network.buffer_mode')" || return 1
+  PORT_SPEED_MBPS_INPUT="$port"; BUFFER_TARGET_RTT_MS_INPUT="$rtt"
+  if [ "$mode" = explicit ]; then BUF_MAX_INPUT="$buf"; else BUF_MAX_INPUT=auto; fi
+  validate_inputs || return 1
+  [ "$PORT_SPEED_MBPS:$BUFFER_TARGET_RTT_MS:$BUF_MAX:$BUF_MAX_MODE" = "$port:$rtt:$buf:$mode" ] || return 1
+  # VERIFIED 已发布但目录同步可能中断；只核验当前配置并确认持久化，不猜测旧事务或删除恢复材料。
+  verify_settings || return 1
+  sysctl_profile_matches_network "$port" "$rtt" "$buf" || return 1
+  for path in "$SYSCTL_FILE" "$JOURNAL_FILE" "$FQ_HELPER" "$FQ_SERVICE" "$XUI_DROPIN"; do
+    external_sysctl_python sync "$path" "$(dirname "$path")" || return 1
+  done
+  external_sysctl_python sync "$STATE_FILE" "$STATE_DIR" || return 1
+  info '已确认当前 VERIFIED 提交；未改写配置或清理恢复材料。'
+}
+
 recover_incomplete_reconfigure() {
   local trigger="${1:-manual-recover}" original_rc="${2:-0}" phase transaction_json stage='metadata-validation'
   state_exists || { error '没有需要恢复的带宽重配置事务。'; return 1; }
   state_file_is_valid || { error 'state.json 无法通过当前版本校验；拒绝猜测恢复。'; return 1; }
   phase="$(state_get '.state')"
+  if [ "$phase" = VERIFIED ] && external_sysctl_active &&
+    jq -e '(.reconfigure? // null) == null' "$STATE_FILE" >/dev/null; then
+    confirm_published_reconfigure_state
+    return $?
+  fi
   case "$phase" in RECONFIGURING | DEGRADED) ;; *) error "当前状态 ${phase} 不是可恢复的带宽重配置事务。"; return 1 ;; esac
   transaction_json="$(jq -c '.reconfigure | select(type == "object")' "$STATE_FILE" 2>/dev/null || true)"
   [ -n "$transaction_json" ] || { error '状态中缺少带宽重配置恢复元数据。'; return 1; }
@@ -2376,8 +2419,9 @@ remove_fstab_swap_line() {
     :
   else
     grep_rc=$?
-    [ "$grep_rc" -eq 1 ] && return 0
-    return 1
+    [ "$grep_rc" -eq 1 ] || return 1
+    if external_sysctl_active; then external_sysctl_python sync "$(dirname "$fstab_file")" || return 1; fi
+    return 0
   fi
   tmp="$(mktemp "${fstab_file}.proxy-vps-tuning.XXXXXX")" || return 1
   if ! awk -v wanted="$line" '$0 != wanted' "$fstab_file" >"$tmp"; then
@@ -2431,6 +2475,7 @@ purge_owned_swap() {
     if [ "$fstab_owned" = true ]; then
       remove_fstab_swap_line || return 1
     fi
+    if external_sysctl_active; then external_sysctl_python sync "$(dirname "$SWAP_FILE")" || return 1; fi
     return 0
   fi
   [ -f "$SWAP_FILE" ] && [ ! -L "$SWAP_FILE" ] || return 1
@@ -2823,6 +2868,9 @@ rollback_internal() {
         if external_sysctl_active; then
           external_sysctl_python restore "$STATE_FILE" || return 1
           external_sysctl_python restored "$STATE_FILE" || return 1
+          for path in "$SYSCTL_FILE" "$JOURNAL_FILE" "$FQ_HELPER" "$FQ_SERVICE" "$XUI_DROPIN"; do
+            [ ! -d "$(dirname "$path")" ] || external_sysctl_python sync "$(dirname "$path")" || return 1
+          done
         fi
         remove_managed_state || return 1
         info "状态 ${phase} 未检测到仍生效的项目配置；已清理残留事务状态。"
@@ -2931,7 +2979,12 @@ reconfigure_failure_handler() {
   [ "$RECONFIGURE_ACTIVE" -eq 1 ] || exit "$rc"
   error "带宽重配置中断或失败（exit=${rc}）。"
   if recover_incomplete_reconfigure 'automatic-failure' "$rc"; then
-    error '已自动恢复到重配置前的 VERIFIED 配置。'
+    if external_sysctl_active && [ "$(state_get '.state')" = VERIFIED ] &&
+      [ "$(state_get '.network.port_speed_mbps')" = "$PORT_SPEED_MBPS" ]; then
+      error '已确认当前 VERIFIED 提交。'
+    else
+      error '已自动恢复到重配置前的 VERIFIED 配置。'
+    fi
   else
     error "自动恢复不完整；请保留 ${STATE_DIR} 并执行 status，再使用 recover 重试。"
   fi
@@ -3134,7 +3187,21 @@ apply_settings() {
 show_status() {
   ensure_required_tools
   check_supported_os
-  if ! state_exists; then info 'State: UNMANAGED'; return 0; fi
+  if ! state_exists; then
+    if [ -e "$STATE_DIR" ] || [ -L "$STATE_DIR" ]; then
+      local remaining
+      if [ -d "$STATE_DIR" ] && [ ! -L "$STATE_DIR" ] &&
+        [ "$(stat -c '%u:%g:%a' "$STATE_DIR" 2>/dev/null)" = '0:0:700' ] &&
+        remaining="$(find "$STATE_DIR" -mindepth 1 -print -quit)" && [ -z "$remaining" ]; then
+        info 'State: CLEANUP_PENDING（残留空状态目录；使用 rollback 完成清理）'
+      else
+        warn 'State: INSPECTION_REQUIRED（无 state.json 但状态目录仍有内容或类型异常；请保留并检查）'
+      fi
+    else
+      info 'State: UNMANAGED'
+    fi
+    return 0
+  fi
   validate_state_file
   jq '{script_version,state,profile,network,reconfigure,swap,timestamps,managed_files,external_sysctl_takeover}' "$STATE_FILE"
   if external_sysctl_active; then
@@ -3798,8 +3865,9 @@ main() {
             [ -z "$(find "$STATE_DIR" -mindepth 1 -print -quit)" ] ||
             die "$EXIT_ROLLBACK" '无状态目录中仍有未知内容或属性异常；保留现场。'
           rmdir -- "$STATE_DIR" || die "$EXIT_ROLLBACK" '空状态目录清理失败。'
-          external_sysctl_python sync "$(dirname "$STATE_DIR")" || die "$EXIT_ROLLBACK" '目录清理同步失败。'
         fi
+        # GNU coreutils sync 支持 shell-only 路径；目录已删除的重试仍须确认父文件系统持久化。
+        sync -f "$(dirname "$STATE_DIR")" || die "$EXIT_ROLLBACK" '目录清理同步失败。'
         info '没有可回滚的管理状态。'; exit 0
       fi
       rollback_internal 0 || die "$EXIT_ROLLBACK" '回滚不完整；状态已保留。'
@@ -3808,7 +3876,8 @@ main() {
       need_root; acquire_lock; ensure_required_tools; check_supported_os
       if state_exists && state_file_is_valid; then
         if jq -e '(.state == "RECONFIGURING" or .state == "DEGRADED") and (.reconfigure | type == "object")' \
-          "$STATE_FILE" >/dev/null 2>&1; then
+          "$STATE_FILE" >/dev/null 2>&1 ||
+          { external_sysctl_active && jq -e '.state == "VERIFIED" and ((.reconfigure? // null) == null)' "$STATE_FILE" >/dev/null; }; then
           recover_incomplete_reconfigure || die "$EXIT_ROLLBACK" '带宽重配置恢复不完整；状态和备份已保留。'
         else
           die "$EXIT_CONFLICT" "有效状态 $(state_get '.state') 不属于 recover；普通配置回退请使用 rollback。"

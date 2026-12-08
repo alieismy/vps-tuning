@@ -34,11 +34,12 @@ RECONFIGURE_FUNCTIONS = ('prepare_reconfigure_backups', 'cleanup_reconfigure_bac
     'restore_reconfigure_sysctl_backup', 'restore_reconfigure_state_backup',
     'reconfigure_backups_are_valid', 'write_reconfigure_failure_evidence',
     'record_reconfigure_recovery_failure', 'recover_incomplete_reconfigure',
+    'confirm_published_reconfigure_state',
     'reconfigure_source_state_is_valid', 'reconfigure_port_settings',
     'reconfigure_external_guard', 'render_sysctl_profile')
 
 ADAPTER = r'''
-import importlib.util, json, pathlib, sys
+import importlib.util, json, os, pathlib, sys
 repo, operation, *args = sys.argv[1:]
 spec=importlib.util.spec_from_file_location('takeover_lifecycle', pathlib.Path(repo)/'tools/external_sysctl.py')
 e=importlib.util.module_from_spec(spec); spec.loader.exec_module(e)
@@ -67,6 +68,19 @@ if operation=='init':
     (temporary/'runtime.json').write_text(json.dumps(values))
 elif operation=='validate':
     path=pathlib.Path(args[0]); e.Takeover().validate(e.loads(path.read_text()), args[1])
+elif operation=='commit-post-rename-error':
+    # Run the real commit dispatcher and os.replace; inject only its directory
+    # fsync failure. Windows cannot exercise Linux ownership/no-follow flags.
+    real_sync=e.fsync_path
+    def fail_parent_sync(path):
+        if pathlib.Path(path).is_dir():
+            raise OSError('injected parent directory fsync failure after rename')
+        if os.name=='nt':
+            with open(path, 'r+b') as stream: os.fsync(stream.fileno())
+        else: real_sync(path)
+    e.fsync_path=fail_parent_sync
+    if os.name=='nt': e.os.chown=lambda *unused: None
+    e.main(['commit', *args])
 else: raise RuntimeError(operation)
 '''
 
@@ -192,7 +206,8 @@ GUARD_RC=91; rollback_internal 0
 mutate '.state="SWAP_RETAINED" | .external_sysctl_takeover.phase="RESTORED" | .swap.created_by_script=true'
 printf owned >"$SWAP_FILE"; command rm "$STATE_DIR/external-sysctl.original"
 GUARD_RC=91; before="$(sha256sum "$STATE_FILE")"; rollback_internal 0
-[ "$(sha256sum "$STATE_FILE")" = "$before" ] && [ -f "$SWAP_FILE" ]
+[ "$(sha256sum "$STATE_FILE")" = "$before" ]
+[ -f "$SWAP_FILE" ]
 [ ! -s "$TRACE" ]
 ''')
 
@@ -200,7 +215,8 @@ GUARD_RC=91; before="$(sha256sum "$STATE_FILE")"; rollback_internal 0
         self.shell(r'''
 mutate '.state="SWAP_RETAINED" | .external_sysctl_takeover.phase="RESTORED" | .swap.created_by_script=true'
 printf owned >"$SWAP_FILE"; GUARD_RC=91; rollback_internal 1
-[ ! -e "$SWAP_FILE" ] && [ ! -e "$STATE_DIR" ]
+[ ! -e "$SWAP_FILE" ]
+[ ! -e "$STATE_DIR" ]
 grep -Fxq swap-purge "$TRACE"
 ! grep -Eq 'guard|source-restore|kernel:|service:|qdisc-restore|GLOBAL' "$TRACE"
 ''')
@@ -211,7 +227,8 @@ mutate 'del(.original_sysctls["net.core.somaxconn"])'
 make_managed_files
 before="$(sha256sum "$STATE_FILE" "$SYSCTL_FILE")"
 rc=0; (rollback_internal 0) || rc=$?
-[ "$rc" != 0 ] && [ ! -s "$TRACE" ]
+[ "$rc" != 0 ]
+[ ! -s "$TRACE" ]
 [ "$(sha256sum "$STATE_FILE" "$SYSCTL_FILE")" = "$before" ]
 ''')
 
@@ -219,7 +236,8 @@ rc=0; (rollback_internal 0) || rc=$?
         self.shell(r'''
 make_managed_files; printf changed >"$QDISC_STATE_FILE"
 rc=0; (rollback_internal 0) || rc=$?
-[ "$rc" != 0 ] && [ -e "$SYSCTL_FILE" ]
+[ "$rc" != 0 ]
+[ -e "$SYSCTL_FILE" ]
 ! grep -Eq 'guard|source-restore|kernel:|service:|qdisc-restore|GLOBAL' "$TRACE"
 ''')
 
@@ -227,7 +245,8 @@ rc=0; (rollback_internal 0) || rc=$?
         self.shell(r'''
 make_managed_files; GUARD_RC=1
 rc=0; (rollback_internal 0) || rc=$?
-[ "$rc" != 0 ] && [ -e "$SYSCTL_FILE" ]
+[ "$rc" != 0 ]
+[ -e "$SYSCTL_FILE" ]
 jq -e '.state=="DEGRADED"' "$STATE_FILE" >/dev/null
 ! grep -Eq 'source-restore|kernel:|service:|qdisc-restore|GLOBAL' "$TRACE"
 ''')
@@ -246,7 +265,9 @@ rc=0; (rollback_internal 0) || rc=$?
         self.shell(r'''
 make_managed_files; RESTORE_RC=1
 rc=0; (rollback_internal 0) || rc=$?
-[ "$rc" != 0 ] && [ -e "$SYSCTL_FILE" ] && [ -e "$FQ_SERVICE" ]
+[ "$rc" != 0 ]
+[ -e "$SYSCTL_FILE" ]
+[ -e "$FQ_SERVICE" ]
 jq -e '.state=="DEGRADED"' "$STATE_FILE" >/dev/null
 ! grep -Eq 'kernel:|service:|qdisc-restore|GLOBAL|child-restored' "$TRACE"
 ''')
@@ -268,7 +289,8 @@ jq -e '.["vm.swappiness"]=="15" and .["kernel.panic"]=="99" and .["net.ipv6.conf
         self.shell(r'''
 make_managed_files; QDISC_RESTORE_RC=1
 rc=0; rollback_internal 0 || rc=$?
-[ "$rc" != 0 ] && [ -f "$STATE_DIR/external-sysctl.original" ]
+[ "$rc" != 0 ]
+[ -f "$STATE_DIR/external-sysctl.original" ]
 jq -e '.state=="DEGRADED" and .external_sysctl_takeover.phase=="RESTORED"' "$STATE_FILE" >/dev/null
 QDISC_RESTORE_RC=0; rollback_internal 0
 [ ! -e "$STATE_DIR" ]
@@ -302,7 +324,8 @@ UPDATE_PREFLIGHT=1; state_file_is_valid
 [ "$(sha256sum "$STATE_FILE")" = "$before" ]
 UPDATE_PREFLIGHT=0
 rc=0; (rollback_internal 0) || rc=$?
-[ "$rc" = 4 ] && [ "$(sha256sum "$STATE_FILE")" = "$before" ]
+[ "$rc" = 4 ]
+[ "$(sha256sum "$STATE_FILE")" = "$before" ]
 [ ! -s "$TRACE" ]
 ''')
 
@@ -313,7 +336,8 @@ acquire_lock() { printf lock-reached >>"$TRACE"; }
 UPDATE_PREFLIGHT=1
 for action in apply rollback verify reconfigure recover; do
   rc=0; (main "$action") || rc=$?
-  [ "$rc" = 2 ] && [ ! -s "$TRACE" ]
+  [ "$rc" = 2 ]
+[ ! -s "$TRACE" ]
 done
 ''')
 
@@ -325,8 +349,83 @@ jq -e '.swap.creation_pending==true and .swap.size_mib==1024' "$STATE_FILE" >/de
 mutate '.state="DEGRADED"'
 QDISC_MATCH=1; ORIGINAL_RC=0; : >"$TRACE"
 rollback_internal 0
-[ ! -e "$STATE_DIR" ] && [ ! -e "$SWAP_FILE" ]
+[ ! -e "$STATE_DIR" ]
+[ ! -e "$SWAP_FILE" ]
 ! grep -Eq 'kernel:|service:|qdisc-restore|GLOBAL' "$TRACE"
+''')
+
+    def test_pending_swap_comments_and_longer_paths_do_not_block_reconciliation(self):
+        self.shell(r'''
+mutate '.state="APPLYING"'; external_sysctl_register_swap
+printf '# %s none swap sw 0 0\n%s-old none swap sw 0 0\n' "$SWAP_FILE" "$SWAP_FILE" >"$FSTAB_FILE"
+printf 'UUID=root / ext4 defaults 0 1 # %s\n' "$SWAP_FILE" >>"$FSTAB_FILE"
+external_sysctl_reconcile_swap
+jq -e '.swap.creation_pending==false' "$STATE_FILE" >/dev/null
+''')
+
+    def test_pending_swap_active_fstab_entry_blocks_reconciliation(self):
+        for entry in ('%s none swap sw 0 0', '%s /mnt ext4 defaults 0 0',
+                      '/source %s none bind 0 0', '%s'):
+            with self.subTest(entry=entry):
+                self.shell(r'''
+mutate '.state="APPLYING"'; external_sysctl_register_swap
+''' + "printf '  " + entry + r'''\n' "$SWAP_FILE" >"$FSTAB_FILE"
+before="$(sha256sum "$STATE_FILE")"
+if external_sysctl_reconcile_swap; then exit 99; fi
+[ "$(sha256sum "$STATE_FILE")" = "$before" ]
+''')
+
+    def test_swap_state_failures_remove_only_own_unpublished_candidate(self):
+        for operation in ('external_sysctl_register_swap', 'external_sysctl_reconcile_swap'):
+            for failure in ('jq', 'commit', 'published'):
+                with self.subTest(operation=operation, failure=failure):
+                    self.shell(r'''
+mutate '.state="APPLYING" | .swap.creation_pending=true'
+printf retain >"$STATE_FILE.tmp.foreign"
+before="$(sha256sum "$STATE_FILE")"
+''' + (r'''
+jq() {
+  case "$*" in *'.swap.creation_pending=false'* | *'.swap.creation_pending=true | .swap.size_mib='*) return 73 ;; esac
+  command jq "$@" | tr -d '\r'
+}
+''' if failure == 'jq' else r'''
+atomic_json_commit() { return 74; }
+''' if failure == 'commit' else r'''
+atomic_json_commit() { command mv "$2" "$1"; return 75; }
+''') + '\nif ' + operation + r'''; then exit 99; fi
+for candidate in "$STATE_FILE".tmp.*; do [ "$candidate" = "$STATE_FILE.tmp.foreign" ]; done
+[ "$(cat "$STATE_FILE.tmp.foreign")" = retain ]
+''' + (r'''
+[ "$(sha256sum "$STATE_FILE")" != "$before" ]
+''' if failure == 'published' else r'''
+[ "$(sha256sum "$STATE_FILE")" = "$before" ]
+'''))
+
+    def test_restored_shortcut_repeats_managed_directory_sync_before_state_cleanup(self):
+        self.shell(r'''
+mutate '.state="DEGRADED"'
+QDISC_MATCH=1; ORIGINAL_RC=0
+eval "$(declare -f external_sysctl_python | sed '1s/external_sysctl_python/production_external_sysctl_python/')"
+external_sysctl_python() {
+  if [ "$1" = sync ] && [ "$2" = "$(dirname "$SYSCTL_FILE")" ]; then
+    printf 'managed-sync-failed\n' >>"$TRACE"; return 78
+  fi
+  production_external_sysctl_python "$@"
+}
+if rollback_internal 0; then exit 99; fi
+test -f "$STATE_FILE"
+grep -Fxq managed-sync-failed "$TRACE"
+''')
+
+    def test_managed_candidate_sync_failure_cleans_exact_temporary_file(self):
+        self.shell(function('write_managed_file') + r'''
+chown() { :; }
+mutate '.state="RECONFIGURING"'
+external_sysctl_python() { [ "$1" != sync ]; }
+printf retain >"$SYSCTL_FILE.tmp.foreign"
+if write_managed_file "$SYSCTL_FILE" 0644 <<<candidate; then exit 99; fi
+test ! -e "$SYSCTL_FILE"
+for candidate in "$SYSCTL_FILE".tmp.*; do [ "$candidate" = "$SYSCTL_FILE.tmp.foreign" ]; done
 ''')
 
     def test_pending_empty_swap_binds_inode_without_activation(self):
@@ -335,7 +434,8 @@ mutate '.state="APPLYING"'; external_sysctl_register_swap
 : >"$SWAP_FILE"; : >"$TRACE"
 external_sysctl_reconcile_swap
 jq -e '.swap.creation_pending==false and .swap.created_by_script==true and .swap.active==false and .swap.inode>0' "$STATE_FILE" >/dev/null
-[ -f "$SWAP_FILE" ] && [ ! -s "$SWAP_FILE" ]
+[ -f "$SWAP_FILE" ]
+[ ! -s "$SWAP_FILE" ]
 ! grep -Eq 'kernel:|service:|qdisc-restore|GLOBAL|swap-purge' "$TRACE"
 ''')
 
@@ -345,7 +445,8 @@ mutate '.state="APPLYING"'; external_sysctl_register_swap
 printf unknown >"$SWAP_FILE"; : >"$TRACE"
 before="$(sha256sum "$STATE_FILE" "$SWAP_FILE")"
 rc=0; external_sysctl_reconcile_swap || rc=$?
-[ "$rc" != 0 ] && [ "$(sha256sum "$STATE_FILE" "$SWAP_FILE")" = "$before" ]
+[ "$rc" != 0 ]
+[ "$(sha256sum "$STATE_FILE" "$SWAP_FILE")" = "$before" ]
 [ ! -s "$TRACE" ]
 ''')
 
@@ -354,7 +455,8 @@ rc=0; external_sysctl_reconcile_swap || rc=$?
 mutate '.state="APPLYING"'; external_sysctl_register_swap
 command rm "$FSTAB_FILE"; : >"$TRACE"; before="$(sha256sum "$STATE_FILE")"
 rc=0; external_sysctl_reconcile_swap || rc=$?
-[ "$rc" != 0 ] && [ "$(sha256sum "$STATE_FILE")" = "$before" ]
+[ "$rc" != 0 ]
+[ "$(sha256sum "$STATE_FILE")" = "$before" ]
 [ ! -s "$TRACE" ]
 ''')
 
@@ -436,6 +538,50 @@ cmp "$STATE_FILE" "$tmp/original-state"
 test ! -e "$RECONFIGURE_STATE_BACKUP"; test ! -e "$RECONFIGURE_SYSCTL_BACKUP"
 ''', timeout=120)
 
+    def test_reconfigure_final_publish_sync_error_can_be_confirmed_without_rewriting(self):
+        self.shell(self.reconfigure_fixture() + '\n' + function('update_reconfigure_candidate_state') +
+                   '\n' + function('finalize_reconfigure_state') +
+                   '\n' + function('reconfigure_failure_handler') + r'''
+prepare_reconfigure_backups
+begin_reconfigure_transaction "$target" true
+PORT_SPEED_MBPS=600; BUFFER_TARGET_RTT_MS=200; BUF_MAX=18874368
+render_sysctl_profile >"$SYSCTL_FILE"
+update_reconfigure_candidate_state
+eval "$(declare -f external_sysctl_python | sed '1s/external_sysctl_python/production_external_sysctl_python/')"
+external_sysctl_python() {
+  if [ "$1" = commit ]; then
+    "$DVT_TEST_PYTHON" "$ADAPTER" "$REPO" commit-post-rename-error "$2" "$3"
+  else production_external_sysctl_python "$@"; fi
+}
+if finalize_reconfigure_state; then exit 99; fi
+jq -e '.state=="VERIFIED" and .reconfigure==null' "$STATE_FILE" >/dev/null
+validate_inputs() { PORT_SPEED_MBPS=600; BUFFER_TARGET_RTT_MS=200; BUF_MAX=18874368; BUF_MAX_MODE=auto; }
+sysctl_profile_matches_network() { [ "$1:$2:$3" = 600:200:18874368 ]; }
+before="$(sha256sum "$STATE_FILE" "$SYSCTL_FILE" "$RECONFIGURE_STATE_BACKUP" "$RECONFIGURE_SYSCTL_BACKUP")"
+external_sysctl_python() {
+  if [ "$1" = sync ]; then printf 'SYNC-FAILED\n' >>"$TRACE"; return 78; fi
+  production_external_sysctl_python "$@"
+}
+if recover_incomplete_reconfigure; then exit 99; fi
+[ "$(sha256sum "$STATE_FILE" "$SYSCTL_FILE" "$RECONFIGURE_STATE_BACKUP" "$RECONFIGURE_SYSCTL_BACKUP")" = "$before" ]
+grep -Fxq SYNC-FAILED "$TRACE"
+external_sysctl_python() { production_external_sysctl_python "$@"; }
+: >"$TRACE"
+recover_incomplete_reconfigure
+[ "$(sha256sum "$STATE_FILE" "$SYSCTL_FILE" "$RECONFIGURE_STATE_BACKUP" "$RECONFIGURE_SYSCTL_BACKUP")" = "$before" ]
+grep -Fxq "sync:$STATE_FILE $STATE_DIR" "$TRACE"
+! grep -Eq 'commit|KERNEL|source-restore|FILE-RESTORE' "$TRACE"
+rc=0; (RECONFIGURE_ACTIVE=1; reconfigure_failure_handler 4) >"$tmp/automatic.out" 2>&1 || rc=$?
+[ "$rc" = 4 ]
+grep -Fq '已确认当前 VERIFIED 提交' "$tmp/automatic.out"
+! grep -Fq '已自动恢复到重配置前' "$tmp/automatic.out"
+[ "$(sha256sum "$STATE_FILE" "$SYSCTL_FILE" "$RECONFIGURE_STATE_BACKUP" "$RECONFIGURE_SYSCTL_BACKUP")" = "$before" ]
+GUARD_RC=91; : >"$TRACE"
+if recover_incomplete_reconfigure; then exit 99; fi
+! grep -q '^sync:' "$TRACE"
+[ "$(sha256sum "$STATE_FILE" "$SYSCTL_FILE" "$RECONFIGURE_STATE_BACKUP" "$RECONFIGURE_SYSCTL_BACKUP")" = "$before" ]
+''', timeout=120)
+
     def test_reconfigure_guard_accepts_old_and_exact_target_but_rejects_unknown_bytes(self):
         self.shell(self.reconfigure_fixture() + r'''
 prepare_reconfigure_backups
@@ -449,7 +595,8 @@ reconfigure_external_guard
 printf '# unrelated external edit\n' >>"$SYSCTL_FILE"
 before="$(sha256sum "$SYSCTL_FILE")"
 rc=0; reconfigure_external_guard || rc=$?
-[ "$rc" != 0 ] && [ "$(sha256sum "$SYSCTL_FILE")" = "$before" ]
+[ "$rc" != 0 ]
+[ "$(sha256sum "$SYSCTL_FILE")" = "$before" ]
 ''', timeout=90)
 
     def test_reconfigure_backup_and_restore_sync_precede_publish(self):

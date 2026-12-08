@@ -148,7 +148,7 @@ systemd 按目录优先级处理同名文件，再按文件名字典序加载；
 | `inventory_sha256` | 64 位小写摘要；按 §2.2 的相关定义、逻辑/规范路径及有效/遮蔽关系排序计算；不包含其他文件的无关正文；拒绝未完成枚举 |
 | `distribution_baselines` | 必填数组，空或一项；唯一允许的对象与只读语义见 §2.3，纳入计划摘要，不新增状态字段 |
 | `keys` | 1–3 项，按规范键名排序；每项 `{key,line_number,persisted_value,runtime_value,target_value}`，键唯一、行号正整数、值均为规范字符串 |
-| `apply_intent` | `{port_mbps,target_rtt_ms,buffer_mode,buffer_max_bytes,swap_enabled,swap_mib,proxy_units,require_proxy_service}`；沿用 profile 的数值范围与单位；swap_enabled/require_proxy_service 为 boolean；swap 关闭时 swap_mib=null；proxy_units 为去重排序的 unit 名数组 |
+| `apply_intent` | `{port_mbps,target_rtt_ms,buffer_mode,buffer_max_bytes,swap_enabled,swap_mib,proxy_units,proxy_units_explicit,require_proxy_service}`；沿用 profile 的数值范围与单位；swap_enabled/proxy_units_explicit/require_proxy_service 为 boolean；swap 关闭时 swap_mib=null；proxy_units 为按 ASCII 顺序去重排序的 unit 名数组；proxy_units_explicit 绑定显式非空服务列表的严格核验语义，即使其 unit 名恰好等于默认列表也不能复用隐式列表的确认摘要 |
 | `source_attestation` | 固定 `operator-attested-static`；预检表示需要确认的声明，只有 apply 提交相同摘要时才视为操作者接受 |
 
 不允许未知控制字段、重复 JSON 对象键、重复数组成员或隐式类型转换。无动态部分使用空数组或明确 null，不省略必填键。runtime_value 来自现场，不持久重复到接管状态中；提交初始状态前再次核对其与冻结的 original_sysctls 一致，否则停止事务，不把未确认的新运行基线保存为成功接管。
@@ -352,6 +352,8 @@ V 写出的每份状态都必须有 `external_sysctl_takeover`，无接管为 nu
 2026-12-06 用户批准修复 CR-01—CR-04，保留 schema 4。对非 null 接管扩展，重配置恢复必须在恢复 DVT sysctl 文件前、加载恢复参数前分别核验外部来源及维护权；外部源仍须是 TRANSFERRED 字节，不能把操作者后来恢复原件的行为追认为重配置的一部分。当前 DVT 文件只接受已登记的旧备份摘要，或从已登记 target_network 和当前固定 profile 准确重建的候选字节，覆盖候选发布后尚未更新状态的中断窗口。
 
 两份重配置备份及其目录须在发布持久 RECONFIGURING 之前完成同步；恢复 DVT 文件须同步候选、原子替换后同步文件与父目录，之后才允许提交恢复后的 VERIFIED 并清理备份。begin 提交返回失败时，非 null 扩展保留状态和备份，不凭返回码推断状态未发布；事务是否已经发布由当前状态与恢复材料对账。未提交时的 VERIFIED 可以核验后重试，已登记事务使用 recover，未知或损坏结果保留并停止。无接管分支维持既有语义。
+
+最终重配置提交若已发布 VERIFIED 并移除 `.reconfigure`，但同步返回失败，不能据此推断仍可恢复旧事务。非 null 接管下的自动恢复或显式 recover 允许对该状态进行幂等完成确认：严格校验当前状态、登记网络意图、外部来源、受管文件和运行配置，再同步受管文件及其父目录、状态文件及状态目录；不重新 apply、不改写状态、不删除备份或失败证据。任一核验或同步失败仍拒绝并保留原件。成功只报告当前 VERIFIED 提交已确认持久化，不报告已恢复旧配置；其他状态及无接管分支保持原有 recover 契约。
 
 源文件的包归属、diversion、alternatives 准入不只在首次接管检查；verify、重复 apply 和仍需系统恢复的守卫均重新检查。初始静态责任确认不豁免后来可观察的维护权变化。cleanup-ready 与 SWAP_RETAINED 的纯清理分派不重新接管、不覆盖外部文件。
 

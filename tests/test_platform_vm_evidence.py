@@ -175,6 +175,30 @@ class PlatformVMEvidence(unittest.TestCase):
         self.assertTrue((work / 'evidence/failed-guest/disk.qcow2').exists())
         self.assertEqual(events.count('stopped'), 1)
 
+    def test_overlay_move_failure_keeps_original_backing_chain_together(self):
+        with tempfile.TemporaryDirectory() as directory:
+            work = Path(directory)
+            evidence = work / 'evidence'
+            evidence.mkdir()
+            (work / 'disk.qcow2').write_bytes(b'overlay')
+            (work / 'base.qcow2').write_bytes(b'base')
+            rename = Path.rename
+
+            def fail_overlay(path, target):
+                if path.name == 'disk.qcow2':
+                    raise OSError('injected overlay move failure')
+                return rename(path, target)
+
+            with patch.object(Path, 'rename', fail_overlay), patch.object(VM, 'run') as run:
+                VM.preserve_failed_guest(work, evidence, TimeoutError('original failure'))
+            self.assertEqual((work / 'disk.qcow2').read_bytes(), b'overlay')
+            self.assertEqual((work / 'base.qcow2').read_bytes(), b'base')
+            self.assertFalse((evidence / 'failed-guest/base.qcow2').exists())
+            run.assert_not_called()
+            status = json.loads((evidence / 'failed-guest/preservation.json').read_text())
+            self.assertFalse(status['relative_backing_ready'])
+            self.assertIn('injected overlay move failure', status['errors'][0])
+
     @unittest.skipUnless(shutil.which('qemu-img') and shutil.which('qemu-io'),
                          'requires qemu-img and qemu-io for real qcow2 relocation')
     def test_real_qcow2_chain_remains_readable_after_artifact_relocation(self):

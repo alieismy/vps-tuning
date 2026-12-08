@@ -971,7 +971,7 @@ def integer(value, low, high):
 try:
     version, profile, script_sha, path, port, boot = sys.argv[1:]
     prefix = "DVT_SYSCTL_TAKEOVER_PLAN_V1="
-    rows = [row[len(prefix):] for row in sys.stdin.read().splitlines() if row.startswith(prefix)]
+    rows = [row[len(prefix):] for row in sys.stdin.read().split("\n") if row.startswith(prefix)]
     if len(rows) != 1: raise ValueError("expected exactly one plan")
     envelope = json.loads(rows[0], object_pairs_hook=pairs)
     fields(envelope, "plan sha256")
@@ -1014,11 +1014,11 @@ try:
                       (target["os_id"], target["os_version"]) != ("debian", "13")):
         raise ValueError("distribution baseline ordering/target")
     intent = plan["apply_intent"]
-    fields(intent, "port_mbps target_rtt_ms buffer_mode buffer_max_bytes swap_enabled swap_mib proxy_units require_proxy_service")
+    fields(intent, "port_mbps target_rtt_ms buffer_mode buffer_max_bytes swap_enabled swap_mib proxy_units proxy_units_explicit require_proxy_service")
     integer(intent["port_mbps"], 1, 10000); integer(intent["target_rtt_ms"], 20, 500)
-    integer(intent["buffer_max_bytes"], 1048576, 268435456)
+    integer(intent["buffer_max_bytes"], 262144, 268435456)
     if intent["port_mbps"] != int(port) or intent["buffer_mode"] not in ("auto", "auto-clamped", "explicit"): raise ValueError("intent")
-    if type(intent["swap_enabled"]) is not bool or type(intent["require_proxy_service"]) is not bool: raise ValueError("boolean")
+    if any(type(intent[key]) is not bool for key in ("swap_enabled", "proxy_units_explicit", "require_proxy_service")): raise ValueError("boolean")
     if intent["swap_enabled"]: integer(intent["swap_mib"], 512, 4096)
     elif intent["swap_mib"] is not None: raise ValueError("disabled swap")
     units = intent["proxy_units"]
@@ -1539,6 +1539,7 @@ interactive_apply_preflight() {
   # Selection is not authorization. The profile remains responsible for every
   # admissibility check, including whether this conflict can be transferred.
   if [ "$rc" -ne "$EXIT_CONFLICT" ] || [ -n "$STATE_PROFILE" ]; then return "$rc"; fi
+  [[ "$DETECTED_PROFILE" = debian13-* ]] || return "$rc"
   printf '\n若冲突来自您负责的单个静态文件，可输入 /etc/sysctl.d/*.conf 的绝对路径重新预检。\n'
   printf '不能确认文件归属或存在持续生成者时请取消；Enter 取消：'
   if ! IFS= read -r selected || [ -z "$selected" ]; then

@@ -42,6 +42,9 @@ class OldShellConsumers(unittest.TestCase):
         manifest = subprocess.run(['git', 'show', tag + ':SHA256SUMS'],
                                   cwd=ROOT, env=env, capture_output=True)
         self.assertEqual(manifest.returncode, 0, 'fixed tag manifest unavailable: ' + tag)
+        pins = json.loads((ROOT / 'tests/migration-sources.json').read_text())
+        self.assertEqual(hashlib.sha256(manifest.stdout).hexdigest(), pins[tag[1:]]['SHA256SUMS'],
+                         'fixed tag manifest differs from approved source pin: ' + tag)
         entries = [line.split()[0] for line in manifest.stdout.decode().splitlines()
                    if len(line.split()) == 2 and line.split()[1].lstrip('*') == 'debian13-1c1g-vps-tuning.sh']
         self.assertEqual(len(entries), 1, 'fixed tag manifest entry must be unique: ' + tag)
@@ -68,7 +71,8 @@ for extension in null '{"format_version":1,"phase":"TRANSFERRED"}'; do
   if state_file_path_is_valid "$temp/new.json"; then exit 20; fi
   STATE_FILE="$temp/new.json"
   rc=0; (rollback_internal 0) || rc=$?
-  [ "$rc" = 4 ] && [ ! -e "$temp/past-version-gate" ]
+  [ "$rc" = 4 ]
+  [ ! -e "$temp/past-version-gate" ]
   [ "$(sha256sum "$temp/new.json")" = "$before" ]
 done
 UPDATE_PREFLIGHT=1
@@ -86,7 +90,8 @@ die() { exit 2; }
 normalized_sysctl() { touch "$temp/runtime-read"; echo bbr; }
 before="$(sha256sum "$MANAGED_STATE_FILE")"
 rc=0; (verify_managed_host_baseline) || rc=$?
-[ "$rc" = 2 ] && [ ! -e "$temp/runtime-read" ]
+[ "$rc" = 2 ]
+[ ! -e "$temp/runtime-read" ]
 [ "$(sha256sum "$MANAGED_STATE_FILE")" = "$before" ]
 ''')
 

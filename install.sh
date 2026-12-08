@@ -10,7 +10,7 @@ INSTALLER_VERSION='0.3.2-rc.1'
 RELEASE_TAG='v0.3.2-rc.1'
 REPOSITORY='alieismy/debian-vps-tuning'
 # 固定本版本清单摘要，不回退到旧版本或可变分支。
-EXPECTED_MANIFEST_SHA256='854a2a165add42232c5fa9f953cd54d6bbf6ca009567633b6e73511f6e6d33de'
+EXPECTED_MANIFEST_SHA256='b2eda7d8eae7460cc079fbeed7f8031779c4dfe781294ec15bc605cf593d3170'
 DEFAULT_PREFIX='/usr/local'
 
 source_dir=''

@@ -39,7 +39,7 @@ def envelope():
                   'runtime_value': '60', 'target_value': '20'}],
         'apply_intent': {'port_mbps': 500, 'target_rtt_ms': 100, 'buffer_mode': 'auto',
                          'buffer_max_bytes': 33554432, 'swap_enabled': False,
-                         'swap_mib': None, 'proxy_units': ['x-ui.service'],
+                         'swap_mib': None, 'proxy_units': ['x-ui.service'], 'proxy_units_explicit': False,
                          'require_proxy_service': False},
         'source_attestation': 'operator-attested-static',
     }
@@ -88,6 +88,32 @@ takeover_boot_id() { printf 'fixture-boot\n'; }
     def test_valid_plan_digest(self):
         item = envelope()
         self.assertEqual(self.validate(item).strip(), item['sha256'])
+
+    def test_literal_unicode_line_separator_is_not_a_protocol_delimiter(self):
+        item = envelope()
+        path = '/etc/sysctl.d/vendor\u2028local.conf'
+        item['plan']['source']['path'] = path
+        self.rehash(item)
+        payload = 'DVT_SYSCTL_TAKEOVER_PLAN_V1=' + json.dumps(item, ensure_ascii=False)
+        self.assertEqual(self.validate(payload, selected_path=path).strip(), item['sha256'])
+
+    def test_explicit_buffer_profile_minimum_is_accepted(self):
+        item = envelope()
+        item['plan']['apply_intent'].update(buffer_mode='explicit', buffer_max_bytes=262144)
+        self.rehash(item)
+        self.validate(item)
+        item['plan']['apply_intent']['buffer_max_bytes'] = 262143
+        self.rehash(item)
+        self.validate(item, 1)
+
+    def test_unsupported_platform_conflict_does_not_offer_takeover(self):
+        body = functions('interactive_apply_preflight') + '''
+DETECTED_PROFILE=debian12-adaptive
+run_profile() { return 4; }
+interactive_apply_preflight </dev/null
+'''
+        output = self.shell(body, 4)
+        self.assertNotIn('/etc/sysctl.d/', output)
 
     def baseline_envelope(self):
         item = envelope()
@@ -160,6 +186,7 @@ takeover_boot_id() { printf 'fixture-boot\n'; }
         for mutation in (lambda p: p.update(extra=True),
                          lambda p: p.update(plan_version=True),
                          lambda p: p['apply_intent'].update(swap_enabled=0),
+                         lambda p: p['apply_intent'].update(proxy_units_explicit=0),
                          lambda p: p['apply_intent'].update(proxy_units=['x-ui.service', 'x-ui.service']),
                          lambda p: p['keys'].append(p['keys'][0]),
                          lambda p: p['source']['metadata'].update(uid=1)):
@@ -174,6 +201,7 @@ takeover_boot_id() { printf 'fixture-boot\n'; }
                              ('script_sha256', 'f' * 64), ('boot_id', 'previous-boot')):
             item = envelope()
             item['plan']['target'][field] = value
+            self.rehash(item)
             self.validate(item, 1)
         item = envelope()
         item['sha256'] = '0' * 64
@@ -258,6 +286,7 @@ dispatch_action <<<'y'
     def test_interactive_conflict_selection_eof_cancels_without_apply(self):
         body = functions('dispatch_action', 'interactive_apply_preflight') + '''
 ACTION=guided
+DETECTED_PROFILE=debian13-adaptive
 is_interactive_terminal() { return 0; }
 run_profile() { [ "$1" = preflight ] || exit 90; return 4; }
 dispatch_action </dev/null

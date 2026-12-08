@@ -5,8 +5,18 @@ export LC_ALL=C
 umask 077
 action="${1:-}"
 case "$action" in interrupt|after-reboot) ;; *) exit 2 ;; esac
+require_absent() {
+  local path
+  for path in "$@"; do
+    if [ -e "$path" ] || [ -L "$path" ]; then
+      printf 'Refusing pre-existing or remaining path: %s\n' "$path" >&2
+      return 1
+    fi
+  done
+}
 authorization=/root/dvt-isolated-platform-guest
-[ -f "$authorization" ] && [ ! -L "$authorization" ]
+[ -f "$authorization" ] || exit 1
+[ ! -L "$authorization" ] || exit 1
 [ "$(stat -c '%u:%g:%a' "$authorization")" = 0:0:600 ]
 [ "$(cat "$authorization")" = DVT_ISOLATED_DEBIAN13_SYSCTL_032 ]
 # shellcheck disable=SC1091
@@ -21,14 +31,18 @@ source=/etc/sysctl.d/99-bbr-network.conf
 vendor=/usr/lib/sysctl.d/50-default.conf
 shim=/usr/local/sbin/python3
 driver="$evidence/driver.py"
+shim_created=0
+shim_sha256=''
 
 remove_shim() {
+  [ "$shim_created" = 1 ] || return 0
   if [ -e "$shim" ] || [ -L "$shim" ]; then
-    [ -f "$shim" ] && [ ! -L "$shim" ] && [ -f "$evidence/shim.sha256" ]
-    [ "$(sha256sum "$shim" | awk '{print $1}')" = "$(cat "$evidence/shim.sha256")" ]
-    rm -- "$shim"
-    /usr/bin/python3 -c 'import os; f=os.open("/usr/local/sbin",os.O_RDONLY); os.fsync(f); os.close(f)'
+    [ -f "$shim" ] && [ ! -L "$shim" ] && [ -n "$shim_sha256" ] || return 1
+    [ "$(sha256sum "$shim" | awk '{print $1}')" = "$shim_sha256" ] || return 1
+    rm -- "$shim" || return 1
   fi
+  /usr/bin/python3 -c 'import os; f=os.open("/usr/local/sbin",os.O_RDONLY); os.fsync(f); os.close(f)' || return 1
+  shim_created=0
 }
 trap remove_shim EXIT
 
@@ -102,8 +116,8 @@ PY
 if [ "$action" = after-reboot ]; then
   [ "$(cat /proc/sys/kernel/random/boot_id)" != "$(cat "$evidence/rollback-boot-before")" ]
   cat /proc/sys/kernel/random/boot_id >"$evidence/rollback-boot-after"
-  [ ! -e /var/lib/proxy-vps-tuning ] && [ ! -e /swapfile-proxy ]
-  [ ! -e /etc/sysctl.d/90-proxy-vps.conf ] && [ ! -e "$shim" ]
+  require_absent /var/lib/proxy-vps-tuning /swapfile-proxy
+  require_absent /etc/sysctl.d/90-proxy-vps.conf "$shim"
   [ -z "$(find /etc/sysctl.d -maxdepth 1 -name '.dvt-sysctl-*.tmp' -print -quit)" ]
   assert_baseline_unchanged
   snapshot final
@@ -121,10 +135,10 @@ PY
   exit 0
 fi
 
-[ ! -e "$evidence" ] && [ ! -L "$evidence" ]
+require_absent "$evidence"
+require_absent /var/lib/proxy-vps-tuning /swapfile-proxy
+require_absent "$shim"
 install -d -o root -g root -m 0700 "$evidence"
-[ ! -e /var/lib/proxy-vps-tuning ] && [ ! -e /swapfile-proxy ]
-[ ! -e "$shim" ] && [ ! -L "$shim" ]
 [ -f /root/dvt-evidence/sysctl-takeover.COMPLETED ]
 cmp "$source" /root/dvt-evidence/source.original
 cp "$source" "$evidence/source.original"; cp "$vendor" "$evidence/vendor.original"
@@ -174,14 +188,17 @@ def replace(temp,destination):
         'profile_pid':os.getppid(),'helper_start':start(os.getpid()),'profile_start':start(os.getppid()),
         'state_sha256':hashlib.sha256(pathlib.Path(destination).read_bytes()).hexdigest()}
     target=base/'ready.json'
-    with target.open('x') as f: json.dump(ready,f); f.flush(); os.fsync(f.fileno())
-    ns['fsync_path'](base)
+    temporary=base/'ready.json.tmp'
+    with temporary.open('x') as f: json.dump(ready,f); f.flush(); os.fsync(f.fileno())
+    original_replace(temporary,target)
     deadline=time.monotonic()+900
     while time.monotonic()<deadline: time.sleep(1)
     raise RuntimeError('no signal received at isolated reconfigure boundary')
 ns['durable_replace']=replace
 ns['main'](args[1:])
 PY_DRIVER
+(
+set -o noclobber
 cat >"$shim" <<'SH_SHIM'
 #!/usr/bin/env bash
 set -Eeuo pipefail
@@ -190,8 +207,11 @@ if [ "${1:-}" = '-' ] && [ "${2:-}" = commit ]; then
 fi
 exec /usr/bin/python3 "$@"
 SH_SHIM
+)
+shim_created=1
 chmod 0755 "$shim"
-sha256sum "$shim" | awk '{print $1}' >"$evidence/shim.sha256"
+shim_sha256="$(sha256sum "$shim" | awk '{print $1}')"
+printf '%s\n' "$shim_sha256" >"$evidence/shim.sha256"
 dvt reconfigure --port 600 >"$evidence/interrupted-reconfigure.log" 2>&1 &
 launch_pid=$!
 for ((attempt=0;attempt<240;attempt++)); do
@@ -201,7 +221,16 @@ for ((attempt=0;attempt<240;attempt++)); do
 done
 [ -f "$evidence/ready.json" ]
 /usr/bin/python3 - "$evidence/ready.json" <<'PY'
-import hashlib,json,os,pathlib,signal,sys
+import hashlib,json,os,pathlib,signal,sys,time
+def wait_helper_exit(pid,expected_start):
+    reference=pathlib.Path('/proc')/str(pid)/'stat'
+    deadline=time.monotonic()+30
+    while True:
+        try: fields=reference.read_text().rsplit(')',1)[1].split()
+        except FileNotFoundError: return
+        if fields[19]!=expected_start or fields[0]=='Z': return
+        if time.monotonic()>=deadline: raise RuntimeError('recorded helper did not exit before recover')
+        time.sleep(0.1)
 r=json.loads(pathlib.Path(sys.argv[1]).read_text())
 assert r['event']=='RECONFIGURING_DURABLE_BEFORE_CANDIDATE_WRITE'
 assert hashlib.sha256(pathlib.Path('/var/lib/proxy-vps-tuning/state.json').read_bytes()).hexdigest()==r['state_sha256']
@@ -211,14 +240,17 @@ for name,token in (('helper','reconfigure-recovery/driver.py'),('profile','debia
     assert token.encode() in p.joinpath('cmdline').read_bytes()
 # 先终止 profile，避免 helper 先退出后 profile 抢先进入自动恢复 trap。
 for name in ('profile','helper'): os.kill(r[name+'_pid'],signal.SIGKILL)
+# helper 不是本 shell 的子进程；按 PID/start 对账退出，防止继承的 flock 尚未释放。
+wait_helper_exit(r['helper_pid'],r['helper_start'])
 PY
 rc=0; wait "$launch_pid" || rc=$?
 [ "$rc" = 137 ]; printf '%s\n' "$rc" >"$evidence/reconfigure.exit"
 remove_shim
 cp "$state" "$evidence/state-after-kill.json"
 competitor=/etc/sysctl.d/98-dvt-reconfigure-test.conf
-[ ! -e "$competitor" ] && [ ! -L "$competitor" ]
-printf 'vm.swappiness = 17\n' >"$competitor"; chmod 0644 "$competitor"
+require_absent "$competitor"
+(set -o noclobber; printf 'vm.swappiness = 17\n' >"$competitor")
+chmod 0644 "$competitor"
 competitor_hash="$(sha256sum "$competitor" | awk '{print $1}')"
 sysctl -q -w vm.swappiness=17
 snapshot blocked-before
@@ -229,6 +261,7 @@ for part in runtime unmanaged qdisc files identities service; do
   cmp "$evidence/blocked-before/$part.json" "$evidence/blocked-after/$part.json"
 done
 assert_responsibility
+[ -f "$competitor" ] && [ ! -L "$competitor" ] || exit 1
 [ "$(sha256sum "$competitor" | awk '{print $1}')" = "$competitor_hash" ]
 cp "$competitor" "$evidence/competitor.fixture"
 rm -- "$competitor"
@@ -246,6 +279,6 @@ cmp "$evidence/before/runtime.json" "$evidence/rollback/runtime.json"
 cmp "$evidence/before/unmanaged.json" "$evidence/rollback/unmanaged.json"
 cmp "$evidence/before/qdisc.json" "$evidence/rollback/qdisc.json"
 assert_baseline_unchanged
-[ ! -e /var/lib/proxy-vps-tuning ] && [ ! -e /swapfile-proxy ]
+require_absent /var/lib/proxy-vps-tuning /swapfile-proxy
 cat /proc/sys/kernel/random/boot_id >"$evidence/rollback-boot-before"
 printf 'PASS SIGKILL durable reconfigure, competing source zero-write refusal and successful recover/rollback\n'

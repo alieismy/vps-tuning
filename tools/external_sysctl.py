@@ -176,10 +176,11 @@ class Takeover:
             require(record.is_file() and not record.is_symlink(), "unreadable alternatives registry")
             require(source not in record.read_text().split("\n"), "source belongs to alternatives")
 
-    def read_source(self, logical):
+    def read_source(self, logical, *, max_bytes=1048576):
         path = self.source_path(logical)
         metadata = self.metadata(path)
-        require(metadata["size"] <= 1048576, "source exceeds 1 MiB")
+        require(metadata["size"] <= max_bytes,
+                "source exceeds 1 MiB" if max_bytes == 1048576 else "source exceeds registered transformation size")
         data = path.read_bytes()
         require(len(data) == metadata["size"] and b"\x00" not in data and b"\r" not in data,
                 "source must be complete LF text without NUL/CR")
@@ -232,6 +233,10 @@ class Takeover:
         seen = set()
         for directory, logical, path in files:
             real = str(path.resolve(strict=True))
+            # /dev/null 遮蔽仍参与 basename 优先级；不打开设备或其他特殊对象。
+            if path.is_symlink() and real == "/dev/null":
+                continue
+            require(stat.S_ISREG(path.stat().st_mode), "special sysctl configuration is unsupported")
             # 已验证的 DVT 文件不参与外部所有者判断；仍参与 basename 遮蔽。
             is_source = real == str(self.source_path(source).resolve())
             data = original if is_source and original is not None else path.read_bytes()
@@ -476,9 +481,11 @@ class Takeover:
         require(stat.S_ISREG(item.st_mode) and item.st_nlink == 1 and item.st_uid == item.st_gid == 0
                 and stat.S_IMODE(item.st_mode) == 0o600, "unsafe backup")
         original = backup.read_bytes()
+        transferred = self.transform(original, e["keys"])
         require(digest(original) == e["original_sha256"] and
-                digest(self.transform(original, e["keys"])) == e["transferred_sha256"], "backup/content binding failed", "TAKEOVER_BACKUP_INVALID")
-        data, metadata = self.read_source(e["source_path"])
+                digest(transferred) == e["transferred_sha256"], "backup/content binding failed", "TAKEOVER_BACKUP_INVALID")
+        # 仅已登记且摘要绑定的注释前缀可以扩展读取上限；原文件准入仍是 1 MiB。
+        data, metadata = self.read_source(e["source_path"], max_bytes=len(transferred))
         require(all(metadata[k] == e["original_metadata"][k] for k in ("uid", "gid", "mode")), "source metadata drift")
         observed = digest(data)
         require(observed in {e["original_sha256"], e["transferred_sha256"]}, "external source edited; preserving evidence", "TAKEOVER_SOURCE_CHANGED")
@@ -510,6 +517,9 @@ class Takeover:
         state = loads(state_path.read_text())
         original, observed = self.guard(state, state_path.parent, purpose)
         e = state["external_sysctl_takeover"]
+        if purpose == "restore" and observed == e["original_sha256"]:
+            # rename 后目录同步失败时，原字节已可见；重试必须先确认持久化再清意图。
+            fsync_path(self.source_path(e["source_path"]).parent)
         pending = e["pending_file"]
         if pending:
             path = self.path(pending["path"])

@@ -65,6 +65,24 @@ jq -n --arg path "$SWAP_FILE" '{swap:{created_by_script:false,path:$path,fstab_e
 swapon() { return 0; }
 '''
 
+    def test_takeover_context_binds_explicit_unit_policy_and_c_locale(self):
+        context = functions('external_sysctl_context', 'profile_service_units')
+        self.shell("cat >\"$test_root/context.sh\" <<'CONTEXT'\n" + context + "\nCONTEXT\n" + '''
+source "$test_root/context.sh"
+SCRIPT_VERSION=fixture; TARGET_OS_ID=debian; TARGET_OS_VERSION=13; PROFILE_ID=fixture
+PORT_SPEED_MBPS=200; BUFFER_TARGET_RTT_MS=200; BUF_MAX_MODE=auto; BUF_MAX=16777216
+ENABLE_SWAP=0; SWAP_MB=1024; REQUIRE_PROXY_SERVICE=0; PROXY_SERVICE_UNITS_INPUT=''
+DEFAULT_PROXY_SERVICE_UNITS=(x-ui.service xray.service)
+cat() { if [ "$1" = /proc/sys/kernel/random/boot_id ]; then echo fixture; else command cat "$@"; fi; }
+sort() { [ "${LC_ALL:-}" = C ] || return 79; /usr/bin/sort "$@"; }
+external_sysctl_context >"$test_root/implicit.json"
+PROXY_SERVICE_UNITS_INPUT='x-ui.service xray.service'
+external_sysctl_context >"$test_root/explicit.json"
+jq -e '.apply_intent.proxy_units_explicit==false' "$test_root/implicit.json" >/dev/null
+jq -e '.apply_intent.proxy_units_explicit==true' "$test_root/explicit.json" >/dev/null
+jq -e -s '.[0].apply_intent.proxy_units==.[1].apply_intent.proxy_units' "$test_root/implicit.json" "$test_root/explicit.json" >/dev/null
+''')
+
     def test_fstab_without_final_newline_adds_standalone_entry(self):
         self.shell(self.swap_functions() + '''
 printf '%s' 'UUID=root / ext4 defaults 0 1' > "$FSTAB_FILE"
@@ -74,6 +92,81 @@ grep -Fqx "$SWAP_FILE none swap sw 0 0" "$FSTAB_FILE"
 remove_fstab_swap_line
 grep -Fqx 'UUID=root / ext4 defaults 0 1' "$FSTAB_FILE"
 ''')
+
+    def test_takeover_fstab_absent_entry_retries_parent_sync(self):
+        self.shell(self.swap_functions() + '''
+printf 'UUID=root / ext4 defaults 0 1\\n' > "$FSTAB_FILE"
+external_sysctl_active() { return 0; }
+external_sysctl_python() { printf '%s\\n' "$*" >>"$test_root/syncs"; return 78; }
+if remove_fstab_swap_line; then exit 99; fi
+grep -Fxq "sync $(dirname "$FSTAB_FILE")" "$test_root/syncs"
+external_sysctl_python() { printf '%s\\n' "$*" >>"$test_root/syncs"; }
+remove_fstab_swap_line
+[ "$(wc -l <"$test_root/syncs")" -eq 2 ]
+''')
+
+    def test_takeover_absent_owned_swap_retries_parent_sync(self):
+        self.shell(self.swap_functions() + '''
+: >"$SWAP_FILE"; state_set_swap_created false; rm "$SWAP_FILE"
+external_sysctl_active() { return 0; }
+external_sysctl_python() { printf '%s\\n' "$*" >>"$test_root/syncs"; return 78; }
+if purge_owned_swap; then exit 99; fi
+grep -Fxq "sync $(dirname "$SWAP_FILE")" "$test_root/syncs"
+external_sysctl_python() { printf '%s\\n' "$*" >>"$test_root/syncs"; }
+purge_owned_swap
+[ "$(wc -l <"$test_root/syncs")" -eq 2 ]
+''')
+
+    def test_no_state_rollback_needs_no_python_and_retries_failed_parent_sync(self):
+        self.shell(functions('state_exists', 'main') + '''
+STATE_DIR="$test_root/state"; STATE_FILE="$STATE_DIR/state.json"
+UPDATE_PREFLIGHT=0; DVT_SYSCTL_TAKEOVER_PATH=''; DVT_SYSCTL_TAKEOVER_ACCEPT=''
+EXIT_ROLLBACK=8; EXIT_USAGE=2
+need_root() { :; }; acquire_lock() { :; }; ensure_required_tools() { :; }; check_supported_os() { :; }
+find() { /usr/bin/find "$@"; }
+stat() { printf '0:0:700\\n'; }
+external_sysctl_python() { printf python-called >>"$test_root/python"; return 99; }
+mkdir "$STATE_DIR"
+sync() { printf '%s\\n' "$*" >>"$test_root/syncs"; return 78; }
+rc=0; (main rollback) || rc=$?
+[ "$rc" = 8 ]
+[ ! -e "$STATE_DIR" ]
+[ ! -e "$test_root/python" ]
+sync() { printf '%s\\n' "$*" >>"$test_root/syncs"; }
+(main rollback)
+[ "$(wc -l <"$test_root/syncs")" -eq 2 ]
+grep -Fxq -- "-f $(dirname "$STATE_DIR")" "$test_root/syncs"
+[ ! -e "$test_root/python" ]
+''')
+
+    def test_ordinary_owned_state_cleanup_needs_no_python(self):
+        self.shell(functions('state_get', 'atomic_json_commit', 'prepare_rollback_cleanup',
+                             'remove_managed_state') + '''
+STATE_DIR="$test_root/state"; STATE_FILE="$STATE_DIR/state.json"; SWAP_FILE="$test_root/swap"
+mkdir "$STATE_DIR"
+printf '{"state":"ROLLBACK_PENDING","rollback_cleanup_ready":true}\\n' >"$STATE_FILE"
+external_sysctl_python() { printf python-called >>"$test_root/python"; return 99; }
+remove_managed_state
+[ ! -e "$STATE_DIR" ]
+[ ! -e "$test_root/python" ]
+''')
+
+    def test_status_distinguishes_empty_and_unknown_residual_state_directory(self):
+        for residual in ('empty', 'unknown', 'nonroot', 'wrongmode'):
+            with self.subTest(residual=residual):
+                result = self.shell(functions('state_exists', 'show_status') + '''
+STATE_DIR="$test_root/state"; STATE_FILE="$STATE_DIR/state.json"
+ensure_required_tools() { :; }; check_supported_os() { :; }
+find() { /usr/bin/find "$@"; }
+info() { printf '%s\\n' "$*"; }; warn() { printf '%s\\n' "$*"; }
+mkdir "$STATE_DIR"
+''' + (': >"$STATE_DIR/unknown"\n' if residual == 'unknown' else '') +
+                    'stat() { printf "' + {'nonroot': '1000:1000:700', 'wrongmode': '0:0:755'}.get(residual, '0:0:700') + '"; }\n' + '''
+show_status
+''')
+                output = result.stdout.decode(errors='replace')
+                self.assertNotIn('State: UNMANAGED', output)
+                self.assertIn('rollback' if residual == 'empty' else '检查', output)
 
     def test_allocation_failure_preserves_preexisting_fstab_line(self):
         self.shell(self.swap_functions() + '''

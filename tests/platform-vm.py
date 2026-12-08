@@ -117,6 +117,8 @@ def preserve_failed_guest(work, evidence, error):
                 (work / name).rename(target / name)
             except OSError as caught:
                 status['errors'].append(name + ': ' + str(caught))
+                # overlay 未移动时保留原 backing 路径，不能把可读磁盘链拆开。
+                break
         # 只改 backing 路径元数据，内容仍指向同一份已校验 base；不做修复/挂载。
         status['relative_backing_ready'] = False
         try:

@@ -16,6 +16,7 @@ jobs:
       - name: Prepare fixed source tags for old-consumer checks
         run: |
           python3 - <<'PY'
+          import hashlib
           import json
           from pathlib import Path
           import subprocess
@@ -26,6 +27,12 @@ jobs:
                           *(ref + ':' + ref for ref in refs)], check=True)
           for ref in refs:
               subprocess.run(['git', 'cat-file', '-e', ref + '^{commit}'], check=True)
+              manifest = subprocess.check_output(['git', 'show', ref + ':SHA256SUMS'])
+              assert hashlib.sha256(manifest).hexdigest() == sources[ref.removeprefix('refs/tags/v')]['SHA256SUMS'], ref
+              profile = subprocess.check_output(['git', 'show', ref + ':debian13-1c1g-vps-tuning.sh'])
+              entries = [row.split()[0] for row in manifest.decode().splitlines()
+                         if len(row.split()) == 2 and row.split()[1].lstrip('*') == 'debian13-1c1g-vps-tuning.sh']
+              assert len(entries) == 1 and hashlib.sha256(profile).hexdigest() == entries[0], ref
           PY
 
       - name: Check generated profiles and shell structure
