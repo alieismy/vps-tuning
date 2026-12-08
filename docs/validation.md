@@ -2,6 +2,24 @@
 
 当前正式版 `v0.3.1` 的准确工程、代表主机灰度与公开发布证据见下方记录。[v0.3.1-rc.1](releases/v0.3.1-rc.1.md#验证状态) 和 [v0.3.0](#stable-030-public-release) 的历史证据继续绑定各自版本，不互相替代。
 
+<a id="release-032-final-candidate"></a>
+## 0.3.2-rc.1 最终候选门禁闭合（2026-12-08）
+
+代码冻结提交 `2c3c03defbadf07f051961e6bc9ec2122a8dc096` 的[工程 push](https://github.com/alieismy/vps-tuning/actions/runs/48106867296)和[工程 PR](https://github.com/alieismy/vps-tuning/actions/runs/48106890709)均成功，各自原始日志确认 178 项 Linux root 专项测试、零跳过（22/21/25/69/41）。固定 ShellCheck、生成一致性、安装器及原生 HTB 门禁同时通过。
+
+[最终平台矩阵](https://github.com/alieismy/vps-tuning/actions/runs/48106867092)首轮 25/25 成功，另 3 个定向模式作业按原条件跳过，无失败或取消。25 份完整 artifact 的大小、SHA-256、ZIP CRC、顶层成功标记、最终归档返回 0 及可读取 guest tar 均已核验。最后一个 Debian 13 amd64 作业主要耗时在依赖安装（约 31 分钟），其 guest 生命周期约 81 秒通过；未延长任何门禁。
+
+| Ubuntu 26.04 ARM 场景 | 完整原件 | 独立语义核验 |
+|---|---|---|
+| adaptive 普通生命周期 | `16192203102`，234939 字节，SHA-256 `aa7634788fe9cce6041c81be245ada96fcbb646f173ed5bc316286a7c5175cc5` | 安装、apply、幂等、重配置、verify 和 rollback 全通过；两次真实重启、三个连续 boot ID；重启前及最终归档均返回 0，串口未见设备超时或 emergency。 |
+| 固定 `0.3.0-rc.2` 恢复退出后新装 | `16189542797`，277594 字节，SHA-256 `bb414750f46acd04be6d5b77ba8515c101ab70f0ffecf70a64232e67861359c3` | 全部 source/target 阶段及原恢复断言通过；四次真实重启、五个连续 boot ID；四份重启前归档和最终归档均返回 0。 |
+
+最终制品在指定 VPS 的隔离 attempt 6 同时通过：37 项输入逐字节核对，正常接管、三次真实 guest 重启、重配置 SIGKILL 137、竞争配置拒绝、recover/verify/rollback，以及 17 项原运行值、队列和非受管值恢复核验。归档为 212275 字节，SHA-256 `e12df248a27be04436fcd919e9e21d3d858ac885eba8cbbe47b88fbc27b5ae66`。临时 swap 已移除，原 QEMU 已退出，宿主服务状态和主 PID 前后一致。中间 attempt 5 仅绑定 `aace557a`，不替代此结果。
+
+最终 SHA256SUMS 为 `37d22fde8aba8169bd5d4b1c69a3224730f2d47349ac7f6c54397c05e1b29f67`，installer 为 `b4f268c5cec89147b1cecf554c30e631447103cbae44d35d690d0271fd843c73`，共 27 项发行资产。临时 perf/GDB workflow 与脚本已移除。后续发布记录仅修改文档，须核对运行资产及全部非文档源码与该冻结提交一致；历史失败、诊断插桩成功和取消不归入本次首轮 25/25。SETM 源码缺陷已修正，但现有采样没有证明历史全部启动迟滞的唯一根因，不能从本次通过扩大为所有宿主负载下的保证。
+
+本节是发布前候选验收记录；合并、tag、公开资产下载与固定 tag 安装回验分别记录，不由此预写为已完成。
+
 <a id="release-032-retry-boundaries"></a>
 ## 发布前重试与加载路径边界核验（2026-12-08）
 
