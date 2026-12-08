@@ -2,6 +2,17 @@
 
 当前正式版 `v0.3.1` 的准确工程、代表主机灰度与公开发布证据见下方记录。[v0.3.1-rc.1](releases/v0.3.1-rc.1.md#验证状态) 和 [v0.3.0](#stable-030-public-release) 的历史证据继续绑定各自版本，不互相替代。
 
+<a id="release-032-public-release"></a>
+## 0.3.2-rc.1 公开预发布回执（2026-12-08）
+
+[PR #59](https://github.com/alieismy/vps-tuning/pull/59) 已合并到默认分支 `master`，合并提交及 annotated tag `v0.3.2-rc.1` 的目标均为 `6fcc2115018dddb9ebb61c5885f68f5eff2452ba`。合并树与最终文档提交 `fa013bfea02802f5e3f595bb2c3af989e016922e` 完全相同；相对完整平台验收冻结 `2c3c03d` 仅三份证据文档变化，全部非文档源码、测试、工作流与运行资产逐 Git blob 相同。最终文档提交的工程 [push](https://github.com/alieismy/vps-tuning/actions/runs/48119818938) 和 [PR](https://github.com/alieismy/vps-tuning/actions/runs/48119838211) 均成功，各 178 项 Linux root 专项测试零跳过。
+
+[GitHub Release](https://github.com/alieismy/vps-tuning/releases/tag/v0.3.2-rc.1) ID `474106303` 已公开为 Pre-release，`draft=false`；发布明确使用 `make_latest=false`。27 项资产先按 GitHub digest 核验草稿，再逐项匿名下载并核对大小、SHA-256 和准确 tag 原始字节，全部通过。`/releases/latest` 仍返回 `v0.3.1`。清单 SHA-256 为 `37d22fde8aba8169bd5d4b1c69a3224730f2d47349ac7f6c54397c05e1b29f67`，安装器为 `b4f268c5cec89147b1cecf554c30e631447103cbae44d35d690d0271fd843c73`；历史 tag、Release 和资产未改动。
+
+[固定公开路径隔离回验](https://github.com/alieismy/vps-tuning/actions/runs/48121586316)首次成功，准确 checkout 为上述 tag；使用既有 Debian 13 amd64 legacy、固定 `0.3.0` 来源入口。公开 installer 和 manifest 与 tag 字节一致，guest 中 25 条文件摘要全通过；新旧 controller 的显式只读 update 前后 state/wrapper、current、qdisc 和 17 项 sysctl 四组快照逐字节一致。迁移 checkpoint 为 COMPLETE，目标状态为 VERIFIED、版本 `0.3.2-rc.1`；三次真实 guest 重启及目标回滚通过。三个重启前归档和最终归档返回码均为 0，完整 artifact `16196290816` 为 183252 字节，SHA-256 `d062d96b0609b7b3bbdf8be0cb02dfeccb9da5ece8b930579d9e8f7474f3fde2`，大小、摘要、ZIP CRC 和成功标记均核验通过。
+
+准确 tag 的[工程检查](https://github.com/alieismy/vps-tuning/actions/runs/48121423869)已成功，原始日志独立确认 178 项 Linux root 专项测试零跳过，模块 22/21/25/69/41 全部通过，原生 HTB 与 ShellCheck 成功。日志 ZIP 的 SHA-256 为 `61f79f44ad42609e4bc1f18ed27c4fd7f8acb818df1e17ce9edc814cee6961cf`，全条目 CRC 通过。合并提交的[master 工程](https://github.com/alieismy/vps-tuning/actions/runs/48121367629)也成功；自动触发的[master 平台重复运行](https://github.com/alieismy/vps-tuning/actions/runs/48121367643)在本回执写入时尚未结束，不计作通过，不替代同字节冻结点已审计的 25/25 结果。公开发行不等于生产业务或性能验收。
+
 <a id="release-032-final-candidate"></a>
 ## 0.3.2-rc.1 最终候选门禁闭合（2026-12-08）
 
