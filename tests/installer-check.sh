@@ -31,10 +31,50 @@ if bash "${repo_root}/install.sh" --source-dir "$repo_root" --prefix "$prefix" -
 fi
 grep -Fq '# tamper fixture' "${prefix}/lib/debian-vps-tuning/0.3.2-rc.1/dvt-probe.sh"
 
-# A local-only candidate must reject remote mode before download or publication.
-if bash "${repo_root}/install.sh" --prefix "$prefix" --no-launch >/dev/null 2>&1; then
-  printf 'unpublished candidate accepted remote installation\n' >&2
-  exit 1
-fi
+# Exercise the real remote-install path with deterministic download responses.
+# No network or host installation is needed; every request must pin this tag.
+remote_fixture() (
+  local fixture="$1" request_log="$2"
+  # shellcheck source=install.sh
+  source "${repo_root}/install.sh"
+  download_file() {
+    local url="$1" output="$2" name logical
+    printf '%s\n' "$url" >>"$request_log"
+    [[ "$url" = "https://github.com/alieismy/debian-vps-tuning/releases/download/v0.3.2-rc.1/"* ]] || return 1
+    name="${url##*/}"
+    [ "$fixture" != unavailable ] || return 22
+    if [ "$name" = SHA256SUMS ]; then
+      cp -- "${repo_root}/SHA256SUMS" "$output"
+      if [ "$fixture" = bad-manifest ]; then printf '\n' >>"$output"; fi
+      return 0
+    fi
+    for logical in "${assets[@]}"; do
+      if [ "${logical##*/}" = "$name" ]; then
+        cp -- "${repo_root}/${logical}" "$output"
+        if [ "$fixture" = bad-asset ]; then printf '\n# tamper\n' >>"$output"; fi
+        return 0
+      fi
+    done
+    return 1
+  }
+  main --prefix "${test_root}/${fixture}" --no-launch
+)
+
+remote_fixture valid "${test_root}/valid.requests" >/dev/null
+test "$(wc -l <"${test_root}/valid.requests")" -eq 26
+test "$("${test_root}/valid/bin/dvt" --version)" = 'controller=0.3.2-rc.1 release=v0.3.2-rc.1'
+for fixture in unavailable bad-manifest bad-asset; do
+  if remote_fixture "$fixture" "${test_root}/${fixture}.requests" >"${test_root}/${fixture}.log" 2>&1; then
+    printf 'installer accepted %s remote fixture\n' "$fixture" >&2
+    exit 1
+  fi
+  test ! -e "${test_root}/${fixture}/bin/dvt"
+  expected_requests=1
+  if [ "$fixture" = bad-asset ]; then expected_requests=2; fi
+  test "$(wc -l <"${test_root}/${fixture}.requests")" -eq "$expected_requests"
+done
+grep -Fq '没有回退到分支或 latest' "${test_root}/unavailable.log"
+grep -Fq '内置固定摘要校验' "${test_root}/bad-manifest.log"
+grep -Fq '资产未通过 SHA-256 校验' "${test_root}/bad-asset.log"
 
 printf 'installer checks passed\n'
