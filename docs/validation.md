@@ -19,7 +19,17 @@
 
 PAuth 候选失败原件 `16174845743` 已在指定主机完整保全：935164695 字节，SHA-256 `8874def03c1fa0a31cd64091f50791d19a32279c3de00b46a44a4fb01602024b` 与 GitHub 一致，base/overlay 均通过 qemu-img check；先前 Windows 慢速下载部分保留但不计完整证据。被最终提交替代的中间 CI 已取消，已有失败和成功原件保留，取消不计通过。
 
-兼容修正后的 SHA256SUMS 为 `9f3ac5d9825067a351e02dda7240dc5df906353f3f30e6489b4e0993ad57de48`，installer 为 `9ef633666c2406d3ae4511d56a92a3868ae5eaaf2a72cea5e89a56947974ddd1`。新矩阵和工程门禁待完成，未合并、tag 或发布。
+`643fe13` 的工程 push `48082671299` 与 PR `48082684655` 全部通过，各运行 171 项 Linux root 专项测试，零跳过。平台 `48082671344` 的 Ubuntu 26.04 ARM 普通生命周期通过初始准备、apply、两次真实重启和 rollback；原件 `16179497034` 为 234868 字节，SHA-256 `20cf9096373acdfeb9e0e02ee334ff1f8be1fb20e4417fcb3a86e45539269511`，三个 boot ID、17 项恢复值和成功标记已核对。
+
+同批固定旧版 ARM 路径仍在初始 1500 秒就绪超时，未执行项目 payload。失败原件 `16180099184` 为 935229478 字节，SHA-256 `7176cd2a512698ae4b0b758b3cc40d38f2f02e864736296f8a929e5a2527d7c9`，完整归档及 base/overlay 已保全并通过 qemu-img check。两者来源、137 补丁和 SETM 修后 helper 摘要相同；实际 ELF 摘要不同，未声称二进制逐字节相同。失败在约 57 秒切根后多个基础服务未完成，147 秒左右即达到 BOOT/UEFI 期限；不能把 SETM 修复或单个普通场景成功写成启动根因闭合。
+
+此批另有六个 AMD 作业长时间停在依赖安装；已读日志的 Debian 12 作业从 Ubuntu EC2 镜像下载 54.2 MB 用了约 31 分钟，尚未启动 guest。ARM 失败证据完成保全后取消剩余作业；批次为 18 个成功、1 个失败、6 个取消，另 3 个非矩阵作业跳过，取消不计通过。
+
+新失败盘离线 journal 进一步确认 journald、modules-load 和 tmp.mount 在根 udevd 开始前已经超时；tmp.mount 的服务核算为 34.003 秒 CPU / 42.994 秒墙钟。大量日志延迟补收，不能把 journal 接收时间当实际切根或服务启动时间。该证据支持追踪根早期执行开销，尚不能确定发生在 exec 准备、目标进程或 QEMU 哪个路径。
+
+补全此前未结束的 A76 加 RNG 诊断：使用原失败 raw 盘的新副本、2 vCPU/1536 MiB、原 1500 秒上限，root udevd 在 186.890 秒 ready，但 BOOT/UEFI 仍在约 244 秒触发原设备期限并进入 emergency。故未采用该 CPU 候选。失败后保存 journal、请求 sync/poweroff，关闭未结束的诊断 QEMU，临时 swap 移除且宿主服务身份未变。证据归档 50419 字节，SHA-256 `1ebd17a4a12be151f716825310df3651c6442334938bcc0a77ecbdad33253e79`；它是失败诊断，不是生命周期通过。VPS 的 TCG 默认代码缓存约 117 MiB，而原生 ARM CI 的默认容量由其宿主内存决定；不能从 VPS 的 4 次 TB flush 推定 CI 同因。
+
+兼容修正后的 SHA256SUMS 为 `9f3ac5d9825067a351e02dda7240dc5df906353f3f30e6489b4e0993ad57de48`，installer 为 `9ef633666c2406d3ae4511d56a92a3868ae5eaaf2a72cea5e89a56947974ddd1`。工程已通过，平台门禁仍未关闭，未合并、tag 或发布。
 
 <a id="release-032-final-recovery-validation"></a>
 ## 0.3.2-rc.1 恢复边界修复与重新冻结（2026-12-08）
@@ -38,7 +48,7 @@ PAuth 候选失败原件 `16174845743` 已在指定主机完整保全：93516469
 
 从下方失败 artifact `16164306238` 的保留磁盘只读导出 journal：初始 switch-root 于 92.33 秒完成，sysusers 在 94.17–124.25 秒运行，root udevd 在 127.78 秒启动、186.98 秒输出首条命名规则日志、194.38 秒 ready；BOOT/UEFI/串口设备已经在约 184 秒达到系统原期限并使启动进入 emergency。项目 bundle 尚未执行。磁盘和文件系统检查通过；不能把 runner 的 1500 秒等待误认为系统设备自身的 90 秒期限。
 
-指定测试 VPS 上使用独立磁盘副本、早期串口和进程采样作对照，未修改失败原件。单线程 TCG 复现 BOOT/UEFI 超时；具名 A72/A76 CPU 启动更慢，补 virtio-rng 后仍无改善；保留 max、只关闭 SVE/SME 时，udevd 的 125.94–143.70 秒与原 max 对照 126.21–140.98 秒接近，因此均未采用。相同冻结副本仅改 `max,pauth=off` 时，udevd 为 91.49–101.40 秒，BOOT/UEFI 在 132.32/134.49 秒挂载，随后 ssh active、failed unit 为 0。副本 cloud-ready 标记未观察到，故该诊断不能替代原生命周期入口。
+指定测试 VPS 上使用独立磁盘副本、早期串口和进程采样作对照，未修改失败原件。单线程 TCG 复现 BOOT/UEFI 超时；具名 A72/A76 CPU 的 initrd 较慢，A76 加 virtio-rng 的观察只到 pre-pivot 就人为停止，因此不足以排除其根阶段启动能力。保留 max、只关闭 SVE/SME 时，udevd 的 125.94–143.70 秒与原 max 对照 126.21–140.98 秒接近，未采用。相同冻结副本仅改 `max,pauth=off` 时，udevd 为 91.49–101.40 秒，BOOT/UEFI 在 132.32/134.49 秒挂载，随后 ssh active、failed unit 为 0。副本 cloud-ready 标记未观察到，故该诊断不能替代原生命周期入口。
 
 候选只对 Ubuntu 26.04 / arm64 / TCG 关闭 PAuth 模拟能力；Ubuntu 24.04 仍用 impdef，其他平台及 KVM 不变。QEMU 的 impdef 仍执行 PAC helper，只替换其哈希；关闭能力后兼容 HINT PAC 指令不调用 helper。该对照支持减少软件认证开销、留出设备就绪余量，但不证明此前每次迟滞都来自单一 helper。保留 max 的其他特性、2 vCPU/1536 MiB、原镜像及全部 1500/600 秒期限、设备期限和断言；此功能矩阵不验证 PAuth 硬件能力或返回地址保护效果。
 

@@ -1,0 +1,77 @@
+name: Temporary ARM boot CPU diagnostic
+
+on:
+  push:
+    branches: [codex/sysctl-032-ci]
+    paths:
+      - '.github/workflows/arm-boot-diagnostic.yml'
+      - 'tests/profile-arm-boot.sh'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  profile-ubuntu2604-arm:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install original VM and diagnostic dependencies
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y qemu-system-x86 qemu-system-arm qemu-efi-aarch64 qemu-utils cloud-image-utils linux-tools-generic
+          sudo apt-get install -y build-essential dpkg-dev patch pkg-config ninja-build meson python3-venv libglib2.0-dev libpixman-1-dev libslirp-dev libfdt-dev
+          if test -e /dev/kvm; then sudo chmod a+rw /dev/kvm; fi
+      - name: Build the same fixed SETM emulator
+        run: bash tests/build-qemu-arm-setm.sh >> "$GITHUB_PATH"
+      - name: Start original runner and collect the first CPU sample
+        id: sample
+        shell: bash
+        run: |
+          nohup bash tests/profile-arm-boot.sh > .tmp/arm-boot-profile.log 2>&1 < /dev/null &
+          diagnostic_pid=$!
+          printf '%s\n' "$diagnostic_pid" > .tmp/arm-boot-diagnostic.pid
+          while ! test -f .tmp/arm-boot-profile/SAMPLING_FINISHED && ! test -f .tmp/arm-boot-profile/runner-exit-code; do
+            if ! kill -0 "$diagnostic_pid" 2>/dev/null; then
+              cat .tmp/arm-boot-profile.log
+              exit 1
+            fi
+            sleep 5
+          done
+      - name: Upload early CPU diagnostic evidence
+        uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: arm-boot-cpu-early
+          path: |
+            .tmp/arm-boot-profile/
+            .tmp/arm-boot-profile.log
+          retention-days: 7
+      - name: Wait for the unchanged platform runner and preserve its exit code
+        if: ${{ always() && !cancelled() && steps.sample.outcome == 'success' }}
+        shell: bash
+        run: |
+          diagnostic_pid=$(cat .tmp/arm-boot-diagnostic.pid)
+          while ! test -f .tmp/arm-boot-profile/runner-exit-code; do
+            if ! kill -0 "$diagnostic_pid" 2>/dev/null; then
+              cat .tmp/arm-boot-profile.log
+              exit 1
+            fi
+            sleep 5
+          done
+          result=$(cat .tmp/arm-boot-profile/runner-exit-code)
+          [[ "$result" =~ ^[0-9]+$ ]] && test "$result" -le 255
+          cat .tmp/arm-boot-profile.log
+          exit "$result"
+      - name: Preserve all original and diagnostic evidence
+        uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: arm-boot-diagnostic-final
+          path: |
+            .tmp/platform-vm/evidence/
+            .tmp/qemu-arm-setm/evidence/
+            .tmp/arm-boot-profile/
+            .tmp/arm-boot-profile.log
+          retention-days: 7
