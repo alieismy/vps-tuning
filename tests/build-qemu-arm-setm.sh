@@ -124,7 +124,7 @@ ninja -j "$(getconf _NPROCESSORS_ONLN)" qemu-system-aarch64 >"$evidence/build.lo
 stage=verify
 [ -x "$work/build/qemu-system-aarch64" ] || fail 'built ARM64 QEMU binary is missing'
 "$work/build/qemu-system-aarch64" --version >"$evidence/qemu-version.log" 2>&1
-"$work/build/qemu-system-aarch64" -nic help >"$evidence/network-backends.log" 2>&1
+"$work/build/qemu-system-aarch64" -machine none -nic help >"$evidence/network-backends.log" 2>&1
 grep -Fxq 'user' "$evidence/network-backends.log" || fail 'built QEMU has no user network backend'
 printf '%s\n' "$work/build" >"$evidence/build-path.txt"
 stage=complete

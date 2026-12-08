@@ -9,7 +9,7 @@
 
 进一步核对 CI 实装 `1:8.2.2+ds-0ubuntu1.20` 的 Ubuntu 官方源码：orig SHA-256 `5e692dd20950a819ff6550cd3974e00319a93f47c0a15f808c58df1a9e4d2478`，debian patch tar `482280f654165f8738c7d259bffb184309735bd48a39af5cfff132f3510752e3`，均匹配固定 .dsc。137 个发行补丁未修改 ARM helper，实际 SETM 仍传入完整 setsize。上游 [稳定修复 0c826be9](https://github.com/qemu/qemu/commit/0c826be9969433abb6045240d17eb031c755bf24) 将其改为 stagesetsize，避免中断后不对齐重入导致无符号下溢。已确认源包缺陷，尚未证明它是本次启动失败的全部原因。
 
-新的限定构建入口保留同一 Ubuntu 源包及全部发行补丁，只加入该一行上游修复；源码、patch、二进制摘要和构建日志随原 artifact 保存。只供两个 Ubuntu 26.04 ARM CI 场景使用，不安装至宿主，不改变客体镜像、CPU/内存、启动或生命周期期限与断言。原生 ARM 编译及真实完整生命周期仍待新 CI，Windows 只完成脚本语法、ShellCheck 和补丁零 fuzz/单行字节核对。
+新的限定构建入口保留同一 Ubuntu 源包及全部发行补丁，只加入该一行上游修复；源码、patch、二进制摘要和构建日志随原 artifact 保存。只供两个 Ubuntu 26.04 ARM CI 场景使用，不安装至宿主，不改变客体镜像、CPU/内存、启动或生命周期期限与断言。首次原生 ARM 构建在 run `48078682078` 完成编译（约 132 秒），全部来源、137 补丁和一行改动回执通过；构建后的 `-nic help` 因 ARM 无默认 machine 返回 1，未启动 guest。已加 `-machine none` 修正这个独立能力探针，仍要求命令成功及 user 后端存在。修正入口的完整生命周期待新 CI；原件 `16176851746` 保留该失败过程。
 
 `40a10c4` 工程 push `48075377395` 完整通过；PR 工程 `48075395012` 的原生 HTB 样本因 receiver-duration/window 超差失败，未改阈值。平台发现 Ubuntu 24.04 的六个既有路径被新别名扫描拒绝；官方 procps 源包确认原装 `10-bufferbloat.conf` 使用前导 `-`。已按[兼容修正规则](external-sysctl-takeover-design.md#24-无接管路径的-ubuntu-2404-兼容回归修正)保留该固定、包记录匹配的只读默认值；真实 fixture 先红后绿，engine 66 项通过（Windows 8 项跳过），最后入口调整后 report 7 项通过（1 项跳过）。未知或改动配置仍拒绝。
 
