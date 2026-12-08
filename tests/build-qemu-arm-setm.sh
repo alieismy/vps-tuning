@@ -107,7 +107,7 @@ stage=configure
 cd -- "$work/build"
 # 禁止下载 Meson wrap/PyPI；只用预装系统依赖，保留发行版固件搜索路径。
 configure_args=(
-  --target-list=aarch64-softmmu --without-default-features --enable-tcg
+  --target-list=aarch64-softmmu --without-default-features --enable-tcg --enable-kvm
   --enable-slirp --enable-pixman --enable-fdt --disable-download --disable-docs
   --disable-tools --disable-guest-agent --disable-install-blobs --disable-relocatable
   --disable-werror --python=/usr/bin/python3 --ninja="$(command -v ninja)"
