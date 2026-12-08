@@ -70,7 +70,8 @@ elif operation=='validate':
     path=pathlib.Path(args[0]); e.Takeover().validate(e.loads(path.read_text()), args[1])
 elif operation=='commit-post-rename-error':
     # Run the real commit dispatcher and os.replace; inject only its directory
-    # fsync failure. Windows cannot exercise Linux ownership/no-follow flags.
+    # fsync failure. Root Linux exercises real ownership; other fixtures cannot
+    # chown to root. Windows also cannot exercise Linux no-follow flags.
     real_sync=e.fsync_path
     def fail_parent_sync(path):
         if pathlib.Path(path).is_dir():
@@ -79,7 +80,7 @@ elif operation=='commit-post-rename-error':
             with open(path, 'r+b') as stream: os.fsync(stream.fileno())
         else: real_sync(path)
     e.fsync_path=fail_parent_sync
-    if os.name=='nt': e.os.chown=lambda *unused: None
+    if os.name=='nt' or os.geteuid()!=0: e.os.chown=lambda *unused: None
     e.main(['commit', *args])
 else: raise RuntimeError(operation)
 '''
