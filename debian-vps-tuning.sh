@@ -1543,9 +1543,9 @@ interactive_apply_preflight() {
   printf '\n若冲突来自您负责的单个静态文件，可输入 /etc/sysctl.d/*.conf 的绝对路径重新预检。\n'
   printf '不能确认文件归属或存在持续生成者时请取消；Enter 取消：'
   if ! IFS= read -r selected || [ -z "$selected" ]; then
-    DISPATCH_NOTE='declined'
+    # 尚无通过的计划；不把锁冲突等预检失败转成正常确认取消的成功退出。
     info '已停止；没有执行 apply。'
-    return "$EXIT_CONFLICT"
+    return "$rc"
   fi
   CLI_SYSCTL_TAKEOVER_PATH="$selected" SYSCTL_TAKEOVER_PATH_SEEN=1
   validate_takeover_options
@@ -1620,7 +1620,7 @@ dispatch_action() {
     guided)
       is_interactive_terminal || die "$EXIT_USAGE" 'guided 需要交互终端；自动化请分别执行 preflight 和 apply。'
       if interactive_apply_preflight; then :; else
-        rc=$?; [ "$DISPATCH_NOTE" != declined ] || return 0; return "$rc"
+        rc=$?; return "$rc"
       fi
       if { [ -n "$CLI_SYSCTL_TAKEOVER_PATH" ] && confirm_takeover_apply; } ||
         { [ -z "$CLI_SYSCTL_TAKEOVER_PATH" ] && confirm_apply; }; then
@@ -1634,7 +1634,7 @@ dispatch_action() {
       if [ "$ACTION_FROM_MENU" -eq 1 ]; then
         if [ -n "$CLI_SYSCTL_TAKEOVER_PATH" ] || [ -z "$STATE_PROFILE" ]; then
           if interactive_apply_preflight; then :; else
-            rc=$?; [ "$DISPATCH_NOTE" != declined ] || return 0; return "$rc"
+            rc=$?; return "$rc"
           fi
         fi
         if [ -n "$CLI_SYSCTL_TAKEOVER_PATH" ]; then

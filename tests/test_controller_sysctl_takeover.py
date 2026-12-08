@@ -297,14 +297,14 @@ done
 '''
         self.assertNotIn('UNEXPECTED_APPLY', self.shell(body))
 
-    def test_interactive_conflict_selection_eof_cancels_without_apply(self):
+    def test_interactive_conflict_selection_eof_preserves_preflight_failure(self):
         body = functions('dispatch_action', 'interactive_apply_preflight') + '''
 ACTION=guided
 DETECTED_PROFILE=debian13-adaptive
 is_interactive_terminal() { return 0; }
 run_profile() { [ "$1" = preflight ] || exit 90; return 4; }
-dispatch_action </dev/null
-[ "$DISPATCH_NOTE" = declined ]
+if dispatch_action </dev/null; then exit 90; else [ "$?" = 4 ]; fi
+[ "$DISPATCH_NOTE" != declined ]
 '''
         output = self.shell(body)
         self.assertNotIn('[y/N]', output)
