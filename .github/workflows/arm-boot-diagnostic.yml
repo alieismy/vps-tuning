@@ -20,13 +20,15 @@ jobs:
       - name: Install original VM and diagnostic dependencies
         run: |
           sudo apt-get update -qq
-          sudo apt-get install -y qemu-system-x86 qemu-system-arm qemu-efi-aarch64 qemu-utils cloud-image-utils linux-tools-generic
+          sudo apt-get install -y qemu-system-x86 qemu-system-arm qemu-efi-aarch64 qemu-utils cloud-image-utils linux-tools-generic gdb
           sudo apt-get install -y build-essential dpkg-dev patch pkg-config ninja-build meson python3-venv libglib2.0-dev libpixman-1-dev libslirp-dev libfdt-dev
           if test -e /dev/kvm; then sudo chmod a+rw /dev/kvm; fi
       - name: Build the same fixed SETM emulator
         run: bash tests/build-qemu-arm-setm.sh >> "$GITHUB_PATH"
       - name: Start original runner and collect the first CPU sample
         id: sample
+        env:
+          ARM_BOOT_SAMPLER: gdb
         shell: bash
         run: |
           nohup bash tests/profile-arm-boot.sh > .tmp/arm-boot-profile.log 2>&1 < /dev/null &

@@ -29,6 +29,8 @@ PAuth 候选失败原件 `16174845743` 已在指定主机完整保全：93516469
 
 补全此前未结束的 A76 加 RNG 诊断：使用原失败 raw 盘的新副本、2 vCPU/1536 MiB、原 1500 秒上限，root udevd 在 186.890 秒 ready，但 BOOT/UEFI 仍在约 244 秒触发原设备期限并进入 emergency。故未采用该 CPU 候选。失败后保存 journal、请求 sync/poweroff，关闭未结束的诊断 QEMU，临时 swap 移除且宿主服务身份未变。证据归档 50419 字节，SHA-256 `1ebd17a4a12be151f716825310df3651c6442334938bcc0a77ecbdad33253e79`；它是失败诊断，不是生命周期通过。VPS 的 TCG 默认代码缓存约 117 MiB，而原生 ARM CI 的默认容量由其宿主内存决定；不能从 VPS 的 4 次 TB flush 推定 CI 同因。
 
+临时原生 ARM 诊断 run `48093448073` 的构建及 QMP 读取成功，但 perf 6.8.12 的 `cpu-clock` 返回 `PMU Hardware doesn't support sampling/overflow-interrupts`，记录退出 255、数据文件为空，未取得 CPU 样本。早期证据原件 `16180844547` 为 739974 字节，SHA-256 `b30450aabb3d4e78f8faf59da2753b2e972baf814ec3c64b10b7b78625cf963f`，已核对摘要与 ZIP CRC。QMP 只证明初期实际代码缓存约 1 GiB、当时 TB flush 为 0，不能据此判定整个根阶段缓存行为。原 guest 入口继续按原期限运行；该插桩诊断不计完整矩阵门禁。
+
 兼容修正后的 SHA256SUMS 为 `9f3ac5d9825067a351e02dda7240dc5df906353f3f30e6489b4e0993ad57de48`，installer 为 `9ef633666c2406d3ae4511d56a92a3868ae5eaaf2a72cea5e89a56947974ddd1`。工程已通过，平台门禁仍未关闭，未合并、tag 或发布。
 
 <a id="release-032-final-recovery-validation"></a>

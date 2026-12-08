@@ -37,7 +37,7 @@ snapshot() {
         printf '\n--- %s ---\n' "$task"
         cat -- "$task/stat" "$task/schedstat" "$task/wchan"
       done
-      if [ -f "/tmp/perf-$qemu_pid.map" ]; then
+      if [ "$label" = sample-end ] && [ -f "/tmp/perf-$qemu_pid.map" ]; then
         cp -- "/tmp/perf-$qemu_pid.map" "$profile/perf-$qemu_pid.map"
       fi
     fi
@@ -60,6 +60,72 @@ stop_perf() {
   done
 }
 trap 'stop_perf' EXIT
+
+gdb_sample() {
+  local reason="$1" deadline=$((SECONDS + 240)) next_sample remaining sample=0 result=0 status=COMPLETED
+  local started ended output
+  mkdir -- "$profile/gdb" || return 2
+  printf 'method=gdb\nreason=%s\nrequested_seconds=240\ninterval_seconds=8\n' "$reason" >"$profile/gdb/method.txt"
+  if ! gdb --version >"$profile/gdb/version.txt" 2>>"$errors"; then
+    printf 'FAILED: gdb is unavailable\n' >"$profile/gdb/status.txt"; return 2
+  fi
+  cat >"$profile/gdb/commands.gdb" <<'GDB'
+thread apply all bt 8
+python
+import gdb,json
+for thread in gdb.selected_inferior().threads():
+    item={'thread':thread.num,'ptid':list(thread.ptid)}
+    try:
+        thread.switch()
+        gdb.newest_frame().select()
+        item['host_pc']=int(gdb.parse_and_eval('$pc'))
+    except Exception as error:
+        item['host_pc_error']=str(error)
+    try:
+        cpu=int(gdb.parse_and_eval('current_cpu'))
+        item['current_cpu']=cpu
+        if cpu:
+            item['env_pc']=int(gdb.parse_and_eval('((ARMCPU*)current_cpu)->env.pc'))
+    except Exception as error:
+        item['guest_pc_error']=str(error)
+    print(json.dumps(item),flush=True)
+end
+detach
+quit
+GDB
+  printf 'sample\tmonotonic_start_ns\tmonotonic_end_ns\texit_code\n' >"$profile/gdb/samples.tsv"
+  while [ "$SECONDS" -lt "$deadline" ]; do
+    if [ "$(identity "$qemu_pid")" != "$qemu_start" ] || ! kill -0 "$runner_pid" 2>/dev/null; then
+      status=TARGET_EXITED_OR_CHANGED; result=2; break
+    fi
+    remaining=$((deadline - SECONDS))
+    # 单次最多 10s + 5s 强制收敛，不在 240s 窗口末尾再开启一个长 attach。
+    if [ "$remaining" -lt 15 ]; then sleep "$remaining"; break; fi
+    next_sample=$((SECONDS + 8))
+    output="$profile/gdb/sample-$sample.log"
+    started="$(python3 -c 'import time; print(time.monotonic_ns())')"
+    printf 'monotonic_start_ns=%s\npid=%s\nstarttime=%s\n' "$started" "$qemu_pid" "$qemu_start" >"$output"
+    # 只读符号、寄存器 PC 和栈；禁止 inferior 函数调用，不打印参数缓存或内存字符串。
+    # 日志刻意由 runner 用户创建。
+    # shellcheck disable=SC2024
+    sudo -n timeout --signal=TERM --kill-after=5s 10s gdb -nx -batch \
+      -iex 'set debuginfod enabled off' -iex 'set pagination off' \
+      -iex 'set print frame-arguments none' -iex 'set may-call-functions off' \
+      -p "$qemu_pid" -x "$profile/gdb/commands.gdb" >>"$output" 2>&1
+    result=$?
+    ended="$(python3 -c 'import time; print(time.monotonic_ns())')"
+    printf 'monotonic_end_ns=%s\nexit_code=%s\n' "$ended" "$result" >>"$output"
+    printf '%s\t%s\t%s\t%s\n' "$sample" "$started" "$ended" "$result" >>"$profile/gdb/samples.tsv"
+    sample=$((sample + 1))
+    snapshot "gdb-$sample"
+    # ptrace 拒绝、超时或其他非零结果都立即收敛，不循环相同的确定性失败。
+    if [ "$result" -ne 0 ]; then status=FAILED; break; fi
+    remaining=$((next_sample - SECONDS))
+    if [ "$remaining" -gt 0 ]; then sleep "$remaining"; fi
+  done
+  printf 'status=%s\nsamples=%s\nexit_code=%s\n' "$status" "$sample" "$result" >"$profile/gdb/status.txt"
+  return "$result"
+}
 
 snapshot before-runner
 binary="$(readlink -f -- "$root/.tmp/qemu-arm-setm/bin/qemu-system-aarch64")"
@@ -108,11 +174,16 @@ for candidate in /usr/lib/linux-tools/*/perf; do
 done
 printf '%s\n' "$perf" >"$profile/perf-binary.txt"
 
-if [ -n "$qemu_pid" ] && [ -n "$perf" ]; then
+if [ -n "$qemu_pid" ] && { [ "${ARM_BOOT_SAMPLER:-perf}" = gdb ] || [ -n "$perf" ]; }; then
   printf 'pid=%s\nstarttime=%s\nexe=%s\n' "$qemu_pid" "$qemu_start" "$binary" >"$profile/qemu-process.txt"
   sha256sum -- "/proc/$qemu_pid/exe" >"$profile/qemu-process.sha256" 2>>"$errors"
   tr '\0' '\n' <"/proc/$qemu_pid/cmdline" >"$profile/qemu-argv.txt"
   snapshot sample-start
+  if [ "${ARM_BOOT_SAMPLER:-perf}" = gdb ]; then
+    printf 'NOT_RUN: explicit GDB diagnostic; prior cpu-clock PMU sampling is unsupported.\n' >"$profile/perf-status.txt"
+    gdb_sample 'explicit ARM_BOOT_SAMPLER=gdb; confirmed cpu-clock PMU sampling failure'
+    printf '%s\n' "$?" >"$profile/gdb-exit-code"
+  else
   : >"$profile/perf.pid"
   # 日志由当前用户创建，只有 perf 本体提权。
   # shellcheck disable=SC2024
@@ -149,6 +220,11 @@ if [ -n "$qemu_pid" ] && [ -n "$perf" ]; then
   printf '%s\n' "$perf_rc" >"$profile/perf-exit-code"
   printf 'requested_seconds=240\nelapsed_seconds=%s\nfrequency_hz=49\nevent=cpu-clock\ncallgraph=dwarf\n' \
     "$((SECONDS - sample_started))" >"$profile/sampling-window.txt"
+  if [ "$perf_rc" -ne 0 ] && grep -Eq "Hardware (doesn't|does not) support sampling|overflow-interrupts" "$profile/perf-record.log"; then
+    gdb_sample 'perf cpu-clock explicitly reports unsupported sampling/overflow-interrupts'
+    printf '%s\n' "$?" >"$profile/gdb-exit-code"
+  fi
+  fi
   snapshot sample-end
   python3 - "$profile/qmp.sock" >"$profile/qmp-info-jit.jsonl" 2>"$profile/qmp-error.log" <<'PY'
 import json,socket,sys
