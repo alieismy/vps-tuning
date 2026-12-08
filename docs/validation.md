@@ -2,6 +2,18 @@
 
 当前正式版 `v0.3.1` 的准确工程、代表主机灰度与公开发布证据见下方记录。[v0.3.1-rc.1](releases/v0.3.1-rc.1.md#验证状态) 和 [v0.3.0](#stable-030-public-release) 的历史证据继续绑定各自版本，不互相替代。
 
+<a id="release-032-arm-boot-validation"></a>
+
+## Ubuntu 26.04 ARM 启动修正候选（2026-12-08）
+
+从下方失败 artifact `16164306238` 的保留磁盘只读导出 journal：初始 switch-root 于 92.33 秒完成，sysusers 在 94.17–124.25 秒运行，root udevd 在 127.78 秒启动、186.98 秒输出首条命名规则日志、194.38 秒 ready；BOOT/UEFI/串口设备已经在约 184 秒达到系统原期限并使启动进入 emergency。项目 bundle 尚未执行。磁盘和文件系统检查通过；不能把 runner 的 1500 秒等待误认为系统设备自身的 90 秒期限。
+
+指定测试 VPS 上使用独立磁盘副本、早期串口和进程采样作对照，未修改失败原件。单线程 TCG 复现 BOOT/UEFI 超时；具名 A72/A76 CPU 启动更慢，补 virtio-rng 后仍无改善；保留 max、只关闭 SVE/SME 时，udevd 的 125.94–143.70 秒与原 max 对照 126.21–140.98 秒接近，因此均未采用。相同冻结副本仅改 `max,pauth=off` 时，udevd 为 91.49–101.40 秒，BOOT/UEFI 在 132.32/134.49 秒挂载，随后 ssh active、failed unit 为 0。副本 cloud-ready 标记未观察到，故该诊断不能替代原生命周期入口。
+
+候选只对 Ubuntu 26.04 / arm64 / TCG 关闭 PAuth 模拟能力；Ubuntu 24.04 仍用 impdef，其他平台及 KVM 不变。QEMU 的 impdef 仍执行 PAC helper，只替换其哈希；关闭能力后兼容 HINT PAC 指令不调用 helper。该对照支持减少软件认证开销、留出设备就绪余量，但不证明此前每次迟滞都来自单一 helper。保留 max 的其他特性、2 vCPU/1536 MiB、原镜像及全部 1500/600 秒期限、设备期限和断言；此功能矩阵不验证 PAuth 硬件能力或返回地址保护效果。
+
+本地 19 项平台运行器回归零跳过通过，包括真实 qcow2 搬移、启动/重启超时仍失败、成功清理不变，以及 CPU 配置和资源边界；新增用例先在旧配置失败，再在候选配置通过。诊断证据归档 153375 字节，SHA-256 `03c216b3202cfeb8444a056f6e7aa5bfa3aa486bb8b40033939beda66d37e347`，保留于本地忽略目录及指定测试主机。所有诊断 QEMU 已停止、临时 3 GiB swap 已移除，宿主现有服务主 PID 未变。准确候选的工程 CI、原生 ARM 新装与固定旧来源完整生命周期仍待验证；未合并或发布。
+
 <a id="release-032-review-validation"></a>
 
 ## 0.3.2-rc.1 发布前核验与修复（2026-12-08）

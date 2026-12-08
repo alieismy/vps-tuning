@@ -17,14 +17,15 @@ SPEC.loader.exec_module(VM)
 
 
 class PlatformVMEvidence(unittest.TestCase):
-    def exercise(self, failure=None, archive_timeout=False, rebase_failure=False, force_kill=False):
+    def exercise(self, failure=None, archive_timeout=False, rebase_failure=False, force_kill=False,
+                 platform='ubuntu2604', arch='arm64', kvm=False):
         temporary = tempfile.TemporaryDirectory()
         self.addCleanup(temporary.cleanup)
         root = Path(temporary.name)
         (root / 'tests').mkdir()
         spec = {'url': 'https://example.invalid/image', 'algorithm': 'sha256',
                 'digest': hashlib.sha256(b'base image').hexdigest()}
-        (root / 'tests/platform-images.json').write_text(json.dumps({'ubuntu2604': {'arm64': spec}}))
+        (root / 'tests/platform-images.json').write_text(json.dumps({platform: {arch: spec}}))
         (root / 'SHA256SUMS').write_text('digest  profile.sh\n')
         work = root / '.tmp/platform-vm'
         evidence = work / 'evidence'
@@ -51,6 +52,7 @@ class PlatformVMEvidence(unittest.TestCase):
                 events.append('kill')
 
         def popen(argv, **kwargs):
+            events.append(('qemu', argv))
             kwargs['stdout'].write(b'guest serial evidence\n')
             return Process()
 
@@ -96,7 +98,7 @@ class PlatformVMEvidence(unittest.TestCase):
                     kwargs['stdout'].write(b'guest diagnostics')
             return subprocess.CompletedProcess(argv, 0, b'', b'')
 
-        args = VM.parse_arguments(['--platform', 'ubuntu2604', '--arch', 'arm64',
+        args = VM.parse_arguments(['--platform', platform, '--arch', arch,
                                    '--resource-profile', 'adaptive'])
         caught = None
         with contextlib.ExitStack() as stack:
@@ -105,7 +107,7 @@ class PlatformVMEvidence(unittest.TestCase):
                     ('subprocess.run', command), ('subprocess.Popen', popen),
                     ('urllib.request.urlretrieve', lambda url, path: path.write_bytes(b'base image')),
                     ('time.monotonic', lambda: clock[0]), ('time.sleep', lambda seconds: None),
-                    ('os.access', lambda *args: False)):
+                    ('os.access', lambda *args: kvm)):
                 owner = VM
                 parts = target.split('.')
                 for part in parts[:-1]:
@@ -119,6 +121,22 @@ class PlatformVMEvidence(unittest.TestCase):
         self.assertTrue(stopped[0])
         self.assertEqual((evidence / 'serial.log').read_bytes(), b'guest serial evidence\n')
         return work, events, caught
+
+    def test_pauth_emulation_change_is_limited_to_ubuntu2604_arm_tcg(self):
+        for platform, arch, kvm, cpu in (
+                ('ubuntu2604', 'arm64', False, 'max,pauth=off'),
+                ('ubuntu2604', 'arm64', True, 'host'),
+                ('ubuntu2604', 'amd64', False, 'qemu64'),
+                ('debian13', 'arm64', False, 'max')):
+            with self.subTest(platform=platform, arch=arch, kvm=kvm):
+                work, events, error = self.exercise(platform=platform, arch=arch, kvm=kvm)
+                self.assertIsNone(error)
+                argv = next(event[1] for event in events if isinstance(event, tuple) and event[0] == 'qemu')
+                self.assertEqual(argv[argv.index('-cpu') + 1], cpu)
+                self.assertEqual(argv[argv.index('-accel') + 1], 'kvm' if kvm else 'tcg')
+                self.assertEqual(argv[argv.index('-smp') + 1], '4' if kvm else '2')
+                self.assertEqual(argv[argv.index('-m') + 1], '4096' if kvm else '1536')
+                self.assertEqual(json.loads((work / 'evidence/hypervisor.json').read_text())['cpu'], cpu)
 
     def test_initial_timeout_retains_portable_disk_chain_and_original_failure(self):
         work, events, error = self.exercise('initial', archive_timeout=True)

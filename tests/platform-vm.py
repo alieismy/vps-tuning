@@ -210,12 +210,17 @@ touch /root/dvt-cloud-ready''']]
     qemu = ['qemu-system-' + ('x86_64' if args.arch == 'amd64' else 'aarch64')]
     kvm = os.access('/dev/kvm', os.R_OK | os.W_OK)
     cpu = 'host' if kvm else ('max' if args.arch == 'arm64' else 'qemu64')
-    if not kvm and args.platform in ('ubuntu2404', 'ubuntu2604') and args.arch == 'arm64':
+    if not kvm and args.platform == 'ubuntu2404' and args.arch == 'arm64':
         # Ubuntu 的 PAC 指令在 TCG 默认 QARMA5 下使启动与生命周期超时。
         # 只在隔离功能客体使用 QEMU 的快速实现，保留 PAuth 能力和所有断言；
         # 不据此证明硬件性能或指针认证的密码强度。
         # https://github.com/qemu/qemu/blob/v8.2.2/docs/system/arm/cpu-features.rst
         cpu = 'max,pauth-impdef=on'
+    elif not kvm and args.platform == 'ubuntu2604' and args.arch == 'arm64':
+        # 26.04 失败磁盘副本对照中，关闭软件 PAC 缩短了 udev 设备就绪时间。
+        # 隔离功能矩阵不验证 PAuth；仅关闭该模拟能力，保留其余 max 特性、
+        # 客体资源、系统设备期限及全部生命周期断言。KVM 不受影响。
+        cpu = 'max,pauth=off'
     qemu += ['-accel', 'kvm' if kvm else 'tcg', '-cpu', cpu]
     if args.arch == 'arm64':
         qemu += ['-machine', 'virt', '-bios', '/usr/share/qemu-efi-aarch64/QEMU_EFI.fd']
