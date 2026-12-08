@@ -88,6 +88,52 @@ def verify_takeover_contract(args, observed):
         ('guest takeover contract mismatch', observed, expected)
 
 
+def collect_guest_evidence(evidence, ssh, name):
+    """归档失败单独记账；调用方决定是否传播异常，避免覆盖原始门禁。"""
+    error = None
+    with (evidence / (name + '.tar')).open('wb') as archive, \
+            (evidence / (name + '-ssh.log')).open('wb') as log:
+        try:
+            result = subprocess.run(ssh + ['tar -cf - -C /root dvt-evidence'],
+                                    stdout=archive, stderr=log, timeout=30)
+            status = {'returncode': result.returncode}
+        except (subprocess.SubprocessError, OSError) as caught:
+            error = caught
+            status = {'error': type(caught).__name__, 'message': str(caught)}
+    (evidence / (name + '.json')).write_text(json.dumps(status, indent=2))
+    return error
+
+
+def preserve_failed_guest(work, evidence, error):
+    """QEMU 停止后移动原始磁盘链；不复制 seed 或 SSH 客户端私钥。"""
+    try:
+        target = evidence / 'failed-guest'
+        target.mkdir()
+        status = {'failure': type(error).__name__, 'message': str(error),
+                  'original_backing_file': str(work / 'base.qcow2'), 'errors': []}
+        # 同一文件系统内移动，不要求额外一份 guest 磁盘的可用空间。
+        for name in ('disk.qcow2', 'base.qcow2'):
+            try:
+                (work / name).rename(target / name)
+            except OSError as caught:
+                status['errors'].append(name + ': ' + str(caught))
+        # 只改 backing 路径元数据，内容仍指向同一份已校验 base；不做修复/挂载。
+        status['relative_backing_ready'] = False
+        try:
+            if all((target / name).is_file() for name in ('disk.qcow2', 'base.qcow2')):
+                with (target / 'rebase.log').open('wb') as log:
+                    run(['qemu-img', 'rebase', '-u', '-f', 'qcow2', '-F', 'qcow2',
+                         '-b', 'base.qcow2', str(target / 'disk.qcow2')],
+                        stdout=log, stderr=subprocess.STDOUT, timeout=30)
+                status['relative_backing_ready'] = True
+        except (subprocess.SubprocessError, OSError) as caught:
+            status['errors'].append(type(caught).__name__ + ': ' + str(caught))
+        (target / 'preservation.json').write_text(json.dumps(status, indent=2))
+    except Exception as caught:
+        # 取证失败不能将生命周期失败替换为新的异常或成功。
+        print('Failed to preserve guest disk:', caught, flush=True)
+
+
 def main():
     args = parse_arguments()
     source_version = args.migration_source or args.ubuntu_release_upgrade_source or ('0.2.0' if args.frozen_stable020_exit_source else None)
@@ -194,6 +240,7 @@ touch /root/dvt-cloud-ready''']]
 
     def wait_guest(command, timeout=1500):
         deadline = time.monotonic() + timeout
+        last_error = ''
         while time.monotonic() < deadline:
             if vm.poll() is not None:
                 raise RuntimeError('QEMU exited; see serial.log')
@@ -201,12 +248,19 @@ touch /root/dvt-cloud-ready''']]
                 result = subprocess.run(ssh + [command], stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=45)
             except subprocess.TimeoutExpired:
                 # TCG 冷启动可能在建立连接后长时间等待 CPU；仍受整轮期限约束。
+                last_error = 'SSH command exceeded 45 seconds'
                 continue
             if b'REMOTE HOST IDENTIFICATION HAS CHANGED' in result.stderr:
                 raise RuntimeError('guest host key mismatch')
             if result.returncode == 0:
                 return result.stdout.decode().strip()
+            last_error = result.stderr.decode(errors='replace')
             time.sleep(5)
+        try:
+            (evidence / 'readiness-timeout.json').write_text(json.dumps(
+                {'command': command, 'timeout_seconds': timeout, 'last_ssh_error': last_error}, indent=2))
+        except OSError as error:
+            print('Readiness timeout evidence incomplete:', error, flush=True)
         raise TimeoutError('guest readiness timeout; see serial.log')
 
     def phase(name):
@@ -225,11 +279,28 @@ touch /root/dvt-cloud-ready''']]
             raise
         print('PASS guest phase', name, flush=True)
 
+    reboot_count = 0
+
     def reboot():
+        nonlocal reboot_count
         old_boot = wait_guest('cat /proc/sys/kernel/random/boot_id')
+        reboot_count += 1
+        name = 'before-reboot-' + str(reboot_count)
+        try:
+            collect_guest_evidence(evidence, ssh, name)
+            with (evidence / (name + '-boot.log')).open('wb') as log:
+                subprocess.run(ssh + [
+                    'cat /etc/fstab; lsblk -f; blkid; ls -l /dev/disk/by-label; '
+                    'systemctl --failed --no-pager; '
+                    'systemctl status boot.mount boot-efi.mount systemd-udevd.service --no-pager; '
+                    'journalctl -b --no-pager -o short-monotonic'],
+                    stdout=log, stderr=subprocess.STDOUT, timeout=30)
+        except (subprocess.SubprocessError, OSError) as error:
+            print('Pre-reboot evidence incomplete:', error, flush=True)
         run(ssh + ['systemctl reboot'], timeout=20)
         wait_guest('test "$(cat /proc/sys/kernel/random/boot_id)" != ' + old_boot + ' && systemctl is-active ssh', timeout=600)
 
+    failure = None
     try:
         print('Waiting for cloud-init and required guest dependencies', flush=True)
         wait_guest('test -f /root/dvt-cloud-ready')
@@ -295,10 +366,19 @@ touch /root/dvt-cloud-ready''']]
             result_label = ('external sysctl takeover lifecycle, two real guest reboots'
                             if args.sysctl_takeover else 'native lifecycle, two real guest reboots')
         (evidence / 'COMPLETED').write_text('PASS ' + result_label + '\n')
+    except BaseException as error:
+        failure = error
+        raise
     finally:
         try:
-            with (evidence / 'guest-evidence.tar').open('wb') as f:
-                subprocess.run(ssh + ['tar -cf - -C /root dvt-evidence'], stdout=f, stderr=subprocess.DEVNULL, timeout=30)
+            error = collect_guest_evidence(evidence, ssh, 'guest-evidence')
+            if error is not None and failure is None:
+                raise error
+        except Exception as error:
+            if failure is None:
+                failure = error
+                raise
+            print('Final guest evidence incomplete:', error, flush=True)
         finally:
             vm.terminate()
             try:
@@ -307,6 +387,8 @@ touch /root/dvt-cloud-ready''']]
                 vm.kill()
                 vm.wait()
             serial.close()
+            if failure is not None:
+                preserve_failed_guest(work, evidence, failure)
     print('PASS', args.platform, args.arch, result_label, flush=True)
 
 

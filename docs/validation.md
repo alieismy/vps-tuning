@@ -2,6 +2,53 @@
 
 当前正式版 `v0.3.1` 的准确工程、代表主机灰度与公开发布证据见下方记录。[v0.3.1-rc.1](releases/v0.3.1-rc.1.md#验证状态) 和 [v0.3.0](#stable-030-public-release) 的历史证据继续绑定各自版本，不互相替代。
 
+<a id="platform-032-vps-validation"></a>
+
+## 0.3.2-rc.1 指定 VPS 的完整 ARM guest 场景（2026-12-08）
+
+用户本轮明确授权使用指定真实测试 VPS，并在只读预检发现内存不足后批准 3 GiB 临时 swap、接受测试期间原服务可能变慢。主机地址、root 登录和密钥引用仅记录在私人记忆，不进入仓库。本轮没有把调优程序应用到宿主，没有重启宿主、提交、推送或发布。
+
+**结果：原入口的 Ubuntu 26.04/arm64/adaptive 完整生命周期通过，退出码 0。** 当前宿主为 Debian 13/x86_64、2 vCPU、约 939 MiB RAM；使用 QEMU 10.0.13 的 TCG 跨架构模拟，guest 保持 2 vCPU、1536 MiB、`max,pauth-impdef=on` 和固定 ARM 镜像。它是真实 ARM Linux guest 执行，不是原生 ARM 宿主证据。初启 1500 秒、重启就绪 600 秒、phase 600 秒和原断言均不变，外层沿用 CI 的 45 分钟上限。
+
+执行基线为分支 `codex/sysctl-032-ci`、HEAD `56ce05bed9a5abb7d073acee57196cd233498744` 加[取证修复](#platform-032-boot-evidence)；运行器 SHA-256 为 `7f3fb4f736bd72e1a53bcfb469a4e81bc201c14805c244139e96659108f2db29`。35 个准确源码文件在上传后及测试结束时均核对内容摘要，Linux 文件模式绑定 Git index；运行资产、安装器和候选版本未改。成功源包 SHA-256 为 `2d9f4e0d5952b4eeb61dbc24ab66823f411c93a72aa78fad2d6167a396d050e1`。
+
+| 尝试 | 结果与证据 | 处理 |
+|---|---|---|
+| 1 | QEMU 在 guest 启动前因缺少 `efi-virtio.rom` 退出；失败磁盘和 base 已进入 evidence，relative backing 成功，`qemu-img check` 通过，base 摘要匹配固定镜像 | 补齐宿主最小安装遗漏的 `ipxe-qemu`；保留原件，新目录执行 |
+| 2 | 初启及 apply/verify/2000→10000→2000 重配置通过，随后 HTB 恢复路径权限门禁拒绝；Windows 源码 tar 使用 `0666` 而 Git 记录为 `0644`。guest tar 返回码 0，失败磁盘保留且结构检查通过 | 修正本次测试封装的文件模式，在启动前校验；不放宽权限断言，不修改产品代码；保留原件 |
+| 3 | 初启、完整 apply（含原生 HTB 正常/kill-owner/expiry）、第一次重启、after-reboot、rollback、第二次重启和 after-rollback-reboot 全部通过；约 2481 秒达到 COMPLETED | 正常停止 guest，保留原工作目录磁盘，安全撤销临时 swap |
+
+成功原件已下载并核对 SHA-256：`df3d2c3db8a8a9bf7de30c878de089b1b2417e3d3203f20f55105ad55dc81e75`。离线核对得到三个不同 boot ID，状态版本均为 `0.3.2-rc.1`、架构均为 `aarch64`，端口状态序列为 2000/10000/2000/2000；17 项即时 rollback 值与初始值相等，最终启动后的恢复符合既有 Ubuntu 26.04 契约，其中 tcp_rmem 绑定同次启动、systemd-sysctl 前的内核读回值。串口有三次 Linux 启动记录，未出现 `Timed out waiting for device`。两份重启前归档和最终 guest 归档返回码均为 0，启动诊断和阶段日志完整保留。
+
+本轮同时验证了真实失败时磁盘保留和正常完成时不导出失败磁盘的分支。真实失败覆盖 QEMU 提前退出和 guest phase 失败；初启/重启就绪超时的故障注入证据仍见[本地验证](#platform-032-boot-evidence)，不冒充本轮真实超时复现。原 GitHub BOOT/UEFI 失败的深层原因未由本次成功证明解决，历史 24/25 和两次失败记录不回写为成功；准确新入口的原生 ARM CI 与发布门禁仍独立待验证。
+
+本地原件、摘要、源包、Git 文件模式清单及离线核对回执位于 `.tmp/local/ubuntu-arm-boot-20261208/`，成功摘要回执为 `attempt3-evidence-logs.tar.audit.json`。远端三次原件及磁盘保留在对应独立测试目录，合计约 2.8 GiB；失败原件不覆盖。结束时无 QEMU guest 进程，临时 swap 文件已删除、宿主 swap 回到 0，原 cloudflared/x-ui/Xray 进程 PID 与预检一致，检查窗口内无 OOM 日志。仅清理本轮两条失败 transient unit 状态，日志和磁盘仍保留；QEMU/固件依赖保留供后续测试使用。上述主机状态检查不等于客户端代理业务验收。
+
+<a id="platform-032-boot-evidence"></a>
+
+## 0.3.2-rc.1 启动失败取证修复（2026-12-08，本地验证）
+
+在 `codex/sysctl-032-ci`、HEAD `56ce05bed9a5abb7d073acee57196cd233498744` 的干净工作树上修改平台运行器和定向回归；本轮未提交、推送、发布或连接真实 VPS。下方历史 24/25 结果保持原效力，Ubuntu 26.04/arm64/adaptive 的启动问题仍未闭合。
+
+原运行器保留 `serial.log`、阶段日志、镜像和 hypervisor 元数据，但最后一次 guest tar 依赖 SSH，且归档超时可能覆盖原始异常。QEMU 停止后，磁盘仍位于 `.tmp/platform-vm/`；现有 artifact 只上传其 `evidence/` 子目录，因此失败磁盘未随 CI 证据保留。
+
+本轮增加以下取证行为，初启 1500 秒、重启就绪 600 秒、guest phase 600 秒及原断言均不变：
+
+- 每次重启前保存 `before-reboot-N.tar`，并只读采集 fstab、lsblk/blkid、标签链接、失败 unit、挂载/udev 服务状态和当前 boot journal 至 `before-reboot-N-boot.log`。这只是重启前快照，不冒充下一次失败启动的 journal。
+- 每份 tar 配套 SSH stderr 和 JSON 返回码/异常回执；非零或超时归档不能视为有效 tar。就绪超时另记命令、原期限和最后一次 SSH 错误。末尾取证失败不再覆盖已发生的生命周期异常；成功生命周期之后的末尾归档超时仍按原行为失败。
+- 失败时先沿用 `terminate → wait(20s) → 必要时 kill/wait → close serial`，再把 `disk.qcow2` 和已校验的 `base.qcow2` 移入 `evidence/failed-guest/`。仅用 `qemu-img rebase -u` 将 backing 路径改为同目录的 `base.qcow2`，不改 guest 文件系统内容。`preservation.json` 与 `rebase.log` 记录结果；即使 rebase 失败也保留可取得的原始文件，不用取证失败替代原门禁失败。
+- 正常完成时仍执行原 VM 停止流程，磁盘留在原工作目录，不增加磁盘 artifact。现有 workflow 的 `if: always()` 和 14 天 artifact 保留配置未改；失败磁盘现落在既有上传目录内。上传体积会增加，实际 CI 上传和下载尚未验证。宿主被强制终止、磁盘空间/文件系统错误仍可能阻止取证。
+
+验证：`python -B -m unittest discover -s tests -p 'test_platform_vm*.py' -v` 共 17 项零跳过通过，其中 11 项既有模式契约、5 项经真实 `main/finally` 路径的故障注入，以及 1 项真实 qcow2 搬移测试。修复前定向用例复现原异常被覆盖、缺少重启前归档和失败磁盘；修复后验证初启与第二次重启超时仍失败、原期限不变、强制终止分支和正常清理保持、rebase 失败仍保留磁盘。真实磁盘测试使用本地已有 QEMU 工具，分别写入 base 和 overlay，搬移整个证据目录后通过 `qemu-img check/compare`，并核对 base 摘要不变。Python 语法及 diff 空白检查通过。
+
+完整目标场景未执行：当前宿主为 Windows x64，无可用 WSL；虽然忽略目录内已有 Windows QEMU 工具，但缺少 `cloud-localds` 和入口固定使用的 `/usr/share/qemu-efi-aarch64/QEMU_EFI.fd`，不能原样运行 Linux/原生 ARM CI 场景。本轮没有为绕开此阻塞改造宿主、下载镜像或触发远端 CI。具备原运行环境后，仍使用原入口：
+
+```bash
+python3 tests/platform-vm.py --platform ubuntu2604 --arch arm64 --resource-profile adaptive
+```
+
+离线检查先核对 `preservation.json`：仅当 `relative_backing_ready=true` 且两份磁盘齐全时，直接以只读工具打开 `failed-guest/disk.qcow2`，两份文件须保持同目录。若 rebase 失败，保留原件，在副本上重新绑定同一份 base 后再检查；不得通过修复文件系统来改写原证据。磁盘包含隔离 guest 的临时主机密钥；宿主的 SSH 客户端私钥、seed 和 user-data 不额外上传。磁盘保留不能保证未持久化 journal 可恢复，也不证明 BOOT/UEFI 故障已定位或修复。
+
 <a id="external-sysctl-032-ci"></a>
 
 ## 0.3.2-rc.1 准确提交工程与平台验证（2026-12-07）
