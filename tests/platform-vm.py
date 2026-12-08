@@ -117,7 +117,12 @@ def preserve_failed_guest(work, evidence, error):
                 (work / name).rename(target / name)
             except OSError as caught:
                 status['errors'].append(name + ': ' + str(caught))
-                # overlay 未移动时保留原 backing 路径，不能把可读磁盘链拆开。
+                # base 搬移失败时撤回 overlay，保留原绝对 backing 链。
+                if name == 'base.qcow2':
+                    try:
+                        (target / 'disk.qcow2').rename(work / 'disk.qcow2')
+                    except OSError as restore_error:
+                        status['errors'].append('return overlay: ' + str(restore_error))
                 break
         # 只改 backing 路径元数据，内容仍指向同一份已校验 base；不做修复/挂载。
         status['relative_backing_ready'] = False
@@ -372,7 +377,6 @@ touch /root/dvt-cloud-ready''']]
             phase('after-rollback-reboot')
             result_label = ('external sysctl takeover lifecycle, two real guest reboots'
                             if args.sysctl_takeover else 'native lifecycle, two real guest reboots')
-        (evidence / 'COMPLETED').write_text('PASS ' + result_label + '\n')
     except BaseException as error:
         failure = error
         raise
@@ -396,6 +400,7 @@ touch /root/dvt-cloud-ready''']]
             serial.close()
             if failure is not None:
                 preserve_failed_guest(work, evidence, failure)
+    (evidence / 'COMPLETED').write_text('PASS ' + result_label + '\n')
     print('PASS', args.platform, args.arch, result_label, flush=True)
 
 

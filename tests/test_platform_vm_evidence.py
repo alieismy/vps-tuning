@@ -190,6 +190,7 @@ class PlatformVMEvidence(unittest.TestCase):
     def test_final_archive_timeout_after_success_still_fails_and_stops_vm(self):
         work, events, error = self.exercise(archive_timeout=True)
         self.assertIsInstance(error, subprocess.TimeoutExpired)
+        self.assertFalse((work / 'evidence/COMPLETED').exists())
         self.assertTrue((work / 'evidence/failed-guest/disk.qcow2').exists())
         self.assertEqual(events.count('stopped'), 1)
 
@@ -216,6 +217,30 @@ class PlatformVMEvidence(unittest.TestCase):
             status = json.loads((evidence / 'failed-guest/preservation.json').read_text())
             self.assertFalse(status['relative_backing_ready'])
             self.assertIn('injected overlay move failure', status['errors'][0])
+
+    def test_base_move_failure_returns_overlay_to_original_backing_chain(self):
+        with tempfile.TemporaryDirectory() as directory:
+            work = Path(directory)
+            evidence = work / 'evidence'
+            evidence.mkdir()
+            (work / 'disk.qcow2').write_bytes(b'overlay')
+            (work / 'base.qcow2').write_bytes(b'base')
+            rename = Path.rename
+
+            def fail_base(path, target):
+                if path.name == 'base.qcow2':
+                    raise OSError('injected base move failure')
+                return rename(path, target)
+
+            with patch.object(Path, 'rename', fail_base), patch.object(VM, 'run') as run:
+                VM.preserve_failed_guest(work, evidence, TimeoutError('original failure'))
+            self.assertEqual((work / 'disk.qcow2').read_bytes(), b'overlay')
+            self.assertEqual((work / 'base.qcow2').read_bytes(), b'base')
+            self.assertFalse((evidence / 'failed-guest/disk.qcow2').exists())
+            run.assert_not_called()
+            status = json.loads((evidence / 'failed-guest/preservation.json').read_text())
+            self.assertFalse(status['relative_backing_ready'])
+            self.assertIn('injected base move failure', status['errors'][0])
 
     @unittest.skipUnless(shutil.which('qemu-img') and shutil.which('qemu-io'),
                          'requires qemu-img and qemu-io for real qcow2 relocation')
