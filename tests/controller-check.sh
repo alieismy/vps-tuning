@@ -490,6 +490,11 @@ ACTION=htb
 resolve_companion_assets
 [ "$HTB_WRAPPER_PATH" = "${repo_root}/dvt-htb.sh" ] || fail 'local HTB wrapper was not resolved'
 [ "$HTB_BUNDLE_DIR" = "${repo_root}/experiments/htb-aggregate" ] || fail 'local HTB bundle was not resolved'
+[ "$PROFILE_SHA256" = "$fixture_hash" ] || fail 'companion verification overwrote the profile digest'
+ACTION=migrate
+resolve_companion_assets
+[ "$MIGRATION_PATH" = "${repo_root}/dvt-migrate.sh" ] || fail 'local migration companion was not resolved'
+[ "$PROFILE_SHA256" = "$fixture_hash" ] || fail 'migration plan would display the companion digest as the profile digest'
 
 printf '%s  %s\n%s  %s\n' "$fixture_hash" profile.sh "$fixture_hash" profile.sh >"$manifest"
 if verify_manifest_entry "$manifest" "$fixture" profile.sh; then

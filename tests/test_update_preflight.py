@@ -32,7 +32,7 @@ def state_fixture(schema=4, version='0.1.0-rc.17', profile='debian13-1c1g', port
                 qdisc={'file': '/fixture/qdisc.json', 'sha256': 'a' * 64},
                 swap={}, managed_files=[], timestamps={},
                 provider_sysctl_transfer=dict(required=False, source_path='/etc/sysctl.conf',
-                    backup_path='/var/lib/proxy-vps-tuning/provider-sysctl.conf.original',
+                    backup_path='./provider-sysctl.conf.original',
                     original_sha256=None, backup_sha256=None, transferred_sha256=None,
                     original_uid=None, original_gid=None, original_mode=None,
                     keys=[], state='NOT_REQUIRED'))
@@ -76,6 +76,7 @@ stat() { case "$2" in '%u') printf '%s\n' "${fixture_uid:-0}";; '%a') printf '60
         source = (ROOT / (profile + '-vps-tuning.sh')).read_text(encoding='utf-8')
         return 'fixture_path="$PATH"\n' + definitions(source) + '\n' + self.platform_stubs() + r'''
 STATE_FILE='state.json'
+STATE_DIR='.'
 SYSCTL_FILE='absent-sysctl'
 JOURNAL_FILE='absent-journal'
 FQ_HELPER='absent-fq-helper'
@@ -123,13 +124,60 @@ run_network_benchmark() { die 98 UNEXPECTED_OTHER_ACTION; }
                 self.assertEqual(result.returncode, 0, result.stderr.decode())
                 self.assertIn('只读 update-preflight', result.stdout.decode())
 
+    def test_legacy_schema3_known_versions_are_readonly_and_unknown_versions_rejected(self):
+        # 本地实际旧 tag 核对的 schema-3 正例；rc.2–rc.7 未在本次取证中 fetch。
+        for version in ('0.1.0-rc.1', '0.1.0-rc.8', '0.1.0-rc.9', '0.1.0-rc.10', '0.1.0-rc.11'):
+            with self.subTest(version=version, accepted=True):
+                result = self.run_profile(state_fixture(schema=3, version=version), update=1)
+                self.assertEqual(result.returncode, 0, result.stderr.decode())
+                self.assertIn('只读 update-preflight', result.stdout.decode())
+                ordinary = self.run_profile(state_fixture(schema=3, version=version), action='validate-state', update=0)
+                self.assertEqual(ordinary.returncode, 4)
+        for version in ('0.1.0-rc.12', '0.1.0-rc.20', '0.3.1', TARGET_VERSION, '9.9.9-rc.1'):
+            with self.subTest(version=version, accepted=False):
+                result = self.run_profile(state_fixture(schema=3, version=version), update=1)
+                self.assertEqual(result.returncode, 4, result.stdout.decode() + result.stderr.decode())
+
     def test_normal_mode_keeps_version_boundary_and_names_the_versions(self):
         result = self.run_profile(state_fixture(), action='validate-state', update=0)
         self.assertEqual(result.returncode, 4)
         self.assertIn('0.1.0-rc.17', result.stderr.decode())
         self.assertIn(TARGET_VERSION, result.stderr.decode())
-        result = self.run_profile(state_fixture(version=TARGET_VERSION), action='validate-state', update=0)
+        current = state_fixture(version=TARGET_VERSION)
+        current['external_sysctl_takeover'] = None
+        result = self.run_profile(current, action='validate-state', update=0)
         self.assertEqual(result.returncode, 0, result.stderr.decode())
+
+    def test_current_version_requires_extension_and_old_stable_is_read_only(self):
+        current = state_fixture(version=TARGET_VERSION)
+        result = self.run_profile(current, action='validate-state', update=0)
+        self.assertEqual(result.returncode, 4)
+        for value in (False, 1, {}, {'format_version': 2}):
+            current['external_sysctl_takeover'] = value
+            result = self.run_profile(current, action='validate-state', update=0)
+            self.assertEqual(result.returncode, 4)
+        old = state_fixture(version='0.3.1')
+        self.assertEqual(self.run_profile(old).returncode, 0)
+        self.assertEqual(self.run_profile(old, action='validate-state', update=0).returncode, 4)
+
+    def test_duplicate_null_cannot_hide_takeover_responsibility(self):
+        current = state_fixture(version=TARGET_VERSION)
+        current['external_sysctl_takeover'] = None
+        text = json.dumps(current)
+        for key in ('external_sysctl_takeover', r'\u0065xternal_sysctl_takeover'):
+            duplicate = text.replace('"external_sysctl_takeover": null',
+                '"' + key + '": {"format_version": 1}, "external_sysctl_takeover": null')
+            result = self.run_profile(duplicate, action='validate-state', update=0)
+            self.assertEqual(result.returncode, 4, result.stderr.decode())
+
+    def test_null_extension_cannot_discard_an_existing_external_backup(self):
+        current = state_fixture(version=TARGET_VERSION)
+        current['external_sysctl_takeover'] = None
+        current['provider_sysctl_transfer']['backup_path'] = './provider-sysctl.conf.original'
+        self.write('external-sysctl.original', 'retained recovery evidence')
+        result = self.run_profile(current, action='validate-state', update=0, tail="STATE_DIR='.'")
+        self.assertEqual(result.returncode, 4, result.stderr.decode())
+        self.assertEqual((self.work / 'external-sysctl.original').read_text(), 'retained recovery evidence')
 
     def test_rc2_through_rc5_sources_are_read_only_preflight_compatible(self):
         for version in ('0.2.0-rc.2', '0.2.0-rc.3', '0.2.0-rc.4', '0.2.0-rc.5'):

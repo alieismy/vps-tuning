@@ -6,12 +6,14 @@ cd /root/dvt-bundle
 
 evidence=/root/dvt-evidence
 state=/var/lib/proxy-vps-tuning/state.json
+target_version="$(sed -n "s/^CONTROLLER_VERSION='\([^']*\)'$/\1/p" debian-vps-tuning.sh)"
+[ -n "$target_version" ]
 mkdir -p "$evidence"
 # shellcheck disable=SC1091
 . /etc/os-release
 case "$ID:$VERSION_ID" in ubuntu:24.04 | ubuntu:26.04) ;; *) exit 2 ;; esac
 source_version="$(cat /root/dvt-source/VERSION)"
-case "$source_version" in 0.3.0-rc.2 | 0.3.0 | 0.3.1-rc.1) ;; *) exit 2 ;; esac
+case "$source_version" in 0.3.0-rc.2 | 0.3.0 | 0.3.1-rc.1 | 0.3.1) ;; *) exit 2 ;; esac
 # 显式缓冲用于证明退出/新装保留配置意图；没有公网测速。
 port=2000
 rtt=100
@@ -147,6 +149,10 @@ case "$1" in
     buffer="$(jq -r '.network.buffer_max_bytes' "$evidence/source-state.json")"
     env BUFFER_TARGET_RTT_MS="$rtt" BUF_MAX="$buffer" ENABLE_SWAP=0 dvt apply --port "$port"
     dvt verify
+    jq -e --arg version "$target_version" '
+      .schema_version==4 and .script_version==$version and
+      has("external_sysctl_takeover") and .external_sysctl_takeover==null
+    ' "$state" >/dev/null
     cp "$state" "$evidence/target-state.json"
     python3 - <<'PY'
 import json, pathlib
@@ -161,9 +167,10 @@ PY
     test "$(cat /proc/sys/kernel/random/boot_id)" != "$(cat "$evidence/target-boot-before")"
     cat /proc/sys/kernel/random/boot_id >"$evidence/target-boot-after"
     dvt verify
-    target_version="$(sed -n "s/^CONTROLLER_VERSION='\([^']*\)'$/\1/p" debian-vps-tuning.sh)"
     jq -e --arg version "$target_version" --slurpfile source "$evidence/source-state.json" '
-      .script_version==$version and .state=="VERIFIED" and
+      .schema_version==4 and .script_version==$version and
+      has("external_sysctl_takeover") and .external_sysctl_takeover==null and
+      .state=="VERIFIED" and
       .profile.id==$source[0].profile.id and .profile.os_id==$source[0].profile.os_id and
       .profile.os_version==$source[0].profile.os_version and
       .network==$source[0].network and .swap.created_by_script==false

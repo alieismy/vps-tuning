@@ -135,6 +135,9 @@ case "$1" in
     dvt verify
     cp "$state" "$evidence/target-state.json"
     cp "$checkpoint/migration.json" "$evidence/complete.json"
+    target_version="$(sed -n "s/^CONTROLLER_VERSION='\([^']*\)'$/\1/p" debian-vps-tuning.sh)"
+    jq -e --arg version "$target_version" '.script_version==$version and
+      has("external_sysctl_takeover") and .external_sysctl_takeover==null' "$state" >/dev/null
     jq -e --slurpfile source "$evidence/source-state.json" '
       .network.port_speed_mbps==$source[0].network.port_speed_mbps and
       .network.target_rtt_ms==$source[0].network.target_rtt_ms and

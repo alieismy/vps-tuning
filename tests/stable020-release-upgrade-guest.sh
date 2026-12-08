@@ -6,6 +6,8 @@ cd /root/dvt-bundle
 
 evidence=/root/dvt-evidence
 state=/var/lib/proxy-vps-tuning/state.json
+target_version="$(sed -n "s/^CONTROLLER_VERSION='\([^']*\)'$/\1/p" debian-vps-tuning.sh)"
+[[ "$target_version" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-rc\.[0-9]+)?$ ]]
 mkdir -p "$evidence"
 
 capture_failure() {
@@ -259,8 +261,8 @@ case "$1" in
     cp "$state" "$evidence/target-state.json"
     cp /var/lib/proxy-vps-tuning/qdisc-original.json "$evidence/target-original-qdisc.json"
     snapshot target-applied
-    python3 - <<'PY'
-import json,pathlib
+    python3 - "$target_version" <<'PY'
+import json,pathlib,sys
 p=pathlib.Path('/root/dvt-evidence')
 source=json.loads((p/'source-state.json').read_text())
 target=json.loads((p/'target-state.json').read_text())
@@ -268,7 +270,7 @@ baseline=json.loads((p/'target-before.sysctl.json').read_text())
 assert {k:' '.join(v.split()) for k,v in target['original_sysctls'].items()}==baseline
 assert target['network']==source['network']
 assert target['profile']['id']==source['profile']['id']=='debian13-adaptive'
-assert target['script_version']=='0.3.1' and target['state']=='VERIFIED'
+assert target['script_version']==sys.argv[1] and target['state']=='VERIFIED'
 assert target['swap']['created_by_script']==False
 PY
     cat /proc/sys/kernel/random/boot_id >"$evidence/target-boot-before"
@@ -283,7 +285,7 @@ PY
     snapshot target-reboot-verified
     # 第二次重启核验通过后才切全局入口，不再次apply。
     bash install.sh --source-dir /root/dvt-bundle --no-launch
-    test "$(dvt --version)" = 'controller=0.3.1 release=v0.3.1'
+    test "$(dvt --version)" = "controller=${target_version} release=v${target_version}"
     dvt verify
     dvt rollback
     assert_clean "$evidence/target-state.json"

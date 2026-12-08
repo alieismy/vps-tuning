@@ -2,6 +2,296 @@
 
 当前正式版 `v0.3.1` 的准确工程、代表主机灰度与公开发布证据见下方记录。[v0.3.1-rc.1](releases/v0.3.1-rc.1.md#验证状态) 和 [v0.3.0](#stable-030-public-release) 的历史证据继续绑定各自版本，不互相替代。
 
+<a id="release-032-final-candidate"></a>
+## 0.3.2-rc.1 最终候选门禁闭合（2026-12-08）
+
+代码冻结提交 `2c3c03defbadf07f051961e6bc9ec2122a8dc096` 的[工程 push](https://github.com/alieismy/vps-tuning/actions/runs/48106867296)和[工程 PR](https://github.com/alieismy/vps-tuning/actions/runs/48106890709)均成功，各自原始日志确认 178 项 Linux root 专项测试、零跳过（22/21/25/69/41）。固定 ShellCheck、生成一致性、安装器及原生 HTB 门禁同时通过。
+
+[最终平台矩阵](https://github.com/alieismy/vps-tuning/actions/runs/48106867092)首轮 25/25 成功，另 3 个定向模式作业按原条件跳过，无失败或取消。25 份完整 artifact 的大小、SHA-256、ZIP CRC、顶层成功标记、最终归档返回 0 及可读取 guest tar 均已核验。最后一个 Debian 13 amd64 作业主要耗时在依赖安装（约 31 分钟），其 guest 生命周期约 81 秒通过；未延长任何门禁。
+
+| Ubuntu 26.04 ARM 场景 | 完整原件 | 独立语义核验 |
+|---|---|---|
+| adaptive 普通生命周期 | `16192203102`，234939 字节，SHA-256 `aa7634788fe9cce6041c81be245ada96fcbb646f173ed5bc316286a7c5175cc5` | 安装、apply、幂等、重配置、verify 和 rollback 全通过；两次真实重启、三个连续 boot ID；重启前及最终归档均返回 0，串口未见设备超时或 emergency。 |
+| 固定 `0.3.0-rc.2` 恢复退出后新装 | `16189542797`，277594 字节，SHA-256 `bb414750f46acd04be6d5b77ba8515c101ab70f0ffecf70a64232e67861359c3` | 全部 source/target 阶段及原恢复断言通过；四次真实重启、五个连续 boot ID；四份重启前归档和最终归档均返回 0。 |
+
+最终制品在指定 VPS 的隔离 attempt 6 同时通过：37 项输入逐字节核对，正常接管、三次真实 guest 重启、重配置 SIGKILL 137、竞争配置拒绝、recover/verify/rollback，以及 17 项原运行值、队列和非受管值恢复核验。归档为 212275 字节，SHA-256 `e12df248a27be04436fcd919e9e21d3d858ac885eba8cbbe47b88fbc27b5ae66`。临时 swap 已移除，原 QEMU 已退出，宿主服务状态和主 PID 前后一致。中间 attempt 5 仅绑定 `aace557a`，不替代此结果。
+
+最终 SHA256SUMS 为 `37d22fde8aba8169bd5d4b1c69a3224730f2d47349ac7f6c54397c05e1b29f67`，installer 为 `b4f268c5cec89147b1cecf554c30e631447103cbae44d35d690d0271fd843c73`，共 27 项发行资产。临时 perf/GDB workflow 与脚本已移除。后续发布记录仅修改文档，须核对运行资产及全部非文档源码与该冻结提交一致；历史失败、诊断插桩成功和取消不归入本次首轮 25/25。SETM 源码缺陷已修正，但现有采样没有证明历史全部启动迟滞的唯一根因，不能从本次通过扩大为所有宿主负载下的保证。
+
+本节是发布前候选验收记录；合并、tag、公开资产下载与固定 tag 安装回验分别记录，不由此预写为已完成。
+
+<a id="release-032-retry-boundaries"></a>
+## 发布前重试与加载路径边界核验（2026-12-08）
+
+在 `e7a458a` 清理临时诊断入口后，核实 PR #59 的新增反馈。实际故障注入复现最终 SSH 归档返回 255 时仍写成功标记；现将非零状态作为可传播错误，原生命周期已有失败时仍保留原错误，成功生命周期的归档失败则保留磁盘并失败。新反例先失败后通过，21 项平台测试通过（本地真实 qcow2 一项跳过）；双文件 jq 断言改为同时要求两份单位列表正确，25 项恢复测试通过（本地 Linux 专项一项跳过）。
+
+四项运行边界已先复现后修复：父状态 DEGRADED、接管子状态 PREPARED 时拒绝覆盖后来变化的运行基线；已登记空 swap 删除后的目录同步失败重试仍须同步；已恢复文件的快捷清理须确认 fq 服务已停止，明确接受已卸载且 inactive 的合法结果、拒绝未知查询错误；Ubuntu 24.04 原装基线的另一个后加载文件名不再因 canonical 路径相同被跳过。新增运行反例 4 项和既有快捷恢复回归 2 项通过；完整配置冲突扫描类 9 项通过（Windows 跳过 2 项原生符号链接测试，待 Linux CI）。
+
+10 个 profile 与安装器重新生成、冻结；SHA256SUMS 为 `aace557a514e312075ada2386e29869179db1f7f687fb8b97d4459325b243a5f`，installer 为 `8c1a01331ad9d9ec6f39229c7e39d0c77bbda6a95c263ff57aaa208c19042fd7`，生成一致性与 diff 检查通过。新制品的完整工程、平台及指定 VPS 恢复仍待执行。下方清单 `9f3ac5d` 的成功只证明其自身字节，不能代替新制品。原 ARM 无插桩复验继续保存启动证据，暂不据此合并或发布。
+
+`e002005` 工程 run `48104951627` 检出集成回归：扫描所有 canonical 别名使普通同源冲突重复报告，原静态门禁 `canonical sysctl alias was reported more than once` 失败。未修改该断言；修复收窄为仅在固定 procps 基线合法豁免后清除其 seen 标记，普通冲突继续按原规则去重。10 项 scanner 测试通过（Windows 两项原生符号链接跳过），新增对照明确要求普通 canonical 别名只报告一次；原静态 fixture 原样重执行通过。重新生成后的最终清单为 `37d22fde8aba8169bd5d4b1c69a3224730f2d47349ac7f6c54397c05e1b29f67`，installer 为 `b4f268c5cec89147b1cecf554c30e631447103cbae44d35d690d0271fd843c73`。`aace557a` 的执行结果保留原绑定，不作为此最终制品通过。
+
+<a id="release-032-setm-validation"></a>
+## Ubuntu ARM 模拟器 SETM 缺陷与兼容回归候选（2026-12-08）
+
+`9fa2e93` 平台 run `48070622034` 最终 24/25：固定旧版 Ubuntu 26.04 ARM 场景通过，但普通新装仍在初始 1500 秒超时，未执行项目 apply。新原件 `16174845743` 的小日志通过 ZIP CRC 读取，确认实际 `max,pauth=off`、2 vCPU/1536 MiB；CRNG 在 0 秒初始化，但 root sysusers 在 BOOT/UEFI 期限之后才完成，udevd 随后才开始。PAuth 修正有启动开销依据，尚不足以单独关闭启动门禁。完整新失败原件摘要核验仍在下载，未冒充已完成。
+
+进一步核对 CI 实装 `1:8.2.2+ds-0ubuntu1.20` 的 Ubuntu 官方源码：orig SHA-256 `5e692dd20950a819ff6550cd3974e00319a93f47c0a15f808c58df1a9e4d2478`，debian patch tar `482280f654165f8738c7d259bffb184309735bd48a39af5cfff132f3510752e3`，均匹配固定 .dsc。137 个发行补丁未修改 ARM helper，实际 SETM 仍传入完整 setsize。上游 [稳定修复 0c826be9](https://github.com/qemu/qemu/commit/0c826be9969433abb6045240d17eb031c755bf24) 将其改为 stagesetsize，避免中断后不对齐重入导致无符号下溢。已确认源包缺陷，尚未证明它是本次启动失败的全部原因。
+
+新的限定构建入口保留同一 Ubuntu 源包及全部发行补丁，只加入该一行上游修复；源码、patch、二进制摘要和构建日志随原 artifact 保存。只供两个 Ubuntu 26.04 ARM CI 场景使用，不安装至宿主，不改变客体镜像、CPU/内存、启动或生命周期期限与断言。首次原生 ARM 构建在 run `48078682078` 完成编译（约 132 秒），全部来源、137 补丁和一行改动回执通过；构建后的 `-nic help` 因 ARM 无默认 machine 返回 1，未启动 guest。已加 `-machine none` 修正这个独立能力探针，仍要求命令成功及 user 后端存在。修正入口的完整生命周期待新 CI；原件 `16176851746` 保留该失败过程。
+
+`40a10c4` 工程 push `48075377395` 完整通过；PR 工程 `48075395012` 的原生 HTB 样本因 receiver-duration/window 超差失败，未改阈值。平台发现 Ubuntu 24.04 的六个既有路径被新别名扫描拒绝；官方 procps 源包确认原装 `10-bufferbloat.conf` 使用前导 `-`。已按[兼容修正规则](external-sysctl-takeover-design.md#24-无接管路径的-ubuntu-2404-兼容回归修正)保留该固定、包记录匹配的只读默认值；真实 fixture 先红后绿，engine 66 项通过（Windows 8 项跳过），最后入口调整后 report 7 项通过（1 项跳过）。未知或改动配置仍拒绝。
+
+后续 `2a11055` 的两个 ARM 构建通过，实际 QEMU 在启动前报告 `failed to find romfile "efi-virtio.rom"`。源码确认 build/qemu-bundle 在 relocatable 开关之前重定向数据目录。现将真实 ELF 复制到独立 bin 目录运行，保留系统数据目录，新增不执行 guest CPU/OS 的 `-S` 加 QMP 设备实现探针，要求实际 CPU/EFI/virtio NIC 组合成功并正常退出；完整 guest 门禁不变。
+
+最终运行资产在指定 VPS 的独立 attempt 4 已通过：正常接管和两次重启、重配置 SIGKILL（137）、竞争配置拒绝、recover/verify/rollback 与第三次重启，17 项原值全部恢复。成功原件 212860 字节，SHA-256 `390feaf56a26d6b3efe393128001972a1af28be23df218467c4479af71c6de69`；37 项输入逐字节绑定清单 `9f3ac5d9825067a351e02dda7240dc5df906353f3f30e6489b4e0993ad57de48`，临时 swap 已移除，宿主原服务状态和 PID 不变。该结果不代替 Ubuntu ARM CI。
+
+PAuth 候选失败原件 `16174845743` 已在指定主机完整保全：935164695 字节，SHA-256 `8874def03c1fa0a31cd64091f50791d19a32279c3de00b46a44a4fb01602024b` 与 GitHub 一致，base/overlay 均通过 qemu-img check；先前 Windows 慢速下载部分保留但不计完整证据。被最终提交替代的中间 CI 已取消，已有失败和成功原件保留，取消不计通过。
+
+`643fe13` 的工程 push `48082671299` 与 PR `48082684655` 全部通过，各运行 171 项 Linux root 专项测试，零跳过。平台 `48082671344` 的 Ubuntu 26.04 ARM 普通生命周期通过初始准备、apply、两次真实重启和 rollback；原件 `16179497034` 为 234868 字节，SHA-256 `20cf9096373acdfeb9e0e02ee334ff1f8be1fb20e4417fcb3a86e45539269511`，三个 boot ID、17 项恢复值和成功标记已核对。
+
+同批固定旧版 ARM 路径仍在初始 1500 秒就绪超时，未执行项目 payload。失败原件 `16180099184` 为 935229478 字节，SHA-256 `7176cd2a512698ae4b0b758b3cc40d38f2f02e864736296f8a929e5a2527d7c9`，完整归档及 base/overlay 已保全并通过 qemu-img check。两者来源、137 补丁和 SETM 修后 helper 摘要相同；实际 ELF 摘要不同，未声称二进制逐字节相同。失败在约 57 秒切根后多个基础服务未完成，147 秒左右即达到 BOOT/UEFI 期限；不能把 SETM 修复或单个普通场景成功写成启动根因闭合。
+
+此批另有六个 AMD 作业长时间停在依赖安装；已读日志的 Debian 12 作业从 Ubuntu EC2 镜像下载 54.2 MB 用了约 31 分钟，尚未启动 guest。ARM 失败证据完成保全后取消剩余作业；批次为 18 个成功、1 个失败、6 个取消，另 3 个非矩阵作业跳过，取消不计通过。
+
+新失败盘离线 journal 进一步确认 journald、modules-load 和 tmp.mount 在根 udevd 开始前已经超时；tmp.mount 的服务核算为 34.003 秒 CPU / 42.994 秒墙钟。大量日志延迟补收，不能把 journal 接收时间当实际切根或服务启动时间。该证据支持追踪根早期执行开销，尚不能确定发生在 exec 准备、目标进程或 QEMU 哪个路径。
+
+补全此前未结束的 A76 加 RNG 诊断：使用原失败 raw 盘的新副本、2 vCPU/1536 MiB、原 1500 秒上限，root udevd 在 186.890 秒 ready，但 BOOT/UEFI 仍在约 244 秒触发原设备期限并进入 emergency。故未采用该 CPU 候选。失败后保存 journal、请求 sync/poweroff，关闭未结束的诊断 QEMU，临时 swap 移除且宿主服务身份未变。证据归档 50419 字节，SHA-256 `1ebd17a4a12be151f716825310df3651c6442334938bcc0a77ecbdad33253e79`；它是失败诊断，不是生命周期通过。VPS 的 TCG 默认代码缓存约 117 MiB，而原生 ARM CI 的默认容量由其宿主内存决定；不能从 VPS 的 4 次 TB flush 推定 CI 同因。
+
+临时原生 ARM 诊断 run `48093448073` 的构建及 QMP 读取成功，但 perf 6.8.12 的 `cpu-clock` 返回 `PMU Hardware doesn't support sampling/overflow-interrupts`，记录退出 255、数据文件为空，未取得 CPU 样本。早期证据原件 `16180844547` 为 739974 字节，SHA-256 `b30450aabb3d4e78f8faf59da2753b2e972baf814ec3c64b10b7b78625cf963f`，已核对摘要与 ZIP CRC。原 guest 入口随后完成旧来源恢复、新目标安装及回滚，四次真实 guest 重启、退出码 0；最终原件 `16185350196` 为 1022458 字节，SHA-256 `932114b8f2c5b5b75adcae0b0225be5f4f792b6f6046e7287541355acc91f968`，摘要与 ZIP CRC 通过。此时仍有 perfmap/QMP 插桩，因此生命周期成功与采样失败分别记录，不计完整矩阵门禁。
+
+后续 run `48095043790` 在原生 ARM 上取得 29 次 GDB 栈快照，全部退出 0，累计 attach 约 8.668 秒；早期原件 `16184173000` 为 281033807 字节，SHA-256 `b50a44a4596a105943ca3ac59c821a212aa51eddb0cff2a8b3edd49bc4211b4c`，完整归档在指定测试主机保存，摘要与 ZIP CRC 通过。该次冷启动成功并进入 source-apply，未复现失败。58 个 vCPU 停点包含等待、翻译、TB 查找、MMU/TLB 与 perfmap 写入，没有证据将其解释为 SETM 热循环；低频停点也不能换算 CPU 占比。QMP 记录约 1 GiB 缓存、4 次 TB flush；成功样本中的 flush 次数不能证明失败原因，也不支持直接扩大缓存。宿主快照未见内存紧缺或 cgroup CPU 节流。
+
+两次带插桩启动均成功后，仅对 `643fe13` 原平台 run `48082671344` 的失败/取消作业执行一次有界、无插桩复验（attempt 2），复用其 18 个已成功场景。客体输入、CPU/内存、1500 秒初启、600 秒重启及阶段期限和断言不变；原失败及取消证据保留。若相同失败再次出现，不继续等价重跑；发布只依据原门禁终态及逐场景原件核验。
+
+兼容修正后的 SHA256SUMS 为 `9f3ac5d9825067a351e02dda7240dc5df906353f3f30e6489b4e0993ad57de48`，installer 为 `9ef633666c2406d3ae4511d56a92a3868ae5eaaf2a72cea5e89a56947974ddd1`。工程已通过，平台门禁仍未关闭，未合并、tag 或发布。
+
+<a id="release-032-final-recovery-validation"></a>
+## 0.3.2-rc.1 恢复边界修复与重新冻结（2026-12-08）
+
+启动修正 `9fa2e93` 的工程 push/PR 检查已通过；该提交的平台矩阵仍在运行。随后核实 PR 反馈，修复 PREPARED 基线变化时的写回、未登记 swap inode 的错误归属、已登记空 swap 的清理、快捷恢复的服务完成确认、旧 VERIFIED 恢复后同步失败的重试，以及 restore 临时文件已经消失时的目录同步。拒绝清理后不得继续 forced purge。父目录默认 ACL 在计划阶段拒绝；常规 preflight、接管与旧状态退出检查均识别命中受管键的 slash/glob 声明，非受管定义继续保留。
+
+交互确认遇到 EOF 不接受残留的 y/yes，取消接管选择保留原 preflight 失败码。取证搬移失败时恢复原 backing 链；COMPLETED 仅在最终归档与关机成功后写入。否定断言改为显式失败，未放宽原条件。实机拒绝探针允许预期的 RECONFIGURING→DEGRADED 与更新时间变化，逐字段禁止其他状态变化；系统文件和运行值仍须保持。
+
+本地验证：engine 61 项通过（Windows 跳过 7 项 Linux 能力检查），migration 21 项通过（Windows 跳过 6），lifecycle 36 项全通过后追加 forced-purge 反例先红后绿，最终共 37 项；controller 22 项、平台取证 20 项均通过。profile recovery 25 项通过（Windows 跳过 1）。新增 Linux ACL 用例、最终统一源码与完整生命周期由新 CI 验证，不能用 Windows 结果替代。
+
+新的 SHA256SUMS 摘要为 `b938562426978ec81e1b7ff3793f7a24311f77f4843c3195ea1cc1b26c58a702`，install.sh 为 `03d6cbd2f1fd1df7e20d504c4d4d5204e2d3387ace32952f1579dc2d7a28fed5`。下方 `2749483` 的运行证据仍属于历史冻结点；新字节的完整工程、25 场景、指定 VPS 隔离恢复补测均待完成，当前不构成合并或发布通过。
+
+<a id="release-032-arm-boot-validation"></a>
+
+## Ubuntu 26.04 ARM 启动修正候选（2026-12-08）
+
+从下方失败 artifact `16164306238` 的保留磁盘只读导出 journal：初始 switch-root 于 92.33 秒完成，sysusers 在 94.17–124.25 秒运行，root udevd 在 127.78 秒启动、186.98 秒输出首条命名规则日志、194.38 秒 ready；BOOT/UEFI/串口设备已经在约 184 秒达到系统原期限并使启动进入 emergency。项目 bundle 尚未执行。磁盘和文件系统检查通过；不能把 runner 的 1500 秒等待误认为系统设备自身的 90 秒期限。
+
+指定测试 VPS 上使用独立磁盘副本、早期串口和进程采样作对照，未修改失败原件。单线程 TCG 复现 BOOT/UEFI 超时；具名 A72/A76 CPU 的 initrd 较慢，A76 加 virtio-rng 的观察只到 pre-pivot 就人为停止，因此不足以排除其根阶段启动能力。保留 max、只关闭 SVE/SME 时，udevd 的 125.94–143.70 秒与原 max 对照 126.21–140.98 秒接近，未采用。相同冻结副本仅改 `max,pauth=off` 时，udevd 为 91.49–101.40 秒，BOOT/UEFI 在 132.32/134.49 秒挂载，随后 ssh active、failed unit 为 0。副本 cloud-ready 标记未观察到，故该诊断不能替代原生命周期入口。
+
+候选只对 Ubuntu 26.04 / arm64 / TCG 关闭 PAuth 模拟能力；Ubuntu 24.04 仍用 impdef，其他平台及 KVM 不变。QEMU 的 impdef 仍执行 PAC helper，只替换其哈希；关闭能力后兼容 HINT PAC 指令不调用 helper。该对照支持减少软件认证开销、留出设备就绪余量，但不证明此前每次迟滞都来自单一 helper。保留 max 的其他特性、2 vCPU/1536 MiB、原镜像及全部 1500/600 秒期限、设备期限和断言；此功能矩阵不验证 PAuth 硬件能力或返回地址保护效果。
+
+本地 19 项平台运行器回归零跳过通过，包括真实 qcow2 搬移、启动/重启超时仍失败、成功清理不变，以及 CPU 配置和资源边界；新增用例先在旧配置失败，再在候选配置通过。诊断证据归档 153375 字节，SHA-256 `03c216b3202cfeb8444a056f6e7aa5bfa3aa486bb8b40033939beda66d37e347`，保留于本地忽略目录及指定测试主机。所有诊断 QEMU 已停止、临时 3 GiB swap 已移除，宿主现有服务主 PID 未变。准确候选的工程 CI、原生 ARM 新装与固定旧来源完整生命周期仍待验证；未合并或发布。
+
+<a id="release-032-review-validation"></a>
+
+## 0.3.2-rc.1 发布前核验与修复（2026-12-08）
+
+用户授权合并默认分支 master 并发布本候选；按 Pre-release 处理，保留 v0.3.1 为 Latest。取证修复提交 `e82d2bb` 的[平台矩阵 48019722546](https://github.com/alieismy/vps-tuning/actions/runs/48019722546) 首轮 25/25 通过，包含此前未闭合的 Ubuntu 26.04/arm64/adaptive。
+
+发布准备提交 `4931aae` 启用固定 tag 在线安装，25 项运行资产和清单仍与上述成功提交一致。[工程 push CI](https://github.com/alieismy/vps-tuning/actions/runs/48020931120) 与 [PR CI](https://github.com/alieismy/vps-tuning/actions/runs/48022125735) 通过；[平台矩阵 48020931072](https://github.com/alieismy/vps-tuning/actions/runs/48020931072) 首轮 24/25，Debian 12 ARM 在 apply 阶段触发原 600 秒门槛，唯一一次定向复验后 25/25。没有改变断言或期限；前一成功运行的同阶段约 591 秒，支持执行时长波动的判断，但不证明波动根因已定位。
+
+该失败的 guest 归档返回 0，normal/kill-owner HTB 状态已恢复，expiry 仍为 ACTIVE，未计成功。约 480 MiB 的完整 artifact 已在指定测试主机保留并核对 GitHub 大小与摘要；overlay/base 的 qemu-img check 均通过，相对 backing 就绪、保留回执无错误。最终 26 份不同 ID 原件含失败及复验，成功选集 25 份均有 COMPLETED，准确提交、大小、摘要、原始 guest tar 和上传标识保存在 `.tmp/local/release-032-rc1-20261208/` 的逐项回执中。原失败及历史 BOOT/UEFI 记录不回写为通过。
+
+合并前 [PR #59](https://github.com/alieismy/vps-tuning/pull/59) 新增评审指出恢复同步、确认摘要和测试断言缺口。经源码及失败回归核实，纳入本候选发布前修复：同步失败后的幂等恢复确认、精确转移尺寸边界、特殊 sysctl 文件拒绝、显式服务核验模式绑定、swap/受管文件持久清理，以及隔离测试断言、故障注入交接和磁盘搬移完整性。修复改变了运行资产，故上方成功矩阵不能直接作为修复后制品的通过证明；最终制品已重新生成并冻结，工程和平台结果如下。当前尚未创建 tag 或公开 Release。
+
+最终运行资产冻结于 `2749483e067179bd03c014fb29a76559c6e1512e`。随后 `2861270cd1d61d8205f192c596aebbaaa03f4845` 只修正非 root 测试 fixture 对 root chown 的模拟条件，root Linux 仍执行真实 chown，生产代码、平台入口、超时和断言不变。[最终工程 push](https://github.com/alieismy/vps-tuning/actions/runs/48042861009) 与 [PR 工程检查](https://github.com/alieismy/vps-tuning/actions/runs/48042870961) 均通过：普通套件 401 项运行、47 项按权限等条件跳过；另在 root Linux 运行 22 项 TCP 恢复、21 项迁移、25 项 profile 恢复、54 项接管引擎和 30 项接管生命周期，全部通过且无跳过。安装器、生成一致性、静态检查、原生隔离 HTB 和 ShellCheck 同轮通过。
+
+最终运行资产的[平台矩阵 48042400534](https://github.com/alieismy/vps-tuning/actions/runs/48042400534) attempt 1 为 23/25。Ubuntu 26.04 ARM 新装路径完成 apply 与回滚，固定 `0.3.0-rc.2` 来源路径完成旧版恢复退出后，均在第二次重启触发原 600 秒就绪门禁，串口出现 BOOT/UEFI 标签设备等待失败；旧版来源路径尚未进入新目标 apply，不能算新版本迁移通过。25 份原始 artifact 已核对准确提交、GitHub 大小与 SHA-256；两份失败 ZIP 分别为 946272204 和 950361956 字节，保存在指定测试主机，各自 base/overlay 的 `qemu-img check` 均通过。完整磁盘、串口、重启前 guest tar 和启动诊断继续保留。
+
+attempt 2 仅复验上述两项，最终为 **24/25，工作流仍失败**：新装生命周期通过；固定旧版退出后新装场景在初始启动、尚未传入或执行任何项目 apply 时触发原 1500 秒就绪期限。串口显示内核已识别 vda1/vda13/vda15，切换到根文件系统后 systemd-udevd 启动迟迟未完成，随后 ttyAMA0、BOOT、UEFI 设备等待超时并进入 emergency mode。这支持将本次故障边界定位到镜像/QEMU TCG 的系统启动层，但不证明具体根因，不能作为放行理由。未继续相同条件重跑，也未放宽超时、断言或平台范围。
+
+复验失败 artifact `16164306238` 共 935234619 字节，SHA-256 `2bd5a82d99829b98642527ddc5120923b3bacb9016091458a08b9b20460c5201`，原 ZIP 和完整磁盘已在指定测试主机保存；base/overlay 的 qemu-img 检查均通过。两轮共 27 份不同 ID 原件完成完整性核对，最新选集 24 份有成功 COMPLETED，剩余一份保留失败状态。该启动门禁阻塞 PR #59 合并与本候选公开发布；既有 v0.3.1 Latest 和历史资产不变。
+
+<a id="release-032-final-reconfigure-validation"></a>
+
+## 0.3.2-rc.1 最终制品的 VPS 隔离恢复补测（2026-12-08）
+
+使用用户指定测试 VPS，在 Debian 13/amd64、1 vCPU/1024 MiB 的 QEMU TCG guest 内组合现有 `tests/platform-vm.py --sysctl-takeover` 和 `tests/external-sysctl-reconfigure-guest.sh` 入口。36 项仓库输入与受测 Git blob 逐字节一致，另有一个临时组合脚本；上传后全部 37 项摘要再次核对。最终 SHA256SUMS 摘要仍为 `b2eda7d8eae7460cc079fbeed7f8031779c4dfe781294ec15bc605cf593d3170`。初始就绪 1500 秒、各阶段及重启就绪 600 秒保持不变。
+
+首次组合补测在故障注入前被隔离授权标记检查拒绝，原因是新入口遗漏了旧本地入口的准备步骤；没有执行强杀。失败归档、完整磁盘及退出码 1 保留，宿主临时 swap 已移除。补齐显式隔离标记后，第二次从新 guest 执行原保护检查，正常接管、两次重启及回滚完成；随后真实 SIGKILL 返回 137，竞争配置下 recover 返回 6，运行值、非受管值、qdisc、文件、身份及服务对比不变；后续回读两份 state.json 确认仅 RECONFIGURING→DEGRADED 和 last_update 改变，其他状态字段及恢复责任一致，移除测试竞争文件后 recover/verify/rollback 成功。即时回滚的 17 项 sysctl、非受管值及 qdisc 与原基线相等，额外一次实际重启后 fixture 的恢复与清理检查通过。两层成功标记齐全，整个运行器退出码 0。
+
+成功诊断归档 212175 字节，SHA-256 `a07c7febc3d4e3e5ae1a22cabaeabc696d4ab0e916de09292a1e5c580f254700`；本地回读核对了固定输入、两个不同恢复 boot ID、17 项恢复值和 SIGKILL 退出码。原件及回执位于 `.tmp/local/release-032-rc1-20261208/reconfigure-attempt-2-diagnostics.zip` 和 `reconfigure-audit.json`。宿主 3 GiB 临时 swap 已移除，测试前后现有服务的状态与主 PID 一致；QEMU 依赖保留用于后续隔离测试。没有对宿主执行 DVT apply 或重启，也不据此宣称生产代理业务或 ARM 启动问题已通过。
+
+<a id="platform-032-vps-validation"></a>
+
+## 0.3.2-rc.1 指定 VPS 的完整 ARM guest 场景（2026-12-08）
+
+用户本轮明确授权使用指定真实测试 VPS，并在只读预检发现内存不足后批准 3 GiB 临时 swap、接受测试期间原服务可能变慢。主机地址、root 登录和密钥引用仅记录在私人记忆，不进入仓库。本轮没有把调优程序应用到宿主，没有重启宿主、提交、推送或发布。
+
+**结果：原入口的 Ubuntu 26.04/arm64/adaptive 完整生命周期通过，退出码 0。** 当前宿主为 Debian 13/x86_64、2 vCPU、约 939 MiB RAM；使用 QEMU 10.0.13 的 TCG 跨架构模拟，guest 保持 2 vCPU、1536 MiB、`max,pauth-impdef=on` 和固定 ARM 镜像。它是真实 ARM Linux guest 执行，不是原生 ARM 宿主证据。初启 1500 秒、重启就绪 600 秒、phase 600 秒和原断言均不变，外层沿用 CI 的 45 分钟上限。
+
+执行基线为分支 `codex/sysctl-032-ci`、HEAD `56ce05bed9a5abb7d073acee57196cd233498744` 加[取证修复](#platform-032-boot-evidence)；运行器 SHA-256 为 `7f3fb4f736bd72e1a53bcfb469a4e81bc201c14805c244139e96659108f2db29`。35 个准确源码文件在上传后及测试结束时均核对内容摘要，Linux 文件模式绑定 Git index；运行资产、安装器和候选版本未改。成功源包 SHA-256 为 `2d9f4e0d5952b4eeb61dbc24ab66823f411c93a72aa78fad2d6167a396d050e1`。
+
+| 尝试 | 结果与证据 | 处理 |
+|---|---|---|
+| 1 | QEMU 在 guest 启动前因缺少 `efi-virtio.rom` 退出；失败磁盘和 base 已进入 evidence，relative backing 成功，`qemu-img check` 通过，base 摘要匹配固定镜像 | 补齐宿主最小安装遗漏的 `ipxe-qemu`；保留原件，新目录执行 |
+| 2 | 初启及 apply/verify/2000→10000→2000 重配置通过，随后 HTB 恢复路径权限门禁拒绝；Windows 源码 tar 使用 `0666` 而 Git 记录为 `0644`。guest tar 返回码 0，失败磁盘保留且结构检查通过 | 修正本次测试封装的文件模式，在启动前校验；不放宽权限断言，不修改产品代码；保留原件 |
+| 3 | 初启、完整 apply（含原生 HTB 正常/kill-owner/expiry）、第一次重启、after-reboot、rollback、第二次重启和 after-rollback-reboot 全部通过；约 2481 秒达到 COMPLETED | 正常停止 guest，保留原工作目录磁盘，安全撤销临时 swap |
+
+成功原件已下载并核对 SHA-256：`df3d2c3db8a8a9bf7de30c878de089b1b2417e3d3203f20f55105ad55dc81e75`。离线核对得到三个不同 boot ID，状态版本均为 `0.3.2-rc.1`、架构均为 `aarch64`，端口状态序列为 2000/10000/2000/2000；17 项即时 rollback 值与初始值相等，最终启动后的恢复符合既有 Ubuntu 26.04 契约，其中 tcp_rmem 绑定同次启动、systemd-sysctl 前的内核读回值。串口有三次 Linux 启动记录，未出现 `Timed out waiting for device`。两份重启前归档和最终 guest 归档返回码均为 0，启动诊断和阶段日志完整保留。
+
+本轮同时验证了真实失败时磁盘保留和正常完成时不导出失败磁盘的分支。真实失败覆盖 QEMU 提前退出和 guest phase 失败；初启/重启就绪超时的故障注入证据仍见[本地验证](#platform-032-boot-evidence)，不冒充本轮真实超时复现。原 GitHub BOOT/UEFI 失败的深层原因未由本次成功证明解决，历史 24/25 和两次失败记录不回写为成功；准确新入口的原生 ARM CI 与发布门禁仍独立待验证。
+
+本地原件、摘要、源包、Git 文件模式清单及离线核对回执位于 `.tmp/local/ubuntu-arm-boot-20261208/`，成功摘要回执为 `attempt3-evidence-logs.tar.audit.json`。远端三次原件及磁盘保留在对应独立测试目录，合计约 2.8 GiB；失败原件不覆盖。结束时无 QEMU guest 进程，临时 swap 文件已删除、宿主 swap 回到 0，原 cloudflared/x-ui/Xray 进程 PID 与预检一致，检查窗口内无 OOM 日志。仅清理本轮两条失败 transient unit 状态，日志和磁盘仍保留；QEMU/固件依赖保留供后续测试使用。上述主机状态检查不等于客户端代理业务验收。
+
+<a id="platform-032-boot-evidence"></a>
+
+## 0.3.2-rc.1 启动失败取证修复（2026-12-08，本地验证）
+
+在 `codex/sysctl-032-ci`、HEAD `56ce05bed9a5abb7d073acee57196cd233498744` 的干净工作树上修改平台运行器和定向回归；本轮未提交、推送、发布或连接真实 VPS。下方历史 24/25 结果保持原效力，Ubuntu 26.04/arm64/adaptive 的启动问题仍未闭合。
+
+原运行器保留 `serial.log`、阶段日志、镜像和 hypervisor 元数据，但最后一次 guest tar 依赖 SSH，且归档超时可能覆盖原始异常。QEMU 停止后，磁盘仍位于 `.tmp/platform-vm/`；现有 artifact 只上传其 `evidence/` 子目录，因此失败磁盘未随 CI 证据保留。
+
+本轮增加以下取证行为，初启 1500 秒、重启就绪 600 秒、guest phase 600 秒及原断言均不变：
+
+- 每次重启前保存 `before-reboot-N.tar`，并只读采集 fstab、lsblk/blkid、标签链接、失败 unit、挂载/udev 服务状态和当前 boot journal 至 `before-reboot-N-boot.log`。这只是重启前快照，不冒充下一次失败启动的 journal。
+- 每份 tar 配套 SSH stderr 和 JSON 返回码/异常回执；非零或超时归档不能视为有效 tar。就绪超时另记命令、原期限和最后一次 SSH 错误。末尾取证失败不再覆盖已发生的生命周期异常；成功生命周期之后的末尾归档超时仍按原行为失败。
+- 失败时先沿用 `terminate → wait(20s) → 必要时 kill/wait → close serial`，再把 `disk.qcow2` 和已校验的 `base.qcow2` 移入 `evidence/failed-guest/`。仅用 `qemu-img rebase -u` 将 backing 路径改为同目录的 `base.qcow2`，不改 guest 文件系统内容。`preservation.json` 与 `rebase.log` 记录结果；即使 rebase 失败也保留可取得的原始文件，不用取证失败替代原门禁失败。
+- 正常完成时仍执行原 VM 停止流程，磁盘留在原工作目录，不增加磁盘 artifact。现有 workflow 的 `if: always()` 和 14 天 artifact 保留配置未改；失败磁盘现落在既有上传目录内。上传体积会增加，实际 CI 上传和下载尚未验证。宿主被强制终止、磁盘空间/文件系统错误仍可能阻止取证。
+
+验证：`python -B -m unittest discover -s tests -p 'test_platform_vm*.py' -v` 共 17 项零跳过通过，其中 11 项既有模式契约、5 项经真实 `main/finally` 路径的故障注入，以及 1 项真实 qcow2 搬移测试。修复前定向用例复现原异常被覆盖、缺少重启前归档和失败磁盘；修复后验证初启与第二次重启超时仍失败、原期限不变、强制终止分支和正常清理保持、rebase 失败仍保留磁盘。真实磁盘测试使用本地已有 QEMU 工具，分别写入 base 和 overlay，搬移整个证据目录后通过 `qemu-img check/compare`，并核对 base 摘要不变。Python 语法及 diff 空白检查通过。
+
+完整目标场景未执行：当前宿主为 Windows x64，无可用 WSL；虽然忽略目录内已有 Windows QEMU 工具，但缺少 `cloud-localds` 和入口固定使用的 `/usr/share/qemu-efi-aarch64/QEMU_EFI.fd`，不能原样运行 Linux/原生 ARM CI 场景。本轮没有为绕开此阻塞改造宿主、下载镜像或触发远端 CI。具备原运行环境后，仍使用原入口：
+
+```bash
+# 若已有同名工作目录，先确认其中 QEMU 已停止，再完整移到新的证据目录。
+# 目标使用唯一时间戳；mv -T 避免意外合并目录，原日志/磁盘一并保留。
+if test -e .tmp/platform-vm; then
+  archive=".tmp/platform-vm-saved-$(date -u +%Y%m%dT%H%M%SZ)"
+  test ! -e "$archive" && test ! -L "$archive" || exit 1
+  mv -T -- .tmp/platform-vm "$archive"
+fi
+python3 tests/platform-vm.py --platform ubuntu2604 --arch arm64 --resource-profile adaptive
+```
+
+离线检查先核对 `preservation.json`：仅当 `relative_backing_ready=true` 且两份磁盘齐全时，直接以只读工具打开 `failed-guest/disk.qcow2`，两份文件须保持同目录。若 rebase 失败，保留原件，在副本上重新绑定同一份 base 后再检查；不得通过修复文件系统来改写原证据。磁盘包含隔离 guest 的临时主机密钥；宿主的 SSH 客户端私钥、seed 和 user-data 不额外上传。磁盘保留不能保证未持久化 journal 可恢复，也不证明 BOOT/UEFI 故障已定位或修复。
+
+<a id="external-sysctl-032-ci"></a>
+
+## 0.3.2-rc.1 准确提交工程与平台验证（2026-12-07）
+
+用户授权提交、推送并跟进完整 Linux 工程 CI 与 25 个隔离生命周期，不创建 tag、发布或连接真实 VPS。测试准备提交为 `03aa540e9689fe2626a36c8be7e4fb1f909309c1`，推送分支 `codex/sysctl-032-ci`，包含此前本地实现 `9dbcdf1`；没有合并默认分支。运行清单仍为 `854a2a165add42232c5fa9f953cd54d6bbf6ca009567633b6e73511f6e6d33de`，安装器为 `b5666cb00549e0375633a9b2e8f90aab4823e6aea7084f17000f85e188503837`。25 项运行资产、清单、安装器及测试入口的 Git blob 已与本地冻结内容逐字节核对。
+
+**工程门禁通过。** [Linux CI 47744356321](https://github.com/alieismy/vps-tuning/actions/runs/47744356321) attempt 1 成功。完整发现执行 360 项（19.416 秒），非 root 条件跳过 42 项；按测试顺序和模块核对，分别为接管核心 35 项、迁移 6 项、TCP 恢复 1 项，全部由后续零跳过 root 模块补齐。root TCP 恢复 22、迁移 21、profile 恢复/ACL 19、接管核心 47、接管生命周期 24 项全部通过，共 133 项模块执行，包含与普通发现重叠的测试，不作为额外独立用例数量累加。六个固定来源 tag 已准备，旧消费者的三个测试（其中一个遍历六来源）实际执行通过，没有缺 tag 的跳过。安装器、10 个生成脚本、既有实验静态入口、PTY、原生 tc/netns 隔离流量及完整/INT/TERM 恢复、ShellCheck 0.11.0 均通过；日志中的预期负例和信号中断按对应断言核对。
+
+**平台最终 24/25 通过，唯一一次定向复验仍失败；发布门禁未闭合。** [平台 run 47744356295](https://github.com/alieismy/vps-tuning/actions/runs/47744356295) 绑定同一准确提交，矩阵与入口见[25 场景准备](#external-sysctl-032-matrix-preparation)。首轮 24 成功、1 失败，第二轮只复验失败场景；其余 24 项的执行时间和步骤均保持首轮记录。三个专用模式的预期 skip 不属于这 25 项。
+
+| 组别 | 场景数 | 已核对结果 |
+|---|---:|---|
+| 普通新装 | 9 | 8 成功；Ubuntu 26.04/arm64/adaptive 首次启动失败，原样复验在 rollback 后第二次重启再次失败，未闭合 |
+| Debian 来源迁移 | 9 | 首轮全部成功，包括新增 0.3.1 legacy 来源；目标 null 扩展、意图、17 原值与 COMPLETE checkpoint 核对通过 |
+| Ubuntu 旧版退出后新装 | 5 | 首轮全部成功，包括 Ubuntu 24.04/amd64 的 0.3.1 来源，以及 Ubuntu 26.04/arm64 的 rc.2 来源；四次重启链、原值及恢复快照通过 |
+| Debian 13 有限接管 | 2 | 首轮全部成功；amd64/legacy 真实 1 GiB 项目 swap 与 arm64/adaptive 无 swap，原件/计划、重复 apply、500→600→500、两次重启与 rollback 清理通过 |
+
+首轮失败 job `146382633810` 的准确链路为：内核已经识别 `vda1/vda13/vda15`，但 real-root 启动中 `/dev/disk/by-label/BOOT` 和 `UEFI` 设备等待超时，导致 `/boot`、`/boot/efi` 与 `local-fs.target` 依赖失败并进入 emergency，最终触发 1500 秒 guest readiness 超时。不是 UEFI 固件未进入 Linux，也没有进入任何 guest phase 或安装执行目标候选。失败 artifact `16028981383` 大小为 16,767 bytes，SHA-256 为 `2f6f89b25442701f2329b830aa3e29614697119549a8b6874942febce68e5d44`，原始串口、job 日志及 0 字节 guest tar 均保留，不计为通过。
+
+历史 `v0.3.1` 主线成功原件与本轮成功的 Ubuntu 26.04 ARM 迁移原件，均与失败项具有相同的镜像和 hypervisor 配置；实际启动与挂载成功反驳了该配置必然失败的判断。成功对照同样出现 cloud-config schema 和 root-ro 只读软链警告，不能单独用这些警告解释本次失败。udev 启动与设备截止时序是有证据支持的假设，但缺少失败现场的 fstab、udev 事件和 journal 关键链，深层原因尚未证明。这些证据支持了唯一一次原样定向复验，没有据此认定环境故障已经修复。
+
+attempt 2 的 job `146408195713` 没有改变 HEAD、镜像、QEMU 参数、CPU/RAM、超时或断言。本次初启成功，apply 阶段、第一次重启、after-reboot 阶段的 verify/重复 apply/即时 rollback 均退出 0；准确 guest 中的 17 项即时恢复比较、状态/受管文件和项目 swap 清理断言已执行通过。随后第二次重启再次发生 BOOT/UEFI 标签设备超时及 local-fs/emergency，另有 `ttyAMA0` 设备等待超时，最终触发 600 秒重启就绪门禁。没有执行 `after-rollback-reboot` 的最终恢复验证，不能把即时 rollback 成功升级为完整生命周期通过。第二份失败 artifact `16032270965` 为 60,544 bytes，SHA-256 为 `4b5c5c3b55576de73885632655a6d6ed384646cc99ee143cb286b8917f6c6663`。已停止同条件重试，未修改运行代码、放宽期限或跳过断言。
+
+取证缺口已明确：runner 在最后通过 SSH 抓取 guest archive；两次失败时 SSH 都不可达，`guest-evidence.tar` 均为空。第二次虽保留 `apply.log`、`after-reboot.log` 和完整串口，但没有成功导出阶段状态快照、fstab、udev/journal 关键链或失败磁盘。因此本轮只能确认共同的设备发现/启动依赖失败链，不能判定深层原因，也不能排除所有测试编排与系统启动交互。下一步最小工作应为重启前导出阶段证据、保存可诊断的失败磁盘或独立通道启动记录，再针对 UEFI/BOOT 标签发现与 systemd/udev 关键链做有界定位；这不是继续原样重跑，也不是调整调优参数的依据。
+
+完整日志、两次 attempt 的 API 元数据、26 份不同 ID 的原始 ZIP、下载摘要回执和逐组审计保存在忽略目录 `.tmp/local/ci-032-20261207/`。已逐项核对 API 大小/digest、实际 ZIP 字节、准确 checkout 及 artifact ID；24 份成功原件完成状态、配置意图、原值、重启与恢复核验，两份失败按各自阶段保留，不按同名覆盖。接管计划及原样/变换字节、状态和运行快照可离线复算；文件清理、最终文件属性等未另存最终副本的项目由准确源码的成功 guest 断言与阶段日志证明，不声称独立重新观察了现场。完整目标清单的绑定来自已核对的 Git tree、runner 封装与安装器校验，归档内另有 profile 摘要；来源 pin 记录不能冒充来源全部下载资产原件。
+
+本节记录仍不是公开发布或真实 VPS 验收。在线安装器继续保持本地候选限制；线上固定下载路径、发布后资产回验和真实业务门禁均未执行。既有最终制品重配置中断恢复证据按[本地修复验证](#external-sysctl-032-review-fixes)保留独立效力。
+
+<a id="external-sysctl-032-matrix-preparation"></a>
+
+## 0.3.2-rc.1 的 25 场景入口准备（2026-12-07，生命周期待 CI）
+
+用户批准按 25 个场景补齐入口、矩阵、必要断言和本地检查，包含 Ubuntu `0.3.1` 固定旧版恢复退出后新装。本轮基于本地提交 `9dbcdf1738e74173c306e6ccd7be0f4767de13ae`；仅修改测试、workflow 和验证记录。运行清单仍为 `854a2a165add42232c5fa9f953cd54d6bbf6ca009567633b6e73511f6e6d33de`，25 项运行资产及安装器均未改动。下表是待执行门禁，不是 25 项通过回执。
+
+| 组别 | 准确组合 | 数量与当前状态 |
+|---|---|---|
+| 普通新装 | Debian 12/13、Ubuntu 24.04/26.04 各 amd64/arm64 adaptive；另 Debian 13/amd64 legacy 1C1G | 9；入口已核对，生命周期待 CI |
+| Debian 来源迁移 | Debian 13/amd64/legacy：`0.2.0-rc.4`、`0.2.0-rc.5`、`0.3.0-rc.2`、`0.3.0`、`0.3.1-rc.1`、`0.3.1`；Debian 12/amd64/legacy：`0.2.0-rc.5`；Debian 13/amd64/adaptive 无 swap：`0.2.0-rc.4`、`0.3.0` | 9；入口已核对，生命周期待 CI |
+| Ubuntu 旧版退出后新装 | Ubuntu 24.04/amd64/adaptive：`0.3.0-rc.2`、`0.3.0`、`0.3.1-rc.1`、`0.3.1`；Ubuntu 26.04/arm64/adaptive：`0.3.0-rc.2` | 5；入口已核对，生命周期待 CI；不提供 Ubuntu checkpoint |
+| 有限外部 sysctl 接管 | Debian 13/amd64/legacy 1C1G，显式 `ENABLE_SWAP=1 SWAP_MB=1024`；Debian 13/arm64/adaptive，显式 `ENABLE_SWAP=0` | 2；入口已核对，准确制品正常接管生命周期待 CI |
+
+执行入口为 [平台 workflow](../.github/workflows/platform-lifecycle.yml) 和 [VM runner](../tests/platform-vm.py)。ARM 组合沿用原生 ARM runner；public-release 和 frozen-stable020-exit 两个专用模式保持独立，不计入 25 场景。没有扩展为来源×平台×资源全排列，也没有新增旧 schema 3、跨 OS/profile 或冻结 `0.2.0` 直接迁移承诺。
+
+本轮新增或强化的门禁：
+
+- 普通新装及 Ubuntu 新装目标在 apply、重启后均要求 schema 4、准确当前版本、`external_sysctl_takeover` 字段存在且严格为 null；旧来源状态不强加新字段。
+- 接管 guest 核对实际 OS/架构/profile，逐阶段核对持久状态与 runner 回执；amd64 要求真实活动的 1 GiB 项目 swap、文件属性/device/inode 与 fstab 登记一致，ARM 要求无项目或其他活动 swap。保留原件及发行版基线完整性、非受管哨兵、重复 apply、500→600→500 重配置、两次真实重启和 rollback 后清理断言。
+- [工程 CI](../.github/workflows/shellcheck.yml) 在完整静态入口前根据既有 [来源 pins](../tests/migration-sources.json) 准备六个固定 tag，获取或解析失败即停止；旧消费者测试继续校验准确清单/资产，不接受缺 tag 导致的静默跳过。原有 root 恢复检查另加入接管核心和生命周期模块。
+
+本地检查结果：
+
+| 检查 | 证据与限制 |
+|---|---|
+| workflow 矩阵与固定来源 | 从实际 YAML 展开并校验 25 个命令，数量为 9/9/5/2，无重复，均通过实际 runner 参数解析；六个本地来源 tag 的 installer/manifest 与既有 pins 匹配；两个 workflow 共 18 个 shell 命令块通过 Bash 语法检查。固定 tag 准备代码仅编译检查，本轮未联网 fetch 或触发 CI；未运行 actionlint。 |
+| 接管入口回归 | 最终测试文件 11 项通过，零跳过（2.114 秒），包含两种允许组合、14 种拒绝组合、模式互斥、每阶段实际命令、回执严格类型/字段校验、Ubuntu 0.3.1 来源与既有 dispatch；执行 guest 纯参数段 8 个子场景及实际 jq 状态表达式 18 个子场景。 |
+| 新装与 Ubuntu 状态断言 | 提取实际 guest 表达式验证 21 个子场景：四个目标断言各含合法 null、字段缺失、对象、错误版本和错误 schema；另确认真实 0.3.1 来源缺少新字段仍合法。这是断言反例验证，不是 guest 生命周期执行。 |
+| ShellCheck 与脚本语法 | 修改的三个 guest 使用 ShellCheck 0.11.0、Bash `-n` 检查通过；runner 与回归模块编译检查通过。 |
+| 完整本地静态入口 | 原样执行 `bash tests/static-check.sh`，完整退出 0：360 项 unittest（872.920 秒，24 项 Windows 平台条件跳过），controller 与 10 个生成脚本的全部既有语法/fixture 检查通过。本轮没有移除 discovery 或删减入口；完整运行启动后又将拒绝组合测试的预期集合改为独立常量，最终文件以单独 11 项零跳过复验补齐，不将两个时点写成同一次测试。此结果不替代 Linux/root/PTY/原生 tc 门禁。 |
+| 既有实验工具入口 | `bash experiments/htb-aggregate/tests/static-check.sh` 完整退出 0；无新增公网流量或性能试验。 |
+
+完整证据保留在忽略目录 `.tmp/local/matrix-032-20261207/`，断言反例另见 `.tmp/local/sysctl-testplan-032/guest-state-assertions.json`。旧的最终制品重配置中断恢复证据继续见[修复验证](#external-sysctl-032-review-fixes)，本轮没有重复启动客体，也没有将旧 `9dd3...` 正常接管或 `d8bf...` 来源迁移结果改记为 `854a...`。
+
+准备结果须在推送前报告；本轮未提交、推送、创建 tag、发布或连接真实 VPS。完整 Linux/root/原生 ARM 工程结果和上述 25 场景仍待 CI，不能标记为通过。安装器继续保持本地候选限制；在线安装器、固定公开路径和发布后资产回验属于后续发布准备，不包含在本轮测试入口授权中。
+
+<a id="external-sysctl-032-review-fixes"></a>
+
+## 0.3.2-rc.1 评审修复验证（2026-12-06，本轮本地门禁完成）
+
+用户批准修复 CR-01—CR-04 和 schema 3 只读预检 Minor，继续保留 schema 4；不连接真实 VPS、不提交推送或发布。最终运行清单冻结为 `854a2a165add42232c5fa9f953cd54d6bbf6ca009567633b6e73511f6e6d33de`，本节证据与下方较早 `9dd3...` 的正常/故障生命周期分开绑定。
+
+修复包括重配置文件恢复前及参数加载前的外部来源复核、已登记旧/目标文件字节核验、重配置备份和恢复文件同步、提交结果未知时保留备份、接管后源包/diversion/alternatives 归属复查、legacy 空状态入口拒绝新接管原件，以及 schema 3 只读来源限定为 `0.1.0-rc.1`—`rc.11`。具体契约见[设计 §7.4](external-sysctl-takeover-design.md#74-评审修复补充重配置恢复与旧恢复入口)。
+
+| 验证 | 当前结果 |
+|---|---|
+| CR-03 维护权漂移 | 新增 3 项、21 个子场景：修复前全部失败，修复后通过；verify/repeat/restore 拒绝时源、state、备份和 pending 均未写入。Windows 核心共 47 项，43 项通过、4 项原生条件跳过；最终制品包 Linux/root 47 项通过（17.299 秒、零跳过）。包登记与查询故障为受控注入，未实际修改客体包数据库。 |
+| schema 3 与既有 update-preflight | Windows 全模块 16 项通过（113.898 秒）；最终包 Linux/root 新增版本边界单项通过（128.325 秒）。包含明确旧版本只读正例、普通模式拒绝及不匹配/未知版本负例；不是新增写入或迁移许可。 |
+| CR-01/02/04 与既有恢复回归 | Windows 完整 lifecycle 模块 24 项通过（272.777 秒、零跳过）；最终包 Linux/root 24 项通过（400.106 秒、零跳过）。新增 6 项覆盖写前拒绝、旧/精确目标/未知字节、已发布状态但提交返回错误时保全并恢复、同步顺序，以及 legacy 新材料拒绝和真正旧状态正例。Bash 组合测试中的内核、队列和部分外部操作仍采用显式替身，原生执行不把替身升级为真实系统故障。 |
+| 最终制品原生重配置中断 | 本地 Debian 13 / amd64 / 1 vCPU / 1 GiB 隔离客体完整通过：新接管 apply/verify → RECONFIGURING 持久提交后真实 SIGKILL（137）→ 新增竞争定义后 recover 拒绝（6）→ 按摘要核对并移除自建测试故障 → recover/verify（恢复 500 Mbps）→ rollback → 真实重启及清理检查。拒绝前后 runtime/unmanaged/qdisc/files/identities/service 六组快照逐字节一致，包括 17 项运行值、配置及备份的 inode/mtime/ctime 和服务实例；允许的变化仅为 DEGRADED 及失败诊断记录。接管对象和原件责任未丢失。回滚即时恢复原 17 项运行值、非受管哨兵与 qdisc；重启后原文件和发行版基线字节、属性不变，持久 fq/bbr/15 正确，无受管状态、文件、项目 swap 或测试 shim。 |
+| 针对性复审 | 源码、回归断言和最终原生证据复审通过，可关闭 CR-01—CR-04 与 schema 3 Minor；未发现本轮限定范围内剩余 Major。主代理交叉核对共同 guard、恢复写入顺序，并独立读取客体归档比较拒绝/恢复/回滚/最终快照与准确清单、启动标识。schema 4 无新增字段，不扩大已批准接管或迁移边界。 |
+| 生成与静态入口 | render `--check`、最终生成 profile/总控/修改的静态入口/新 guest 的定向 ShellCheck 均退出 0。原 `static-check.sh` 除已单独运行的 unittest discovery 外，全部既有检查退出 0（10 个生成脚本）；临时副本仅移除 discovery 并按调用工作目录定位仓库，转换摘要保留。Linux/root 准确 25 项资产、render 及临时 prefix 安装器检查全部通过。没有据此声称完整 unittest discovery 本轮再次运行。 |
+
+本轮主机日志与冻结回执在忽略目录 `.tmp/local/sysctl-fixes-032/`；新客体证据在 `.tmp/local/sysctl-takeover-032/vm/sysctl-fixes-032/`，包括 `final-summary.json`、`reconfigure-recovery.COMPLETED`、原生门禁日志、boot ID 变化回执与 `guest-evidence.tar`。归档 SHA-256 为 `503f1357c99877c3515fad68138f569fd5e27e4aa70d2d898f4d0e44841e5c43`；新 guest SHA-256 为 `96829c7579b19837688b89958ab4b0b7c5bd5d72cb89acc8c3399da80dd68344`。客体重启就绪较慢，串口证明确实持续启动，未重复请求重启、未放宽超时/断言，最终在原观察边界内通过；之后 QMP 优雅关机且主机确认 QEMU 进程已不存在，磁盘保留。
+
+旧缺陷复现保留在 `.tmp/local/sysctl-review-032/`，旧 `9dd3...` 制品与证据单独保全。本轮故障链使用 ENABLE_SWAP=0，未做物理宿主掉电或真实 swap 内核故障；不扩大为完整平台/来源排列、真实 DMIT 镜像、真实 VPS、业务、性能、Linux CI 或发布验收。公开版本和 Git HEAD 未变化。
+
+<a id="external-sysctl-032-local"></a>
+
+## 0.3.2-rc.1 有限接管本地验证（2026-12-05—06，本轮本地门禁完成）
+
+控制输入为[详细设计修订 2](external-sysctl-takeover-design.md)，用户批准本地实现及版本 `0.3.2-rc.1`，保留 schema 4 的版本限定扩展。本轮不连接真实 VPS，不提交、推送或发布；文件、三个键及确认边界见[候选说明](releases/v0.3.2-rc.1.md)。
+
+当前运行资产冻结清单 SHA-256 为 `9dd3e7a26faf3ab84ff233e0f92c17a7a69c542970643d26abc22dc530f99fc6`。完整原始日志、历史失败与修复回执保存在忽略目录 `.tmp/local/sysctl-takeover-032/`；隔离客体证据在其 `vm/evidence/`。下列分层结果不能拼写成“同一次全量命令首次通过”。
+
+| 检查 | 已取得的结果与证据边界 |
+|---|---|
+| Windows 全量入口与最终改动复验 | `tests/static-check.sh` 在前一冻结 `2fd52...` 完整退出 0：326 项 unittest、24 项平台条件跳过，controller 和 10 个生成脚本检查通过。随后仅修正 jq 数据流校验和对应测试目录隔离；jq 修复阶段 `dfec...` 的 15 项 update-preflight 用例全部通过（102.345 秒），原静态入口除已独立处理的 unittest discovery 外的全部检查再次退出 0。日志为 `static-frozen.log`、`jq-stream-fixed-update.log`、`static-post-unit.log`。 |
+| Linux/root 全量与修复验证 | 本地 Debian 13 / amd64 / 1 vCPU / 1 GiB / QEMU TCG 客体，`2fd52...` 全量 326 项运行 1182.463 秒：1 项失败、6 项缺少本地固定 tag 的跳过。失败精确为 jq 1.7 的 `--stream --slurp` 额外空批次导致合法 null 扩展被拒绝；原日志保留。改为 `--stream -n` 加 `inputs` 后，原生最小/完整/空对象前缀正例及普通/转义重复成员负例均得到唯一且正确的结果。最终 15 项兼容复验全部通过（729.134 秒）；原静态入口全部剩余检查亦退出 0，日志 `linux-recovery-gates.log`，临时副本只移除已独立处理的 discovery 行并保留转换摘要。 |
+| 原生接管核心 | 上述 Linux 全量中 31 项接管核心用例通过，覆盖真实 root 文件属性、单链接、符号链接、非 root 所有者、xattr、非零有效组及严格 umask、文件/目录同步和临时文件事务；随后增加包查询的反斜杠字面转义及一个用例：最终核心在 Windows 32 项通过、4 项原生条件跳过，最终 Linux/root 32 项复验全部通过（9.526 秒、零跳过），对应 `linux-final-boundary-gates.log`。Windows 对 Linux 元数据与同步的替身仅提供逻辑证据。 |
+| ShellCheck 0.11.0 | CI 来源清单加新 guest 共 35 个脚本、10 个提取的 FQ helper 完成检查；发现新 guest 中两条独立 `! systemctl` 断言会跳过 errexit，已改为显式失败退出。修复后 guest、加入重配置后的 guest、故障脚本及最终修改的 profile 均定向退出 0；新 guest 已纳入 CI 清单。没有运行 GitHub CI。 |
+| schema 4 与固定旧消费者 | 实际提取本地六个固定 tag 的 profile 原始字节，逐个匹配同 tag 清单后运行旧 validator/rollback：旧正例通过，新候选 null/对象均在写入前拒绝且状态不变。来源为 `v0.2.0-rc.4`、`rc.5`、`v0.3.0-rc.2`、`v0.3.0`、`v0.3.1-rc.1`、`v0.3.1`；另有固定 HTB/TCP 恢复消费者拒绝测试。这是实际资产函数级证据，不是六个旧版完整主机生命周期。 |
+| 发行版窄例外定向测试 | Windows 核心 42 项通过（4 项原生条件跳过），控制器 18 项全部通过；随后有界复审发现晚加载符号别名可被 realpath 去重掩盖，已将有效别名限定为 `/usr/lib` 与 `/lib` 同名路径，新增两项定向回归通过（当前核心总数 44 项）；包含包/摘要/属性/排序/计划封装反例、恢复写前拒绝、合法包注释更新、确认后新增基线不能追认；state 无新增基线字段。最终冻结 `9dd3...` 原生核心 44 项与控制器 18 项全部通过，无跳过（`linux-baseline-final-gates.log`）；包括真实 late symlink 拒绝及 `/lib` 同名别名接受，25 项资产摘要、render 与 Bash 语法检查同时通过。 |
+| 正常接管生命周期 | 最终 `9dd3...` 在原生 Debian 13 / amd64 / 1C1GiB 上完整通过：用户原样 DMIT 样本、普通预检拒绝、显式计划及一次确认、apply/verify/重复 apply、第一次真实重启、T15 重配置 500→600→500、rollback、第二次真实重启。核对原件字节、接管对象及备份不漂移，17 项即时原运行值恢复，panic/IPv6 哨兵不被整文件重载，最终无 DVT 状态、残留受管文件或项目 swap；发行版基线字节与 uid/gid/mode/nlink/type 全程不变。`sysctl-takeover.COMPLETED`、`normal-progress.json`、`apply.log`、`after-reboot.log` 与重启回执为证据。 |
+| 进程中断及突然关闭恢复 | 最终 `9dd3...` 真实 SIGINT/TERM 自动回滚、SIGKILL 后持久 pending 对账和手动回滚通过；新增竞争定义与部分 pending 均在资源写入前拒绝并保留现场。源恢复 rename 注入失败时 DVT 文件保留；成功重试观察到先恢复原件，再删除 DVT 文件。`fault-signals.log` 为证据。在同步的 TRANSFER_PENDING 断点强制结束准确核对身份的本地 QEMU 后，已确认新 boot ID、持久 state 摘要一致，并成功回滚恢复原件、17 项原运行值、qdisc 和非受管哨兵；发行版字节及属性保持不变，状态与 pending 均清理。`fault-power-resume.log`、`faults-signals.COMPLETED`、`faults-power.COMPLETED` 及 `final-vm-summary.json` 为证据。不把进程中断或虚拟机进程终止等同物理宿主掉电。 |
+| 0.3.1 来源迁移 | 固定来源安装器、清单及 25 项运行资产按仓库 pins 校验。前一冻结 `d8bf...` 的实际迁移已完整通过：0.3.1 apply/重启/verify → prepare → 旧版恢复 → 真实重启 → 目标 apply → 第二次重启 → null 扩展 verify → 目标 rollback → 再次重启 clean；两次未重启 continue 均拒绝，`migration031.COMPLETED` 为完成回执。初次 prepare 被 Windows 打包产生的目标脚本 0666 模式拒绝；仅修正摘要匹配测试文件模式后重试通过。该证据绑定 d8bf，后续窄例外与主控摘要显示修复不在这次实际迁移中；最终候选另做原生接管与恢复。来源边、恢复前预测和 checkpoint 的局部回归已进入既有 unittest。 |
+
+新增可复用正常生命周期入口如下，仅适用于可丢弃客体：
+
+```bash
+python3 tests/platform-vm.py --platform debian13 --arch amd64 \
+  --resource-profile legacy --sysctl-takeover
+```
+
+本轮在 Windows 使用忽略目录中的本地 QEMU 适配执行同一 guest；SSH 仅绑定 localhost。完成后通过 QMP 优雅关机，磁盘及证据保留。该测试镜像不是 DMIT 的真实厂商镜像，样本来源为用户回执。正常流程包含实际 swap 创建和清理；进程/突然关闭故障脚本使用 `ENABLE_SWAP=0`，不能据此宣称真实 swap 故障验收。Bash fixture 另覆盖 swap 创建登记窗口、SWAP_RETAINED、RESTORED 后失败、cleanup-ready 缺备份及未知材料保全。
+
+失败历史未丢弃：早期候选 fixture 缺必填扩展、工作中清单与生成物失配、fstab 原子替换失败遗留临时文件、guest 清理断言、jq 1.7 数据流差异、包查询路径反斜杠转义，以及原生发行版 `50-default.conf` 导致严格版接管拒绝，分别保留原日志；发行版例外经用户批准、先补设计条件再实现。修复只扩大或恢复断言能力，没有放宽准入或恢复门禁。
+
+**未验证边界：** 不把 T01–T17 全部标记为通过。P1–P8 的关键逻辑断点有分层故障注入，但未在每个持久写入微点逐一执行真实信号或断电；没有物理宿主掉电、全部文件系统组合、真实 swap 内核故障或并发压力矩阵。其他平台/架构的新接管未开放，既有九组新装及全来源迁移发布矩阵尚未对本候选重跑。真实 DMIT 文件属性/持续生成者、真实 VPS、代理业务、性能、Linux CI 和公开发布均未验收；原版本证据不替代新候选。
+
 <a id="stable-031-candidate"></a>
 
 ## v0.3.1 正式候选验证（2026-12-02）

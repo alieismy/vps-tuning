@@ -171,6 +171,7 @@ def main() -> int:
     parser.add_argument("--check", action="store_true", help="fail if generated files differ")
     args = parser.parse_args()
     template = expand_measurement(TEMPLATE.read_text(encoding="utf-8"))
+    template = template.replace("@EXTERNAL_SYSCTL@", (ROOT / "tools/external_sysctl.py").read_text(encoding="utf-8").rstrip())
     failed = False
     for name, values in PROFILES.items():
         target = ROOT / name

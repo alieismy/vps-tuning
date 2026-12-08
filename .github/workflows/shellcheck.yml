@@ -13,6 +13,28 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      - name: Prepare fixed source tags for old-consumer checks
+        run: |
+          python3 - <<'PY'
+          import hashlib
+          import json
+          from pathlib import Path
+          import subprocess
+          sources = json.loads(Path('tests/migration-sources.json').read_text())
+          refs = ['refs/tags/v' + version for version in sorted(sources)]
+          assert refs, 'fixed migration source pins are required'
+          subprocess.run(['git', 'fetch', '--no-tags', 'origin',
+                          *(ref + ':' + ref for ref in refs)], check=True)
+          for ref in refs:
+              subprocess.run(['git', 'cat-file', '-e', ref + '^{commit}'], check=True)
+              manifest = subprocess.check_output(['git', 'show', ref + ':SHA256SUMS'])
+              assert hashlib.sha256(manifest).hexdigest() == sources[ref.removeprefix('refs/tags/v')]['SHA256SUMS'], ref
+              profile = subprocess.check_output(['git', 'show', ref + ':debian13-1c1g-vps-tuning.sh'])
+              entries = [row.split()[0] for row in manifest.decode().splitlines()
+                         if len(row.split()) == 2 and row.split()[1].lstrip('*') == 'debian13-1c1g-vps-tuning.sh']
+              assert len(entries) == 1 and hashlib.sha256(profile).hexdigest() == entries[0], ref
+          PY
+
       - name: Check generated profiles and shell structure
         run: |
           bash tests/static-check.sh
@@ -27,6 +49,8 @@ jobs:
           sudo apt-get update -qq
           sudo apt-get install -y acl
           sudo python3 -B -m unittest discover -s tests -p 'test_profile_recovery.py'
+          sudo python3 -B -m unittest discover -s tests -p 'test_external_sysctl.py'
+          sudo python3 -B -m unittest discover -s tests -p 'test_external_sysctl_lifecycle.py'
 
       - name: Check temporary HTB with native tc and isolated traffic
         run: |
@@ -88,7 +112,10 @@ jobs:
             tests/rc18-check.sh \
             tests/temporary-htb-check.sh \
             tests/platform-guest.sh \
+            tests/build-qemu-arm-setm.sh \
             tests/migration-guest.sh \
+            tests/external-sysctl-guest.sh \
+            tests/external-sysctl-reconfigure-guest.sh \
             tests/ubuntu-release-upgrade-guest.sh \
             tests/stable020-release-upgrade-guest.sh \
             tools/collect-migration-inventory.sh \

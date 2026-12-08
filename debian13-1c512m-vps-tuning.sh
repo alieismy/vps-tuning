@@ -7,7 +7,7 @@ IFS=$'\n\t'
 PATH='/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin'
 export PATH
 
-SCRIPT_VERSION='0.3.1'
+SCRIPT_VERSION='0.3.2-rc.1'
 STATE_SCHEMA_VERSION=4
 LEGACY_STATE_SCHEMA_VERSION=3
 NAMESPACE='proxy-vps'
@@ -52,6 +52,9 @@ REQUIRE_PROXY_SERVICE="${REQUIRE_PROXY_SERVICE:-0}"
 DIAG_INTERVAL_SECONDS="${DIAG_INTERVAL_SECONDS:-5}"
 DIAG_INCLUDE_SOCKET_DETAILS="${DIAG_INCLUDE_SOCKET_DETAILS:-0}"
 UPDATE_PREFLIGHT="${UPDATE_PREFLIGHT:-0}"
+DVT_SYSCTL_TAKEOVER_PATH="${DVT_SYSCTL_TAKEOVER_PATH:-}"
+DVT_SYSCTL_TAKEOVER_ACCEPT="${DVT_SYSCTL_TAKEOVER_ACCEPT:-}"
+EXTERNAL_SYSCTL_PLAN=''
 
 PORT_SPEED_MBPS=''
 BUFFER_TARGET_RTT_MS=''
@@ -261,7 +264,7 @@ validate_inputs() {
 
 missing_commands() {
   local cmd
-  for cmd in awk grep sed sysctl ip tc ss modprobe modinfo systemctl swapon swapoff mkswap findmnt find flock sha256sum pgrep ps jq stat readlink install nproc date tee sort dirname; do
+  for cmd in awk grep sed sysctl ip tc ss modprobe modinfo systemctl swapon swapoff mkswap findmnt find flock sha256sum pgrep ps jq stat readlink install nproc date tee sort dirname sync; do
     command -v "$cmd" >/dev/null 2>&1 || printf '%s\n' "$cmd"
   done
 }
@@ -327,6 +330,680 @@ check_resource_profile() {
 
 state_exists() { [ -f "$STATE_FILE" ]; }
 
+external_sysctl_python() {
+  command -v python3 >/dev/null 2>&1 || { error '外部 sysctl 接管/恢复需要 python3；未自动安装。'; return 1; }
+  python3 - "$@" <<'PY_EXTERNAL_SYSCTL'
+#!/usr/bin/env python3
+"""有限 sysctl 接管；由生成器嵌入 profile，不是独立安装资产。
+
+仅本模块负责外部文件的字节、元数据、登记替换和持久化。Bash 仍负责
+既有 apply/rollback 生命周期与 17 项运行值，不加载整个外部配置。
+"""
+from __future__ import annotations
+
+import datetime
+import fnmatch
+import hashlib
+import json
+import os
+from pathlib import Path, PurePosixPath
+import re
+import secrets
+import stat
+import subprocess
+import sys
+
+VERSION = "0.3.2-rc.1"
+ALLOWED = {"net.core.default_qdisc": "fq",
+           "net.ipv4.tcp_congestion_control": "bbr", "vm.swappiness": "20"}
+KEYS = tuple(ALLOWED) + (
+    "net.core.rmem_max", "net.core.wmem_max", "net.core.rmem_default",
+    "net.core.wmem_default", "net.ipv4.tcp_rmem", "net.ipv4.tcp_wmem",
+    "net.core.netdev_max_backlog", "net.core.somaxconn", "net.ipv4.tcp_max_syn_backlog",
+    "net.ipv4.tcp_fastopen", "net.ipv4.tcp_mtu_probing",
+    "net.ipv4.tcp_keepalive_time", "net.ipv4.tcp_keepalive_intvl", "net.ipv4.tcp_keepalive_probes")
+DIRECTORIES = ("/etc/sysctl.d", "/run/sysctl.d", "/usr/local/lib/sysctl.d",
+               "/usr/lib/sysctl.d", "/lib/sysctl.d")
+PREFIX = b"# DVT ownership transferred: "
+HEX = re.compile(r"[0-9a-f]{64}\Z")
+DISTRIBUTION_BASELINE = {"path": "/usr/lib/sysctl.d/50-default.conf",
+                         "key": "net.core.default_qdisc", "value": "fq_codel",
+                         "package": "linux-sysctl-defaults", "action": "preserve"}
+
+
+class Conflict(ValueError):
+    def __init__(self, reason, code="TAKEOVER_SOURCE_UNSUPPORTED"):
+        super().__init__(reason)
+        self.code = code
+
+
+def require(condition, reason, code="TAKEOVER_SOURCE_UNSUPPORTED"):
+    if not condition:
+        raise Conflict(reason, code)
+
+
+def unique_object(pairs):
+    result = {}
+    for key, value in pairs:
+        require(key not in result, "duplicate JSON member: " + key)
+        result[key] = value
+    return result
+
+
+def loads(text):
+    return json.loads(text, object_pairs_hook=unique_object)
+
+
+def canonical(value):
+    return json.dumps(value, sort_keys=True, ensure_ascii=False, separators=(",", ":")).encode()
+
+
+def digest(data):
+    return hashlib.sha256(data).hexdigest()
+
+
+def utc():
+    return datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def fields(value, names):
+    require(isinstance(value, dict) and set(value) == set(names.split()), "invalid object fields")
+
+
+def integer(value, minimum=0):
+    return type(value) is int and value >= minimum
+
+
+def fsync_path(path):
+    fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW)
+    try:
+        os.fsync(fd)
+    finally:
+        os.close(fd)
+
+
+def durable_replace(temporary, destination):
+    fsync_path(temporary)
+    os.replace(temporary, destination)
+    fsync_path(Path(destination).parent)
+
+
+def commit(path, value):
+    temporary = Path(str(path) + ".tmp." + secrets.token_hex(16))
+    # 已发布的 JSON 即使目录 fsync 失败也保留，调用者必须重新对账。
+    fd = os.open(temporary, os.O_CREAT | os.O_EXCL | os.O_WRONLY | os.O_NOFOLLOW, 0o600)
+    try:
+        with os.fdopen(fd, "wb") as stream:
+            os.fchown(stream.fileno(), 0, 0)
+            os.fchmod(stream.fileno(), 0o600)
+            stream.write(canonical(value) + b"\n")
+            stream.flush()
+            os.fsync(stream.fileno())
+        durable_replace(temporary, path)
+    except BaseException:
+        # 仅清理本调用排他创建的 JSON 临时文件；不扫描其他临时路径。
+        if temporary.exists():
+            temporary.unlink()
+        raise
+
+
+def command(*args):
+    result = subprocess.run(args, capture_output=True, text=True,
+                            env={**os.environ, "LC_ALL": "C"}, check=False)
+    return result
+
+
+class Takeover:
+    def __init__(self, root=Path("/")):
+        # root 只供单元测试构造隔离文件树；CLI 没有测试根目录或绕过开关。
+        self.root = Path(root)
+        self.managed = "/etc/sysctl.d/90-proxy-vps.conf"
+
+    def path(self, logical):
+        return self.root / logical.lstrip("/")
+
+    def source_path(self, value):
+        require(isinstance(value, str) and value.startswith("/etc/sysctl.d/"), "source path outside sysctl.d")
+        require(str(PurePosixPath(value)) == value and PurePosixPath(value).parent == PurePosixPath("/etc/sysctl.d")
+                and PurePosixPath(value).suffix == ".conf" and value != self.managed
+                and not any(ord(c) < 32 or ord(c) == 127 for c in value), "invalid source path")
+        return self.path(value)
+
+    def metadata(self, path):
+        current = path
+        while current != self.root:
+            item = current.lstat()
+            require(not stat.S_ISLNK(item.st_mode) and item.st_uid == 0
+                    and not item.st_mode & 0o022, "unsafe path ownership/mode: " + str(current))
+            if current != path:
+                require(stat.S_ISDIR(item.st_mode), "non-directory path component")
+            current = current.parent
+        item = path.lstat()
+        require(stat.S_ISREG(item.st_mode) and item.st_nlink == 1, "source is not a single-link regular file")
+        require(not os.listxattr(path, follow_symlinks=False), "xattr/ACL is unsupported")
+        result = command("lsattr", "-d", "--", str(path))
+        require(result.returncode == 0 and result.stdout.split()
+                and set(result.stdout.split()[0]) <= set("-e"), "unsupported/unreadable inode flags")
+        return {"uid": item.st_uid, "gid": item.st_gid, "mode": format(stat.S_IMODE(item.st_mode), "03o"),
+                "size": item.st_size, "device": item.st_dev, "inode": item.st_ino}
+
+    def local_storage(self, path):
+        require(not os.statvfs(path).f_flag & os.ST_RDONLY, "read-only storage is unsupported")
+        result = command("findmnt", "-n", "-o", "FSTYPE", "--target", str(path))
+        require(result.returncode == 0 and result.stdout.strip() in
+                {"ext2", "ext3", "ext4", "xfs", "btrfs", "f2fs", "zfs"},
+                "takeover requires supported persistent local storage")
+        fsync_path(path if path.is_dir() else path.parent)
+
+    def package_check(self, source):
+        # dpkg-query 接受 glob；转义模式字符，随后还要明确区分 no-match 与故障。
+        pattern = "".join({"\\": "\\\\", "[": "[[]", "*": "[*]", "?": "[?]"}.get(c, c) for c in source)
+        result = command("dpkg-query", "-S", pattern)
+        require(result.returncode == 1 and not result.stdout and
+                result.stderr.startswith("dpkg-query: no path found matching pattern"),
+                "package-owned source or package query failed")
+        result = command("dpkg-divert", "--list", pattern)
+        require(result.returncode == 0 and not result.stdout.strip() and not result.stderr.strip(),
+                "diverted source or diversion query failed")
+        registry = self.path("/var/lib/dpkg/alternatives")
+        require(registry.is_dir(), "alternatives registry is unavailable")
+        for record in registry.iterdir():
+            require(record.is_file() and not record.is_symlink(), "unreadable alternatives registry")
+            require(source not in record.read_text().split("\n"), "source belongs to alternatives")
+
+    def read_source(self, logical, *, max_bytes=1048576):
+        path = self.source_path(logical)
+        metadata = self.metadata(path)
+        require("system.posix_acl_default" not in os.listxattr(path.parent, follow_symlinks=False),
+                "source directory default ACL is unsupported")
+        require(metadata["size"] <= max_bytes,
+                "source exceeds 1 MiB" if max_bytes == 1048576 else "source exceeds registered transformation size")
+        data = path.read_bytes()
+        require(len(data) == metadata["size"] and b"\x00" not in data and b"\r" not in data,
+                "source must be complete LF text without NUL/CR")
+        data.decode("utf-8")
+        return data, metadata
+
+    @staticmethod
+    def declarations(data):
+        result = []
+        for number, line in enumerate(data.decode("utf-8").split("\n"), 1):
+            stripped = line.strip()
+            if not stripped or stripped.startswith(("#", ";")):
+                continue
+            token = re.split(r"[\s=]", stripped, maxsplit=1)[0]
+            normalized = re.sub(r"[./]+", ".", token.lstrip("-/"))
+            relevant = [key for key in KEYS if fnmatch.fnmatchcase(key, normalized)]
+            require(token and re.fullmatch(r"[-A-Za-z0-9_./*?\[\]!]+", token), "unrecognized sysctl syntax")
+            if not relevant:
+                continue
+            match = re.fullmatch(r"[ \t]*([a-z0-9_.]+)[ \t]*=[ \t]*([^\s#;]+(?:[ \t]+[^\s#;]+)*)[ \t]*", line)
+            for key in relevant:
+                result.append({"key": key, "line_number": number, "text": line,
+                               "value": match.group(2).strip() if match else None,
+                               "simple": bool(match and token == key)})
+        return result
+
+    def inventory(self, source, original=None, owned=False):
+        files = []
+        for directory in DIRECTORIES:
+            parent = self.path(directory)
+            if not parent.exists():
+                require(not parent.is_symlink(), "broken sysctl directory")
+                continue
+            require(parent.is_dir(), "invalid sysctl directory")
+            for path in sorted(parent.iterdir()):
+                if path.name.endswith(".conf"):
+                    files.append((directory, str(PurePosixPath(directory) / path.name), path))
+        sysconf = self.path("/etc/sysctl.conf")
+        if sysconf.exists() or sysconf.is_symlink():
+            files.append(("legacy", "/etc/sysctl.conf", sysconf))
+        winners = {"systemd": {}, "procps": {}}
+        for directory, logical, path in files:
+            if directory == "legacy":
+                continue
+            for loader in winners:
+                if loader == "systemd" and directory == "/lib/sysctl.d":
+                    continue
+                winners[loader].setdefault(path.name, str(path.resolve()))
+        records, active = [], []
+        seen = set()
+        for directory, logical, path in files:
+            real = str(path.resolve(strict=True))
+            # /dev/null 遮蔽仍参与 basename 优先级；不打开设备或其他特殊对象。
+            if path.is_symlink() and real == "/dev/null":
+                continue
+            require(stat.S_ISREG(path.stat().st_mode), "special sysctl configuration is unsupported")
+            # 已验证的 DVT 文件不参与外部所有者判断；仍参与 basename 遮蔽。
+            is_source = real == str(self.source_path(source).resolve())
+            data = original if is_source and original is not None else path.read_bytes()
+            declarations = [] if owned and logical == self.managed else self.declarations(data)
+            if not declarations:
+                continue
+            loaders = [loader for loader in winners if
+                       (directory == "legacy" and loader == "procps") or
+                       (directory != "legacy" and winners[loader].get(path.name) == real)]
+            records.append({"logical": logical, "real": real, "loaders": loaders,
+                            "declarations": declarations if is_source else
+                            [{k: v for k, v in d.items() if k != "line_number"} for d in declarations]})
+            for declaration in declarations:
+                identity = (real, declaration["line_number"], declaration["key"])
+                if loaders and identity not in seen:
+                    active.append({**declaration, "path": real})
+                    seen.add(identity)
+        return records, active
+
+    def distribution_baseline(self, entry, source, records, active):
+        baseline = DISTRIBUTION_BASELINE
+        path = self.path(baseline["path"])
+        require(entry["key"] == baseline["key"] and
+                re.fullmatch(r"[ \t]*-?net\.core\.default_qdisc[ \t]*=[ \t]*fq_codel[ \t]*", entry["text"]),
+                "unsupported distribution baseline: " + entry["path"], "TAKEOVER_MULTIPLE_OWNERS")
+        source_path = str(self.source_path(source))
+        require(any(item["path"] == source_path and item["key"] == baseline["key"]
+                    and item["simple"] and item["value"] == "fq" for item in active),
+                "distribution baseline requires an explicit selected fq definition", "TAKEOVER_MULTIPLE_OWNERS")
+        require(path.name < PurePosixPath(source).name and path.name < PurePosixPath(self.managed).name,
+                "distribution baseline must precede source and DVT", "TAKEOVER_MULTIPLE_OWNERS")
+        # realpath 去重不能隐藏另一个更晚加载的文件名；只认可发行版同名 /lib 别名。
+        require(all(row["logical"] in {baseline["path"], "/lib/sysctl.d/50-default.conf"}
+                    for row in records if row["real"] == str(path) and row["loaders"]),
+                "distribution baseline has an unsupported loading alias", "TAKEOVER_MULTIPLE_OWNERS")
+        for real in (str(path), source_path):
+            loaders = {loader for row in records if row["real"] == real for loader in row["loaders"]}
+            require(loaders == {"systemd", "procps"}, "distribution baseline loading relationship is ambiguous")
+        metadata = self.metadata(path)
+        require(metadata["gid"] == 0 and metadata["size"] <= 1048576, "unsafe distribution baseline metadata")
+        data = path.read_bytes()
+        require(len(data) == metadata["size"] and b"\x00" not in data and b"\r" not in data,
+                "invalid distribution baseline text")
+        declarations = self.declarations(data)
+        require(len(declarations) == 1 and declarations[0]["key"] == entry["key"]
+                and declarations[0]["text"] == entry["text"], "distribution baseline definition changed",
+                "TAKEOVER_MULTIPLE_OWNERS")
+        owner = command("dpkg-query", "-S", baseline["path"])
+        require(owner.returncode == 0 and not owner.stderr.strip() and
+                owner.stdout.strip() == baseline["package"] + ": " + baseline["path"],
+                "distribution baseline package ownership is unconfirmed")
+        checksum = command("dpkg-query", "--control-show", baseline["package"], "md5sums")
+        require(checksum.returncode == 0 and not checksum.stderr.strip(), "distribution package checksum query failed")
+        matches = [parts[0] for line in checksum.stdout.split("\n")
+                   if len(parts := line.split()) == 2 and parts[1] == baseline["path"].lstrip("/")]
+        # 本地包数据库一致性检查；不把 MD5 描述为发行版身份认证。
+        require(len(matches) == 1 and re.fullmatch(r"[0-9a-f]{32}", matches[0]) and
+                hashlib.md5(data, usedforsecurity=False).hexdigest() == matches[0],
+                "distribution baseline differs from installed package")
+        return dict(baseline)
+
+    def selected(self, source, data, owned=False):
+        records, active = self.inventory(source, data, owned)
+        selected, seen, baselines = [], set(), []
+        for entry in active:
+            if entry["path"] == str(self.path(DISTRIBUTION_BASELINE["path"])):
+                baselines.append(self.distribution_baseline(entry, source, records, active))
+                continue
+            require(entry["simple"], "unsupported relevant sysctl syntax: " + entry["path"] + ":" + entry["key"], "TAKEOVER_SYNTAX_UNSUPPORTED")
+            require(entry["path"] == str(self.source_path(source)) and entry["key"] in ALLOWED,
+                    "competing managed sysctl definition: " + entry["key"], "TAKEOVER_MULTIPLE_OWNERS")
+            key, value = entry["key"], entry["value"]
+            require(key not in seen, "duplicate sysctl definition", "TAKEOVER_MULTIPLE_OWNERS")
+            seen.add(key)
+            if key == "vm.swappiness":
+                require(re.fullmatch(r"[0-9]{1,3}", value) and int(value) <= 200, "invalid swappiness")
+            else:
+                require(value == ALLOWED[key], "unsupported algorithm")
+            selected.append({"key": key, "line_number": entry["line_number"],
+                             "persisted_value": value, "target_value": ALLOWED[key]})
+        require(1 <= len(selected) <= 3, "no eligible active assignments")
+        require(len(baselines) <= 1, "multiple distribution baselines", "TAKEOVER_MULTIPLE_OWNERS")
+        inventory = records + ([{"distribution_baselines": baselines}] if baselines else [])
+        return sorted(selected, key=lambda item: item["key"]), digest(canonical(inventory)), baselines
+
+    @staticmethod
+    def transform(data, keys):
+        numbers = {entry["line_number"] for entry in keys}
+        return b"\n".join((PREFIX if i in numbers else b"") + line
+                         for i, line in enumerate(data.split(b"\n"), 1))
+
+    def plan(self, source, context):
+        data, metadata = self.read_source(source)
+        self.package_check(source)
+        self.local_storage(self.source_path(source))
+        self.local_storage(self.path("/var/lib"))
+        keys, inventory, baselines = self.selected(source, data)
+        for entry in keys:
+            result = command("sysctl", "-n", entry["key"])
+            require(result.returncode == 0 and result.stdout.strip(), "runtime sysctl read failed")
+            entry["runtime_value"] = result.stdout.strip()
+        plan = {"plan_version": 1, "target": context["target"],
+                "source": {"path": source, "sha256": digest(data), "metadata": metadata,
+                           "transferred_sha256": digest(self.transform(data, keys))},
+                "inventory_sha256": inventory, "keys": keys, "distribution_baselines": baselines,
+                "apply_intent": context["apply_intent"],
+                "source_attestation": "operator-attested-static"}
+        return {"plan": plan, "sha256": digest(canonical(plan))}
+
+    def validate(self, state, state_dir):
+        require("external_sysctl_takeover" in state, "missing version-scoped extension")
+        e = state["external_sysctl_takeover"]
+        if e is None:
+            return
+        require(state["schema_version"] == 4 and state["script_version"] == VERSION, "wrong extension version")
+        originals = state["original_sysctls"]
+        require(isinstance(originals, dict) and set(originals) == set(KEYS)
+                and all(isinstance(value, str) and value.strip() for value in originals.values()),
+                "incomplete original sysctl snapshot")
+        pending_swap = state["swap"]["creation_pending"]
+        require(type(pending_swap) is bool, "invalid swap creation intent")
+        if pending_swap:
+            require(state["state"] in {"APPLYING", "DEGRADED"} and state["swap"]["created_by_script"] is False
+                    and state["swap"]["active"] is False and state["swap"]["fstab_entry_created"] is False
+                    and integer(state["swap"]["size_mib"], 512) and state["swap"]["size_mib"] <= 4096,
+                    "invalid pending swap phase/ownership")
+        fields(e, "format_version phase plan_sha256 inventory_sha256 source_path backup_path original_sha256 transferred_sha256 original_metadata keys authorization pending_file last_error")
+        require(type(e["format_version"]) is int and e["format_version"] == 1, "unknown extension format")
+        self.source_path(e["source_path"])
+        require(e["backup_path"] == str(Path(state_dir) / "external-sysctl.original"), "invalid backup path")
+        for name in ("plan_sha256", "inventory_sha256", "original_sha256", "transferred_sha256"):
+            require(isinstance(e[name], str) and HEX.fullmatch(e[name]), "invalid digest")
+        metadata = e["original_metadata"]
+        fields(metadata, "uid gid mode size device inode")
+        require(all(integer(metadata[k]) for k in ("uid", "gid", "size", "device", "inode"))
+                and metadata["uid"] == 0 and metadata["size"] <= 1048576
+                and isinstance(metadata["mode"], str) and re.fullmatch(r"[0-7]{3,4}", metadata["mode"])
+                and not int(metadata["mode"], 8) & 0o022, "invalid original metadata")
+        keys = e["keys"]
+        require(isinstance(keys, list) and 1 <= len(keys) <= 3, "invalid keys")
+        seen = []
+        for item in keys:
+            fields(item, "key line_number persisted_value target_value")
+            key, value = item["key"], item["persisted_value"]
+            require(key in ALLOWED and item["target_value"] == ALLOWED[key] and
+                    integer(item["line_number"], 1) and isinstance(value, str), "invalid selected key")
+            require((key == "vm.swappiness" and re.fullmatch(r"[0-9]{1,3}", value) and int(value) <= 200)
+                    or (key != "vm.swappiness" and value == ALLOWED[key]), "invalid persisted value")
+            seen.append(key)
+        require(seen == sorted(set(seen)) and len({k["line_number"] for k in keys}) == len(keys), "duplicate keys/lines")
+        a = e["authorization"]
+        fields(a, "method accepted_plan_sha256 accepted_boot_id accepted_at source_attestation")
+        require(a["method"] == "plan-digest" and a["accepted_plan_sha256"] == e["plan_sha256"]
+                and a["source_attestation"] == "operator-attested-static"
+                and re.fullmatch(r"[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}", a["accepted_boot_id"])
+                and re.fullmatch(r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ", a["accepted_at"]), "invalid authorization")
+        allowed = {"PREPARED": {"PREPARED"}, "APPLYING": {"PREPARED", "TRANSFER_PENDING", "TRANSFERRED"},
+                   "APPLIED": {"TRANSFERRED"}, "VERIFIED": {"TRANSFERRED"},
+                   "RECONFIGURING": {"TRANSFERRED"}, "ROLLBACK_PENDING": {"RESTORE_PENDING", "RESTORED"},
+                   "DEGRADED": {"PREPARED", "TRANSFER_PENDING", "TRANSFERRED", "RESTORE_PENDING", "RESTORED"},
+                   "SWAP_RETAINED": {"RESTORED"}}
+        require(e["phase"] in allowed.get(state["state"], set()), "illegal global/child phase pair")
+        require(state["provider_sysctl_transfer"]["required"] is False and
+                state["provider_sysctl_transfer"]["state"] == "NOT_REQUIRED", "two external owners")
+        require(state.get("rollback_cleanup_ready") is not True or
+                (state["state"] == "ROLLBACK_PENDING" and e["phase"] == "RESTORED" and e["pending_file"] is None),
+                "invalid cleanup checkpoint")
+        pending = e["pending_file"]
+        if pending is not None:
+            fields(pending, "purpose path expected_sha256 expected_uid expected_gid expected_mode")
+            require(pending["purpose"] in ("transfer", "restore") and
+                    re.fullmatch(r"/etc/sysctl.d/\.dvt-sysctl-[0-9a-f]{32}\.tmp", pending["path"]), "invalid pending path")
+            expected_phase = "TRANSFER_PENDING" if pending["purpose"] == "transfer" else "RESTORE_PENDING"
+            require(e["phase"] == expected_phase and
+                    pending["expected_sha256"] == e["transferred_sha256" if pending["purpose"] == "transfer" else "original_sha256"]
+                    and all(pending["expected_" + k] == metadata[k] for k in ("uid", "gid", "mode")), "invalid pending intent")
+        require(e["phase"] != "TRANSFER_PENDING" or pending is not None, "missing transfer registration")
+        if e["last_error"] is not None:
+            error = e["last_error"]
+            fields(error, "reason_code operation observed_phase at")
+            require(error["reason_code"] in {"TAKEOVER_BACKUP_INVALID", "TAKEOVER_SOURCE_CHANGED", "TAKEOVER_RECOVERY_REQUIRED"}
+                    and error["operation"] in {"transfer", "restore", "rollback"}
+                    and error["observed_phase"] in set().union(*allowed.values())
+                    and re.fullmatch(r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ", error["at"]), "invalid error record")
+
+    def prepare(self, state_path, envelope, final_dir):
+        plan = envelope["plan"]
+        require(digest(canonical(plan)) == envelope["sha256"], "invalid plan envelope")
+        state = loads(state_path.read_text())
+        source = plan["source"]
+        data, metadata = self.read_source(source["path"])
+        require(digest(data) == source["sha256"] and metadata == source["metadata"], "source changed after confirmation")
+        require(all(state["original_sysctls"][k["key"]].strip() == k["runtime_value"] for k in plan["keys"]), "runtime baseline changed")
+        keys = [{k: v for k, v in item.items() if k != "runtime_value"} for item in plan["keys"]]
+        backup = state_path.parent / "external-sysctl.original"
+        fd = os.open(backup, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
+        with os.fdopen(fd, "wb") as stream:
+            os.fchown(stream.fileno(), 0, 0)
+            os.fchmod(stream.fileno(), 0o600)
+            stream.write(data)
+            stream.flush()
+            os.fsync(stream.fileno())
+        require(digest(backup.read_bytes()) == source["sha256"], "backup verification failed")
+        state["external_sysctl_takeover"] = {
+            "format_version": 1, "phase": "PREPARED", "plan_sha256": envelope["sha256"],
+            "inventory_sha256": plan["inventory_sha256"], "source_path": source["path"],
+            "backup_path": str(Path(final_dir) / backup.name), "original_sha256": source["sha256"],
+            "transferred_sha256": source["transferred_sha256"], "original_metadata": metadata,
+            "keys": keys, "authorization": {"method": "plan-digest", "accepted_plan_sha256": envelope["sha256"],
+                "accepted_boot_id": plan["target"]["boot_id"], "accepted_at": utc(),
+                "source_attestation": "operator-attested-static"}, "pending_file": None, "last_error": None}
+        state["swap"]["creation_pending"] = False
+        self.validate(state, final_dir)
+        commit(state_path, state)
+        fsync_path(state_path.parent / "qdisc-original.json")
+        fsync_path(state_path.parent)
+
+    def repeated_intent(self, state, state_dir, context):
+        self.validate(state, state_dir)
+        e = state["external_sysctl_takeover"]
+        # 摘要不代替当前维护权：接管后新增的包、diversion 或 alternatives 登记必须阻断。
+        self.package_check(e["source_path"])
+        original = Path(e["backup_path"]).read_bytes()
+        require(digest(original) == e["original_sha256"], "backup/content binding failed", "TAKEOVER_BACKUP_INVALID")
+        selected, inventory, baselines = self.selected(e["source_path"], original, owned=True)
+        require(selected == e["keys"] and inventory == e["inventory_sha256"], "relevant configuration inventory changed")
+        context["target"]["boot_id"] = e["authorization"]["accepted_boot_id"]
+        plan = {"plan_version": 1, "target": context["target"],
+                "source": {"path": e["source_path"], "sha256": e["original_sha256"],
+                           "metadata": e["original_metadata"], "transferred_sha256": e["transferred_sha256"]},
+                "inventory_sha256": e["inventory_sha256"],
+                "distribution_baselines": baselines,
+                "keys": [{**k, "runtime_value": state["original_sysctls"][k["key"]].strip()} for k in e["keys"]],
+                "apply_intent": context["apply_intent"], "source_attestation": "operator-attested-static"}
+        require(digest(canonical(plan)) == e["plan_sha256"], "repeated apply intent differs from accepted plan", "TAKEOVER_PLAN_CHANGED")
+
+    def guard(self, state, state_dir, mode="restore"):
+        self.validate(state, state_dir)
+        e = state["external_sysctl_takeover"]
+        backup = Path(e["backup_path"])
+        item = backup.lstat()
+        require(stat.S_ISREG(item.st_mode) and item.st_nlink == 1 and item.st_uid == item.st_gid == 0
+                and stat.S_IMODE(item.st_mode) == 0o600, "unsafe backup")
+        original = backup.read_bytes()
+        transferred = self.transform(original, e["keys"])
+        require(digest(original) == e["original_sha256"] and
+                digest(transferred) == e["transferred_sha256"], "backup/content binding failed", "TAKEOVER_BACKUP_INVALID")
+        # 仅已登记且摘要绑定的注释前缀可以扩展读取上限；原文件准入仍是 1 MiB。
+        data, metadata = self.read_source(e["source_path"], max_bytes=len(transferred))
+        require(all(metadata[k] == e["original_metadata"][k] for k in ("uid", "gid", "mode")), "source metadata drift")
+        observed = digest(data)
+        require(observed in {e["original_sha256"], e["transferred_sha256"]}, "external source edited; preserving evidence", "TAKEOVER_SOURCE_CHANGED")
+        if e["phase"] == "RESTORED":
+            require(observed == e["original_sha256"] and
+                    not self.path(self.managed).exists() and not self.path(self.managed).is_symlink(),
+                    "RESTORED checkpoint no longer matches source/DVT file")
+        if mode == "verify":
+            require(e["phase"] == "TRANSFERRED" and observed == e["transferred_sha256"], "takeover is not transferred")
+        if mode == "transfer":
+            require(observed == e["original_sha256"] and metadata == e["original_metadata"], "source identity changed")
+            for key in e["keys"]:
+                result = command("sysctl", "-n", key["key"])
+                require(result.returncode == 0 and result.stdout.strip() == state["original_sysctls"][key["key"]].strip(), "runtime changed before transfer")
+        self.package_check(e["source_path"])
+        selected, inventory, _ = self.selected(e["source_path"], original, owned=True)
+        require(selected == e["keys"] and inventory == e["inventory_sha256"], "relevant configuration inventory changed")
+        pending = e["pending_file"]
+        if pending:
+            path = self.path(pending["path"])
+            if path.exists() or path.is_symlink():
+                attrs = self.metadata(path)
+                require(all(attrs[k] == pending["expected_" + k] for k in ("uid", "gid", "mode"))
+                        and digest(path.read_bytes()) == pending["expected_sha256"],
+                        "partial/unknown pending file; manual reconciliation required", "TAKEOVER_RECOVERY_REQUIRED")
+        return original, observed
+
+    def replace_source(self, state_path, purpose):
+        state = loads(state_path.read_text())
+        original, observed = self.guard(state, state_path.parent, purpose)
+        e = state["external_sysctl_takeover"]
+        if purpose == "restore" and observed == e["original_sha256"]:
+            # rename 后目录同步失败时，原字节已可见；重试必须先确认持久化再清意图。
+            fsync_path(self.source_path(e["source_path"]).parent)
+        pending = e["pending_file"]
+        if pending:
+            path = self.path(pending["path"])
+            if path.exists():
+                path.unlink()
+            fsync_path(path.parent)
+            # 旧意图先清除；不让第二条随机路径覆盖尚未对账的证据。
+            e["pending_file"] = None
+        desired = e["transferred_sha256" if purpose == "transfer" else "original_sha256"]
+        if purpose == "restore":
+            state["state"] = "ROLLBACK_PENDING"
+            e["phase"] = "RESTORE_PENDING"
+            self.validate(state, state_path.parent)
+            commit(state_path, state)
+        if observed != desired:
+            path = self.path("/etc/sysctl.d/.dvt-sysctl-" + secrets.token_hex(16) + ".tmp")
+            e["pending_file"] = {"purpose": purpose, "path": "/etc/sysctl.d/" + path.name,
+                "expected_sha256": desired, **{"expected_" + k: e["original_metadata"][k] for k in ("uid", "gid", "mode")}}
+            e["phase"] = "TRANSFER_PENDING" if purpose == "transfer" else "RESTORE_PENDING"
+            self.validate(state, state_path.parent)
+            commit(state_path, state)
+            data = self.transform(original, e["keys"]) if purpose == "transfer" else original
+            fd = os.open(path, os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW | os.O_WRONLY, 0o600)
+            with os.fdopen(fd, "wb") as stream:
+                stream.write(data)
+                stream.flush()
+                os.fchown(stream.fileno(), e["original_metadata"]["uid"], e["original_metadata"]["gid"])
+                os.fchmod(stream.fileno(), int(e["original_metadata"]["mode"], 8))
+                os.fsync(stream.fileno())
+            self.guard(state, state_path.parent, purpose)
+            durable_replace(path, self.source_path(e["source_path"]))
+            require(digest(self.source_path(e["source_path"]).read_bytes()) == desired, "source replacement verification failed")
+        e["pending_file"] = None
+        e["last_error"] = None
+        if purpose == "transfer":
+            e["phase"] = "TRANSFERRED"
+        # RESTORE_PENDING 保持到 Bash 已移除 DVT sysctl 并同步目录。
+        self.validate(state, state_path.parent)
+        commit(state_path, state)
+
+
+def main(argv):
+    operation, *args = argv
+    engine = Takeover()
+    if operation == "plan":
+        print(canonical(engine.plan(args[0], loads(args[1]))).decode())
+    elif operation == "validate":
+        state = loads(Path(args[0]).read_text())
+        engine.validate(state, args[1])
+    elif operation == "prepare":
+        engine.prepare(Path(args[0]), loads(args[1]), args[2])
+    elif operation == "repeat":
+        path = Path(args[0])
+        engine.repeated_intent(loads(path.read_text()), path.parent, loads(args[1]))
+    elif operation in ("transfer", "restore"):
+        engine.replace_source(Path(args[0]), operation)
+    elif operation in ("guard", "verify", "original"):
+        path = Path(args[0])
+        state = loads(path.read_text())
+        _, observed = engine.guard(state, path.parent, "verify" if operation == "verify" else "restore")
+        if operation == "original":
+            require(observed == state["external_sysctl_takeover"]["original_sha256"] and
+                    state["external_sysctl_takeover"]["pending_file"] is None, "source not fully restored")
+    elif operation == "restored":
+        path = Path(args[0])
+        state = loads(path.read_text())
+        require(not engine.path(engine.managed).exists(), "DVT sysctl still exists")
+        state["external_sysctl_takeover"]["phase"] = "RESTORED"
+        engine.validate(state, path.parent)
+        commit(path, state)
+    elif operation == "failure":
+        path = Path(args[0])
+        state = loads(path.read_text())
+        engine.validate(state, path.parent)
+        e = state["external_sysctl_takeover"]
+        require(not state.get("rollback_cleanup_ready") and state["state"] != "SWAP_RETAINED", "cleanup state cannot reenter recovery")
+        e["last_error"] = {"reason_code": "TAKEOVER_RECOVERY_REQUIRED", "operation": args[1],
+                           "observed_phase": e["phase"], "at": utc()}
+        state["state"] = "DEGRADED"
+        engine.validate(state, path.parent)
+        commit(path, state)
+    elif operation == "commit":
+        temporary, target = map(Path, args)
+        state = loads(temporary.read_text())
+        engine.validate(state, target.parent)
+        os.chmod(temporary, 0o600)
+        os.chown(temporary, 0, 0)
+        durable_replace(temporary, target)
+    elif operation == "sync":
+        for path in args:
+            fsync_path(Path(path))
+    else:
+        raise Conflict("unknown takeover operation")
+
+
+if __name__ == "__main__":
+    try:
+        main(sys.argv[1:])
+    except (Conflict, OSError, ValueError, KeyError, TypeError) as exc:
+        print("[x] " + getattr(exc, "code", "TAKEOVER_RECOVERY_REQUIRED") +
+              " operation=" + (sys.argv[1] if len(sys.argv) > 1 else "unknown") + ": " + str(exc), file=sys.stderr)
+        sys.exit(4)
+PY_EXTERNAL_SYSCTL
+}
+
+external_sysctl_active() {
+  [ -f "${STATE_FILE:-}" ] && jq -e '.external_sysctl_takeover | type == "object"' "$STATE_FILE" >/dev/null 2>&1
+}
+
+external_sysctl_plan() {
+  local context path
+  [ "$TARGET_OS_ID:$TARGET_OS_VERSION" = 'debian:13' ] ||
+    die "$EXIT_UNSUPPORTED" '本候选仅在 Debian 13 开放新的外部 sysctl 接管；其他平台保留既有路径。'
+  [ "$UPDATE_PREFLIGHT" = '0' ] || die "$EXIT_USAGE" '升级预检不能启动外部 sysctl 接管。'
+  [ ! -e "$STATE_DIR" ] && [ ! -L "$STATE_DIR" ] || die "$EXIT_CONFLICT" '新接管仅接受无状态的首次 apply。'
+  for path in "${STATE_DIR}.init."*; do
+    [ ! -e "$path" ] && [ ! -L "$path" ] || die "$EXIT_CONFLICT" '发现初始事务暂存材料，请先核对归属。'
+  done
+  [ ! -e /var/lib/debian-vps-tuning-migrations/active ] && [ ! -L /var/lib/debian-vps-tuning-migrations/active ] ||
+    die "$EXIT_CONFLICT" '存在迁移登记；不能开始新接管。'
+  context="$(external_sysctl_context)" || return 1
+  EXTERNAL_SYSCTL_PLAN="$(external_sysctl_python plan "$DVT_SYSCTL_TAKEOVER_PATH" "$context")" ||
+    die "$EXIT_CONFLICT" '外部 sysctl 接管检查失败；未修改配置。'
+}
+
+external_sysctl_context() {
+  local units units_explicit=false
+  [ -z "$PROXY_SERVICE_UNITS_INPUT" ] || units_explicit=true
+  units="$(profile_service_units | LC_ALL=C sort -u | jq -Rsc 'split("\n") | map(select(length>0))')" || return 1
+  jq -cn --arg version "$SCRIPT_VERSION" --arg hash "$(sha256sum "${BASH_SOURCE[0]}" | awk '{print $1}')" \
+    --arg os "$TARGET_OS_ID" --arg osv "$TARGET_OS_VERSION" --arg profile "$PROFILE_ID" \
+    --arg boot "$(cat /proc/sys/kernel/random/boot_id)" --argjson port "$PORT_SPEED_MBPS" \
+    --argjson rtt "$BUFFER_TARGET_RTT_MS" --arg mode "$BUF_MAX_MODE" --argjson buf "$BUF_MAX" \
+    --argjson swap "$ENABLE_SWAP" --argjson size "$SWAP_MB" --argjson units "$units" --argjson explicit "$units_explicit" --argjson require "$REQUIRE_PROXY_SERVICE" \
+    '{target:{script_version:$version,script_sha256:$hash,os_id:$os,os_version:$osv,profile_id:$profile,boot_id:$boot},
+      apply_intent:{port_mbps:$port,target_rtt_ms:$rtt,buffer_mode:$mode,buffer_max_bytes:$buf,
+         swap_enabled:($swap==1),swap_mib:(if $swap==1 then $size else null end),proxy_units:$units,proxy_units_explicit:$explicit,require_proxy_service:($require==1)}}'
+}
+
+external_sysctl_show_plan() {
+  printf '%s\n' "$EXTERNAL_SYSCTL_PLAN" | jq -r '.plan.keys[] | "[takeover] \(.key): persisted=\(.persisted_value) runtime=\(.runtime_value) target=\(.target_value)"'
+  printf '%s\n' "$EXTERNAL_SYSCTL_PLAN" | jq -r '.plan.distribution_baselines[] | "[baseline] \(.path): \(.key)=\(.value) package=\(.package)（发行版基线，保留不改）"'
+  info '只接管列出的行，保留其他内容；确认即声明该文件由操作者负责且无持续生成者。'
+  printf 'takeover_plan_sha256=%s\n' "$(jq -r '.sha256' <<<"$EXTERNAL_SYSCTL_PLAN")"
+  printf 'DVT_SYSCTL_TAKEOVER_PLAN_V1=%s\n' "$EXTERNAL_SYSCTL_PLAN"
+}
+
 state_file_path_is_valid() {
   local candidate="$1" result
   [ -f "$candidate" ] && [ ! -L "$candidate" ] || return 1
@@ -356,7 +1033,7 @@ state_file_path_is_valid() {
       (if .schema_version == $schema then
         (.script_version == $version or
           ($update_preflight == 1 and
-            (.script_version | test("^(0\\.1\\.0-rc\\.([1-9]|1[0-9])|0\\.2\\.0-rc\\.[23456]|0\\.3\\.0-rc\\.2|0\\.3\\.0|0\\.3\\.1-rc\\.1)$")))) and
+            (.script_version | test("^(0\\.1\\.0-rc\\.([1-9]|1[0-9])|0\\.2\\.0-rc\\.[23456]|0\\.3\\.0-rc\\.2|0\\.3\\.0|0\\.3\\.1-rc\\.1|0\\.3\\.1)$")))) and
         (.provider_sysctl_transfer | type == "object") and
         (.provider_sysctl_transfer.required | type == "boolean") and
         (.provider_sysctl_transfer.source_path == $provider_file) and
@@ -392,9 +1069,21 @@ state_file_path_is_valid() {
             .provider_sysctl_transfer.original_mode == "000")) and
           (.provider_sysctl_transfer.keys | length == 0)
         end)
-      else true end))
+      else (.script_version | test("^0\\.1\\.0-rc\\.([1-9]|1[01])$")) end))
   ' "$candidate" 2>/dev/null)" || return 1
-  [ "$result" = 'true' ]
+  [ "$result" = 'true' ] || return 1
+  if [ "$(jq -r '.script_version' "$candidate")" = "$SCRIPT_VERSION" ]; then
+    jq -e 'has("external_sysctl_takeover")' "$candidate" >/dev/null || return 1
+    if jq -e '.external_sysctl_takeover != null' "$candidate" >/dev/null; then
+      external_sysctl_python validate "$candidate" "$STATE_DIR" || return 1
+    else
+      [ ! -e "${STATE_DIR}/external-sysctl.original" ] && [ ! -L "${STATE_DIR}/external-sysctl.original" ] || return 1
+      # jq 默认以后出现的成员为准；不能让第二个 null 隐藏已登记的接管责任。
+      # 显式消费流，避免 jq 1.7 的 stream+slurp 在 EOF 再产生空批次。
+      jq --stream -n -e '[inputs | select(length == 2 and .[0][0] == "external_sysctl_takeover")] ==
+        [[["external_sysctl_takeover"],null]]' "$candidate" >/dev/null || return 1
+    fi
+  fi
 }
 
 state_file_is_valid() { state_file_path_is_valid "$STATE_FILE"; }
@@ -421,6 +1110,10 @@ state_get() { jq -er "$1" "$STATE_FILE"; }
 
 atomic_json_commit() {
   local target="$1" tmp="$2"
+  if jq -e '.external_sysctl_takeover | type == "object"' "$tmp" >/dev/null 2>&1; then
+    external_sysctl_python commit "$tmp" "$target"
+    return $?
+  fi
   if [ ! -f "$tmp" ] || [ -L "$tmp" ] || [ ! -s "$tmp" ] ||
     ! jq -e -s 'length == 1 and (.[0] | type == "object")' "$tmp" >/dev/null ||
     ! chmod 0600 "$tmp" || ! chown root:root "$tmp" || ! mv -f -- "$tmp" "$target"; then
@@ -528,8 +1221,27 @@ check_preflight_state() {
   esac
 }
 
+ubuntu2404_qdisc_baseline_is_valid() {
+  local file="$1" logical=/etc/sysctl.d/10-bufferbloat.conf owner records expected actual LC_ALL=C
+  [ "$file" = "${SYSCTL_SCAN_ROOT}/sysctl.d/10-bufferbloat.conf" ] || return 1
+  [ "$SYSCTL_FILE" = "${SYSCTL_SCAN_ROOT}/sysctl.d/90-proxy-vps.conf" ] || return 1
+  [[ "${file##*/}" < "${SYSCTL_FILE##*/}" ]] || return 1
+  [ -f "$file" ] && [ ! -L "$file" ] && [ "$(stat -c '%u:%h' "$file" 2>/dev/null)" = 0:1 ] || return 1
+  owner="$(dpkg-query -S "$logical" 2>/dev/null)" || return 1
+  [ "$owner" = "procps: $logical" ] || return 1
+  records="$(dpkg-query -W -f='${Conffiles}\n' procps 2>/dev/null)" || return 1
+  expected="$(awk -v path="$logical" '
+    $1==path {count++; if(NF!=2 || length($2)!=32 || $2 !~ /^[0-9a-f]+$/) bad=1; hash=$2}
+    END {if(count!=1 || bad) exit 1; print hash}
+  ' <<<"$records")" || return 1
+  actual="$(md5sum -- "$file")" || return 1
+  [ "${actual%% *}" = "$expected" ] || return 1
+  # report 已要求该键只有一条相关赋值；其他受管键继续按通常规则逐一拒绝。
+  grep -Eq '^[[:space:]]*-net\.core\.default_qdisc[[:space:]]*=[[:space:]]*fq_codel[[:space:]]*$' "$file"
+}
+
 report_sysctl_conflicts() {
-  local key file found=0 escaped canonical managed_canonical provider_file expected count
+  local key file found=0 escaped canonical managed_canonical provider_file expected count declaration token normalized
   local -a files=()
   declare -A seen=()
 
@@ -550,13 +1262,34 @@ report_sysctl_conflicts() {
     seen["$canonical"]=1
     for key in "${PROFILE_SYSCTL_KEYS[@]}"; do
       escaped="${key//./\\.}"
-      if grep -Eq "^[[:space:]]*${escaped}[[:space:]]*=" "$file"; then
+      count=0
+      while IFS= read -r declaration || [ -n "$declaration" ]; do
+        [[ "$declaration" = *'='* ]] || continue
+        token="${declaration%%=*}"
+        token="${token#"${token%%[![:space:]]*}"}"
+        token="${token%%[[:space:]]*}"
+        case "$token" in '' | \#* | \;*) continue ;; esac
+        normalized="${token#-}"
+        while [[ "$normalized" = /* ]]; do normalized="${normalized#/}"; done
+        normalized="${normalized//\//.}"
+        while [[ "$normalized" = *..* ]]; do normalized="${normalized//../.}"; done
+        # RHS 保持 glob 模式，识别会命中受管键的括号、星号和问号声明。
+        # shellcheck disable=SC2053
+        if [[ "$key" = $normalized ]]; then count=$((count + 1)); fi
+      done <"$file"
+      if [ "$count" -gt 0 ]; then
+        if [ "${TARGET_OS_ID:-}:${TARGET_OS_VERSION:-}" = ubuntu:24.04 ] &&
+          [ "$key" = net.core.default_qdisc ] && [ "$count" -eq 1 ] &&
+          ubuntu2404_qdisc_baseline_is_valid "$file"; then
+          # 豁免只属于这个加载名；其后加载别名仍须作为竞争定义检查。
+          seen["$canonical"]=''
+          continue
+        fi
         expected=''
         case "$key" in
           net.core.default_qdisc) expected='fq' ;;
           net.ipv4.tcp_congestion_control) expected='bbr' ;;
         esac
-        count="$(grep -Ec "^[[:space:]]*${escaped}[[:space:]]*=" "$file")"
         if [ "$file" = "$provider_file" ] && [ -n "$expected" ] && [ "$count" -eq 1 ] &&
           [ ! -L "$file" ] && [ "$(stat -c '%u' "$file" 2>/dev/null || true)" = '0' ] &&
           grep -Eq "^[[:space:]]*${escaped}[[:space:]]*=[[:space:]]*${expected}[[:space:]]*$" "$file"; then
@@ -577,6 +1310,9 @@ report_sysctl_conflicts() {
 
 scan_sysctl_conflicts() {
   if ! report_sysctl_conflicts; then
+    if [ "${TARGET_OS_ID:-}:${TARGET_OS_VERSION:-}" = debian:13 ] && [ ! -e "$STATE_DIR" ] && [ ! -L "$STATE_DIR" ]; then
+      warn '首次安装可用 dvt preflight --takeover-sysctl /etc/sysctl.d/文件.conf 只读评估单文件有限接管；评估通过仍须确认准确计划，不会自动修改。'
+    fi
     die "$EXIT_CONFLICT" '存在不能安全自动迁移的重复 sysctl 定义；请人工确认其归属和目标值。'
   fi
 }
@@ -932,12 +1668,31 @@ run_preflight() {
   check_resource_profile
   check_managed_paths
   [ "$context" = 'apply' ] || check_preflight_state
-  scan_sysctl_conflicts
+  if [ -n "${DVT_SYSCTL_TAKEOVER_PATH:-}" ] && ! state_exists; then
+    external_sysctl_plan
+  elif external_sysctl_active; then
+    external_sysctl_python verify "$STATE_FILE" || die "$EXIT_CONFLICT" '接管状态核验失败；请先完成 rollback。'
+    if [ "$context" = 'apply' ]; then
+      external_sysctl_python repeat "$STATE_FILE" "$(external_sysctl_context)" ||
+        die "$EXIT_CONFLICT" '重复 apply 的完整意图与首次确认不匹配；本次未写入，请使用 verify 或明确的 reconfigure。'
+    fi
+    if [ -n "${DVT_SYSCTL_TAKEOVER_PATH:-}" ]; then
+      [ "$DVT_SYSCTL_TAKEOVER_PATH" = "$(state_get '.external_sysctl_takeover.source_path')" ] &&
+        [ "$DVT_SYSCTL_TAKEOVER_ACCEPT" = "$(state_get '.external_sysctl_takeover.plan_sha256')" ] ||
+        die "$EXIT_CONFLICT" '重复 apply 的接管参数不匹配。'
+    fi
+  else
+    [ -z "${DVT_SYSCTL_TAKEOVER_PATH:-}" ] || die "$EXIT_CONFLICT" '不能向既有状态追加接管。'
+    scan_sysctl_conflicts
+  fi
   check_bbr_fq_capability
   validate_qdisc_topology
   check_swap_preconditions
   show_environment
-  if [ "$PROVIDER_SYSCTL_TRANSFER_REQUIRED" -eq 1 ]; then
+  if [ -n "${EXTERNAL_SYSCTL_PLAN:-}" ]; then
+    external_sysctl_show_plan
+    info 'PASS_WITH_EXTERNAL_SYSCTL_TAKEOVER_CONFIRMATION_REQUIRED'
+  elif [ "$PROVIDER_SYSCTL_TRANSFER_REQUIRED" -eq 1 ]; then
     info "预检通过（PASS_WITH_PROVIDER_SYSCTL_TRANSFER）；apply 将在事务保护下迁移厂商 sysctl 配置归属；警告数：${WARNINGS}。"
   else
     info "预检通过；警告数：${WARNINGS}。"
@@ -1032,11 +1787,15 @@ write_initial_state_files() {
           original_gid:(if $provider_required then $provider_gid else null end),
           original_mode:(if $provider_required then $provider_mode else null end),
           keys:$provider_keys,state:$provider_state},
+       external_sysctl_takeover:null,
        managed_files:[],timestamps:{prepared:$now,last_update:$now}}' >"$tmp" ||
     ! atomic_json_commit "$STATE_FILE" "$tmp"; then
     rm -f -- "$tmp"
     error '无法创建有效的初始事务状态；未提交空状态文件。'
     return 1
+  fi
+  if [ -n "${EXTERNAL_SYSCTL_PLAN:-}" ]; then
+    external_sysctl_python prepare "$STATE_FILE" "$EXTERNAL_SYSCTL_PLAN" "$final_state_dir" || return 1
   fi
   # 构造发生在暂存目录，持久引用和验证合同始终绑定最终目录。
   ( STATE_DIR="$final_state_dir" state_file_is_valid ) || {
@@ -1071,6 +1830,9 @@ write_initial_state() {
   fi
   STATE_DIR_CREATED=1
   INITIAL_STATE_STAGING_DIR=''
+  if [ -n "${EXTERNAL_SYSCTL_PLAN:-}" ]; then
+    external_sysctl_python sync "$(dirname "$STATE_DIR")" || return 1
+  fi
   state_file_is_valid || return 1
 }
 
@@ -1174,10 +1936,15 @@ write_managed_file() {
       return 1
     fi
   fi
+  if external_sysctl_active && ! external_sysctl_python sync "$tmp"; then
+    rm -f -- "$tmp"
+    return 1
+  fi
   if ! mv -f -- "$tmp" "$path"; then
     rm -f -- "$tmp"
     return 1
   fi
+  if external_sysctl_active; then external_sysctl_python sync "$path" "$dir" || return 1; fi
 }
 
 refresh_managed_files() {
@@ -1473,13 +2240,49 @@ state_set_swap_created() {
   inode="$(stat -c '%i' "$SWAP_FILE")" || return 1
   tmp="$(mktemp "${STATE_FILE}.tmp.XXXXXX")" || return 1
   if ! jq --argjson size "$SWAP_MB" --argjson device "$device" --argjson inode "$inode" --argjson active "$active" \
-    '.swap.created_by_script=true | .swap.size_mib=$size | .swap.device=$device | .swap.inode=$inode | .swap.active=$active' "$STATE_FILE" >"$tmp" ||
+    '.swap.created_by_script=true | .swap.size_mib=$size | .swap.device=$device | .swap.inode=$inode | .swap.active=$active |
+      if .external_sysctl_takeover != null then .swap.creation_pending=false else . end' "$STATE_FILE" >"$tmp" ||
     ! atomic_json_commit "$STATE_FILE" "$tmp"; then
     rm -f -- "$tmp"
     error '无法原子记录 swap 所有权；原状态文件保持不变。'
     return 1
   fi
   state_file_is_valid || { error 'swap 所有权更新后状态校验失败。'; return 1; }
+}
+
+external_sysctl_register_swap() {
+  local tmp
+  tmp="$(mktemp "${STATE_FILE}.tmp.XXXXXX")" || return 1
+  if ! jq --argjson size "$SWAP_MB" '.swap.creation_pending=true | .swap.size_mib=$size' "$STATE_FILE" >"$tmp" ||
+    ! atomic_json_commit "$STATE_FILE" "$tmp"; then
+    rm -f -- "$tmp"
+    return 1
+  fi
+}
+
+external_sysctl_reconcile_swap() {
+  local swaps tmp references
+  jq -e '.swap.creation_pending == true' "$STATE_FILE" >/dev/null || return 0
+  [ "$(state_get '.swap.path')" = "$SWAP_FILE" ] || return 1
+  swaps="$(swapon --show=NAME --noheadings)" || return 1
+  if awk '{$1=$1;print}' <<<"$swaps" | grep -Fx -- "$SWAP_FILE" >/dev/null; then return 1; fi
+  # 创建意图不能证明 inode 归属：排他创建可能败给其他 root 进程。
+  references="$(awk -v path="$SWAP_FILE" '
+    /^[[:space:]]*#/ {next}
+    {sub(/[[:space:]]+#.*/, "")}
+    $1 == path || $2 == path {print "referenced"}
+  ' "$FSTAB_FILE")" || return 1
+  [ -z "$references" ] || return 1
+  if [ -e "$SWAP_FILE" ] || [ -L "$SWAP_FILE" ]; then
+    error 'swap 路径存在但尚未持久登记 inode；即使是 root 空文件也不能证明归属，请保留并人工对账。'
+    return 1
+  else
+    tmp="$(mktemp "${STATE_FILE}.tmp.XXXXXX")" || return 1
+    if ! jq '.swap.creation_pending=false' "$STATE_FILE" >"$tmp" || ! atomic_json_commit "$STATE_FILE" "$tmp"; then
+      rm -f -- "$tmp"
+      return 1
+    fi
+  fi
 }
 
 state_set_fstab_swap_owned() {
@@ -1522,10 +2325,12 @@ create_swap_if_needed() {
   swaps="$(swapon --show=NAME --noheadings)" || die "$EXIT_CONFLICT" '无法查询活动 swap；停止创建并保留恢复状态。'
   if grep '[^[:space:]]' <<<"$swaps" >/dev/null; then return 0; fi
   [ ! -e "$SWAP_FILE" ] && [ ! -L "$SWAP_FILE" ] || die "$EXIT_CONFLICT" "${SWAP_FILE} 已存在，拒绝覆盖。"
+  if external_sysctl_active; then external_sysctl_register_swap || return 1; fi
   # 在分配/初始化/激活之前绑定 inode；之后的重试不删除并重建文件。
-  # 创建与登记间若被强杀，未归属路径由 purge/cleanup 拒绝，不能猜测所有权。
+  # 旧路径保留未知文件；新接管已登记空文件意图，可对账后绑定 inode。
   (umask 077; set -o noclobber; : >"$SWAP_FILE") || die "$EXIT_CONFLICT" '无法排他创建 swap 文件。'
   state_set_swap_created false || die 1 '无法持久记录 swap 所有权；未激活，保留路径和状态供检查。'
+  if external_sysctl_active; then external_sysctl_python sync "$SWAP_FILE" "$(dirname "$SWAP_FILE")" || return 1; fi
   info "创建 ${SWAP_MB} MiB 应急 swap：${SWAP_FILE}"
   if command -v fallocate >/dev/null 2>&1 && fallocate -l "${SWAP_MB}M" "$SWAP_FILE"; then :; else
     if ! dd if=/dev/zero of="$SWAP_FILE" bs=1M count="$SWAP_MB" status=none conv=fsync; then
@@ -1553,6 +2358,7 @@ create_swap_if_needed() {
   if ! ensure_fstab_swap_line; then
     die 1 '无法可靠写入 /etc/fstab；保留 swap 和所有权，交由回滚处理。'
   fi
+  if external_sysctl_active; then external_sysctl_python sync "$FSTAB_FILE" || return 1; fi
 }
 
 profile_service_units() {
@@ -1749,6 +2555,9 @@ verify_fq_service() {
 
 verify_settings_common() {
   local failures=0 key expected actual qhash unit_path
+  if external_sysctl_active; then
+    external_sysctl_python verify "$STATE_FILE" || failures=$((failures + 1))
+  fi
   verify_provider_sysctl_transfer || failures=$((failures + 1))
   if ! report_sysctl_conflicts; then
     error '检测到本项目以外的重复 sysctl 配置归属；verify 拒绝通过。'
@@ -1905,6 +2714,9 @@ prepare_reconfigure_backups() {
   fi
   RECONFIGURE_STATE_BACKUP_SHA256="$state_hash"
   RECONFIGURE_SYSCTL_BACKUP_SHA256="$sysctl_hash"
+  if external_sysctl_active; then
+    external_sysctl_python sync "$RECONFIGURE_STATE_BACKUP" "$RECONFIGURE_SYSCTL_BACKUP" "$STATE_DIR" || return 1
+  fi
 }
 
 cleanup_reconfigure_backups() {
@@ -1994,10 +2806,20 @@ write_reconfigure_failure_evidence() {
 restore_reconfigure_sysctl_backup() {
   local tmp
   tmp="$(mktemp "${SYSCTL_FILE}.reconfigure-restore.XXXXXX")" || return 1
-  if ! install -o root -g root -m 0644 "$RECONFIGURE_SYSCTL_BACKUP" "$tmp" ||
-    ! mv -f -- "$tmp" "$SYSCTL_FILE"; then
+  if ! install -o root -g root -m 0644 "$RECONFIGURE_SYSCTL_BACKUP" "$tmp"; then
     rm -f -- "$tmp"
     return 1
+  fi
+  if external_sysctl_active && ! external_sysctl_python sync "$tmp"; then
+    rm -f -- "$tmp"
+    return 1
+  fi
+  if ! mv -f -- "$tmp" "$SYSCTL_FILE"; then
+    rm -f -- "$tmp"
+    return 1
+  fi
+  if external_sysctl_active; then
+    external_sysctl_python sync "$SYSCTL_FILE" "$(dirname "$SYSCTL_FILE")" || return 1
   fi
 }
 
@@ -2042,11 +2864,59 @@ record_reconfigure_recovery_failure() {
   return 0
 }
 
+reconfigure_external_guard() {
+  external_sysctl_active || return 0
+  # 重配置不恢复外部原件；源必须仍是 TRANSFERRED，不能追认人为恢复的原始字节。
+  external_sysctl_python verify "$STATE_FILE" || return 1
+  [ -f "$SYSCTL_FILE" ] && [ ! -L "$SYSCTL_FILE" ] &&
+    [ "$(stat -c '%u:%g:%a:%h' "$SYSCTL_FILE")" = '0:0:644:1' ] || return 1
+  local actual previous target PORT_SPEED_MBPS BUFFER_TARGET_RTT_MS BUF_MAX
+  actual="$(sha256sum "$SYSCTL_FILE" | awk '{print $1}')" || return 1
+  previous="$(state_get '.reconfigure.sysctl_backup_sha256')" || return 1
+  [ "$actual" != "$previous" ] || return 0
+  # candidate 发布与状态登记之间也可能中断；只接受已登记目标能准确重建的字节。
+  PORT_SPEED_MBPS="$(state_get '.reconfigure.target_network.port_speed_mbps')" || return 1
+  BUFFER_TARGET_RTT_MS="$(state_get '.reconfigure.target_network.target_rtt_ms')" || return 1
+  BUF_MAX="$(state_get '.reconfigure.target_network.buffer_max_bytes')" || return 1
+  target="$(render_sysctl_profile | sha256sum | awk '{print $1}')" || return 1
+  [ "$actual" = "$target" ]
+}
+
+confirm_published_reconfigure_state() {
+  external_sysctl_active || return 1
+  state_file_is_valid && reconfigure_source_state_is_valid || return 1
+  local port rtt buf mode path
+  local PORT_SPEED_MBPS_INPUT BUFFER_TARGET_RTT_MS_INPUT BUF_MAX_INPUT
+  local PORT_SPEED_MBPS BUFFER_TARGET_RTT_MS BUF_MAX BUF_MAX_MODE
+  port="$(state_get '.network.port_speed_mbps')" || return 1
+  rtt="$(state_get '.network.target_rtt_ms')" || return 1
+  buf="$(state_get '.network.buffer_max_bytes')" || return 1
+  mode="$(state_get '.network.buffer_mode')" || return 1
+  PORT_SPEED_MBPS_INPUT="$port"; BUFFER_TARGET_RTT_MS_INPUT="$rtt"
+  if [ "$mode" = explicit ]; then BUF_MAX_INPUT="$buf"; else BUF_MAX_INPUT=auto; fi
+  validate_inputs || return 1
+  [ "$PORT_SPEED_MBPS:$BUFFER_TARGET_RTT_MS:$BUF_MAX:$BUF_MAX_MODE" = "$port:$rtt:$buf:$mode" ] || return 1
+  # VERIFIED 已发布但目录同步可能中断；只核验当前配置并确认持久化，不猜测旧事务或删除恢复材料。
+  verify_settings || return 1
+  sysctl_profile_matches_network "$port" "$rtt" "$buf" || return 1
+  for path in "$SYSCTL_FILE" "$JOURNAL_FILE" "$FQ_HELPER" "$FQ_SERVICE" "$XUI_DROPIN"; do
+    external_sysctl_python sync "$path" "$(dirname "$path")" || return 1
+  done
+  external_sysctl_python sync "$STATE_FILE" "$STATE_DIR" || return 1
+  info '已确认当前 VERIFIED 提交；未改写配置或清理恢复材料。'
+}
+
 recover_incomplete_reconfigure() {
   local trigger="${1:-manual-recover}" original_rc="${2:-0}" phase transaction_json stage='metadata-validation'
+  local restored_state_hash restored_backup_hash
   state_exists || { error '没有需要恢复的带宽重配置事务。'; return 1; }
   state_file_is_valid || { error 'state.json 无法通过当前版本校验；拒绝猜测恢复。'; return 1; }
   phase="$(state_get '.state')"
+  if [ "$phase" = VERIFIED ] && external_sysctl_active &&
+    jq -e '(.reconfigure? // null) == null' "$STATE_FILE" >/dev/null; then
+    confirm_published_reconfigure_state
+    return $?
+  fi
   case "$phase" in RECONFIGURING | DEGRADED) ;; *) error "当前状态 ${phase} 不是可恢复的带宽重配置事务。"; return 1 ;; esac
   transaction_json="$(jq -c '.reconfigure | select(type == "object")' "$STATE_FILE" 2>/dev/null || true)"
   [ -n "$transaction_json" ] || { error '状态中缺少带宽重配置恢复元数据。'; return 1; }
@@ -2056,6 +2926,12 @@ recover_incomplete_reconfigure() {
     return 1
   fi
 
+  stage='external-ownership-validation'
+  if ! reconfigure_external_guard; then
+    error '重配置恢复前的外部来源或受管文件归属核验失败；未修改系统配置或运行值。'
+    record_reconfigure_recovery_failure "$transaction_json" "$trigger" "$original_rc" "$stage"
+    return 1
+  fi
   stage='restore-sysctl-file'
   if ! restore_reconfigure_sysctl_backup; then
     error '无法原子恢复重配置前的 sysctl 管理文件。'
@@ -2063,6 +2939,11 @@ recover_incomplete_reconfigure() {
     return 1
   fi
   stage='apply-restored-sysctl'
+  if ! reconfigure_external_guard; then
+    error '加载恢复配置前的归属复查失败；未写入内核参数，恢复材料保留。'
+    record_reconfigure_recovery_failure "$transaction_json" "$trigger" "$original_rc" "$stage"
+    return 1
+  fi
   if ! sysctl -p "$SYSCTL_FILE" >/dev/null; then
     error '已恢复旧 sysctl 文件，但无法重新应用其参数。'
     record_reconfigure_recovery_failure "$transaction_json" "$trigger" "$original_rc" "$stage"
@@ -2077,6 +2958,14 @@ recover_incomplete_reconfigure() {
   stage='restore-state'
   if ! restore_reconfigure_state_backup; then
     error '旧配置验证通过，但无法原子恢复旧 state.json。'
+    if external_sysctl_active && state_file_is_valid &&
+      jq -e '.state == "VERIFIED" and ((.reconfigure? // null) == null)' "$STATE_FILE" >/dev/null &&
+      restored_state_hash="$(sha256sum "$STATE_FILE" | awk '{print $1}')" &&
+      restored_backup_hash="$(sha256sum "$RECONFIGURE_STATE_BACKUP" | awk '{print $1}')" &&
+      [ "$restored_state_hash" = "$restored_backup_hash" ]; then
+      error '旧 VERIFIED 已发布但同步未确认；保留状态及备份，请使用 recover 重试完成确认。'
+      return 1
+    fi
     record_reconfigure_recovery_failure "$transaction_json" "$trigger" "$original_rc" "$stage"
     return 1
   fi
@@ -2199,8 +3088,9 @@ remove_fstab_swap_line() {
     :
   else
     grep_rc=$?
-    [ "$grep_rc" -eq 1 ] && return 0
-    return 1
+    [ "$grep_rc" -eq 1 ] || return 1
+    if external_sysctl_active; then external_sysctl_python sync "$(dirname "$fstab_file")" || return 1; fi
+    return 0
   fi
   tmp="$(mktemp "${fstab_file}.proxy-vps-tuning.XXXXXX")" || return 1
   if ! awk -v wanted="$line" '$0 != wanted' "$fstab_file" >"$tmp"; then
@@ -2212,11 +3102,19 @@ remove_fstab_swap_line() {
     return 1
   fi
   if grep -Fqx "$line" "$tmp" ||
-    ! cp --attributes-only --preserve=mode,ownership -- "$fstab_file" "$tmp" ||
-    ! mv -fT -- "$tmp" "$fstab_file"; then
+    ! cp --attributes-only --preserve=mode,ownership -- "$fstab_file" "$tmp"; then
     rm -f -- "$tmp"
     return 1
   fi
+  if external_sysctl_active && ! external_sysctl_python sync "$tmp"; then
+    rm -f -- "$tmp"
+    return 1
+  fi
+  if ! mv -fT -- "$tmp" "$fstab_file"; then
+    rm -f -- "$tmp"
+    return 1
+  fi
+  if external_sysctl_active; then external_sysctl_python sync "$(dirname "$fstab_file")" || return 1; fi
 }
 
 purge_owned_swap() {
@@ -2246,6 +3144,7 @@ purge_owned_swap() {
     if [ "$fstab_owned" = true ]; then
       remove_fstab_swap_line || return 1
     fi
+    if external_sysctl_active; then external_sysctl_python sync "$(dirname "$SWAP_FILE")" || return 1; fi
     return 0
   fi
   [ -f "$SWAP_FILE" ] && [ ! -L "$SWAP_FILE" ] || return 1
@@ -2257,7 +3156,28 @@ purge_owned_swap() {
   if [ "$fstab_owned" = true ]; then
     remove_fstab_swap_line || return 1
   fi
-  rm -f -- "$SWAP_FILE"
+  rm -f -- "$SWAP_FILE" || return 1
+  if external_sysctl_active; then external_sysctl_python sync "$(dirname "$SWAP_FILE")" || return 1; fi
+}
+
+cleanup_uninitialized_owned_swap() {
+  # 只有已持久登记身份的空文件可自动清理；已初始化 swap 保持既有保留契约。
+  jq -e '.swap.created_by_script == true and .swap.active == false and .swap.fstab_entry_created == false' \
+    "$STATE_FILE" >/dev/null || return 0
+  { [ ! -e "$SWAP_FILE" ] && [ ! -L "$SWAP_FILE" ]; } ||
+    { [ -f "$SWAP_FILE" ] && [ ! -L "$SWAP_FILE" ] && [ ! -s "$SWAP_FILE" ]; } || return 0
+  local swaps references
+  swaps="$(swapon --show=NAME --noheadings)" || return 1
+  if awk '{$1=$1;print}' <<<"$swaps" | grep -Fx -- "$SWAP_FILE" >/dev/null; then
+    error '登记的未初始化 swap 被实际激活；保留现场。'; return 1
+  fi
+  references="$(awk -v path="$SWAP_FILE" '
+    /^[[:space:]]*#/ {next}
+    {sub(/[[:space:]]+#.*/, "")}
+    $1 == path || $2 == path {print "referenced"}
+  ' "$FSTAB_FILE")" || return 1
+  [ -z "$references" ] || { error '未初始化 swap 存在 fstab 引用；保留现场。'; return 1; }
+  purge_owned_swap
 }
 
 sysctl_defined_elsewhere() {
@@ -2292,8 +3212,9 @@ original_sysctl_vectors_are_complete() {
 
 restore_original_sysctls() {
   local key value failures=0
+  if external_sysctl_active; then external_sysctl_python guard "$STATE_FILE" || return 1; fi
   for key in "${PROFILE_SYSCTL_KEYS[@]}"; do
-    if ! provider_sysctl_key_was_transferred "$key" && sysctl_defined_elsewhere "$key"; then
+    if ! external_sysctl_active && ! provider_sysctl_key_was_transferred "$key" && sysctl_defined_elsewhere "$key"; then
       continue
     fi
     value="$(jq -r --arg key "$key" '.original_sysctls[$key] // empty' "$STATE_FILE")"
@@ -2474,7 +3395,7 @@ restore_provider_sysctl_ownership() {
 original_sysctls_match_current() {
   local key expected actual
   for key in "${PROFILE_SYSCTL_KEYS[@]}"; do
-    if ! provider_sysctl_key_was_transferred "$key" && sysctl_defined_elsewhere "$key"; then
+    if ! external_sysctl_active && ! provider_sysctl_key_was_transferred "$key" && sysctl_defined_elsewhere "$key"; then
       continue
     fi
     expected="$(jq -r --arg key "$key" '.original_sysctls[$key] // empty' "$STATE_FILE")"
@@ -2484,10 +3405,30 @@ original_sysctls_match_current() {
   done
 }
 
+ensure_fq_service_stopped() {
+  local attempt query_rc fields load_state active_state
+  for attempt in 1 2; do
+    query_rc=0
+    fields="$(systemctl show -p LoadState -p ActiveState "$FQ_SERVICE_NAME" 2>/dev/null)" || query_rc=$?
+    load_state="$(awk -F= '$1=="LoadState" {n++; value=$2} END {if(n!=1) exit 1; print value}' <<<"$fields")" || return 1
+    active_state="$(awk -F= '$1=="ActiveState" {n++; value=$2} END {if(n!=1) exit 1; print value}' <<<"$fields")" || return 1
+    case "$query_rc:$load_state:$active_state" in
+      0:loaded:inactive | 0:not-found:inactive | 4:not-found:inactive) return 0 ;;
+      0:loaded:active | 0:loaded:activating | 0:loaded:deactivating | 0:loaded:reloading | 0:loaded:failed)
+        [ "$attempt" = 1 ] || return 1
+        # unit 文件可能已在上次回滚中移除；stop 仍能停止 systemd 已加载的实例。
+        systemctl stop "$FQ_SERVICE_NAME" || return 1 ;;
+      *) error '无法确认 fq 服务已停止；保留恢复状态。'; return 1 ;;
+    esac
+  done
+  return 1
+}
+
 rollback_already_restored() {
+  if external_sysctl_active; then external_sysctl_python original "$STATE_FILE" || return 1; fi
   project_managed_files_exist && return 1
   [ ! -e "$SWAP_FILE" ] && [ ! -L "$SWAP_FILE" ] || return 1
-  state_get '.swap.created_by_script' | grep -qx false || return 1
+  jq -e '.swap.created_by_script == false' "$STATE_FILE" >/dev/null || return 1
   provider_sysctl_transfer_matches_original || return 1
   qdisc_snapshot_matches_current || return 1
   original_sysctls_match_current
@@ -2497,6 +3438,8 @@ recover_empty_legacy_state() {
   [ "$ALLOW_EMPTY_STATE_RECOVERY" = '1' ] ||
     die "$EXIT_CONFLICT" 'recover 只用于已确认的 rc.2 首次系统写入前空状态；确认历史证据后设置 ALLOW_EMPTY_STATE_RECOVERY=1。'
   state_exists || die "$EXIT_CONFLICT" '没有需要恢复的 state.json。'
+  [ ! -e "${STATE_DIR}/external-sysctl.original" ] && [ ! -L "${STATE_DIR}/external-sysctl.original" ] ||
+    die "$EXIT_CONFLICT" '存在新接管原件，不能使用旧空状态恢复；请保留原位置和材料，人工核对接管责任。'
   state_file_is_valid && die "$EXIT_CONFLICT" 'state.json 有效；请使用 rollback，不得使用 recover。'
   if [ ! -d "$STATE_DIR" ] || [ -L "$STATE_DIR" ] ||
     [ "$(stat -c '%u' "$STATE_DIR" 2>/dev/null || true)" != '0' ]; then
@@ -2549,8 +3492,20 @@ remove_managed_state() {
   for path in "$STATE_DIR"/* "$STATE_DIR"/.[!.]* "$STATE_DIR"/..?*; do
     [ -e "$path" ] || [ -L "$path" ] || continue
     case "${path##*/}" in
-      state.json | qdisc-original.json | provider-sysctl.conf.original | reconfigure-state.previous.json | reconfigure-sysctl.previous.conf | reconfigure-last-failure.json)
+      state.json | qdisc-original.json | provider-sysctl.conf.original | external-sysctl.original | reconfigure-state.previous.json | reconfigure-sysctl.previous.conf | reconfigure-last-failure.json)
         if [ -f "$path" ] && [ ! -L "$path" ]; then
+          if external_sysctl_active; then
+            [ "$(stat -c '%u:%g:%a:%h' "$path")" = '0:0:600:1' ] || {
+              error "清理材料属性异常，保留：${path}"; return 1;
+            }
+            case "${path##*/}" in
+              external-sysctl.original)
+                [ "$(sha256sum "$path" | awk '{print $1}')" = "$(state_get '.external_sysctl_takeover.original_sha256')" ] || return 1 ;;
+              qdisc-original.json)
+                [ "$(sha256sum "$path" | awk '{print $1}')" = "$(state_get '.qdisc.sha256')" ] || return 1 ;;
+              provider-sysctl.conf.original) error '新接管状态出现未归属的旧厂商备份；保留现场。'; return 1 ;;
+            esac
+          fi
           owned_paths+=("$path")
           continue
         fi ;;
@@ -2562,15 +3517,22 @@ remove_managed_state() {
   for path in "${owned_paths[@]}"; do
     [ "$path" = "$STATE_FILE" ] || rm -f -- "$path" || return 1
   done
+  local durable_cleanup=0
+  if external_sysctl_active; then
+    durable_cleanup=1
+    external_sysctl_python sync "$STATE_DIR" || return 1
+  fi
   rm -f -- "$STATE_FILE" || return 1
+  if [ "$durable_cleanup" -eq 1 ]; then external_sysctl_python sync "$STATE_DIR" || return 1; fi
   if ! rmdir -- "$STATE_DIR"; then
     error "系统配置已完成回滚，状态目录清理失败。事务文件可能已移除，请保全剩余内容并检查目录：${STATE_DIR}"
     return 1
   fi
+  if [ "$durable_cleanup" -eq 1 ]; then external_sysctl_python sync "$(dirname "$STATE_DIR")" || return 1; fi
 }
 
 rollback_internal() {
-  local force_purge="$1" path failures=0 phase
+  local force_purge="$1" path failures=0 phase child_phase
   validate_state_file || return 1
   phase="$(state_get '.state')"
   if [ "$phase" = 'RECONFIGURING' ] || jq -e '.reconfigure | type == "object"' "$STATE_FILE" >/dev/null 2>&1; then
@@ -2593,17 +3555,49 @@ rollback_internal() {
     return 0
   fi
   original_sysctl_vectors_are_complete || return 1
+  if external_sysctl_active; then
+    if ! qdisc_snapshot_file_is_valid || [ "$(sha256sum "$QDISC_STATE_FILE" | awk '{print $1}')" != "$(state_get '.qdisc.sha256')" ]; then
+      external_sysctl_python failure "$STATE_FILE" rollback || error '无法记录 DEGRADED；原状态保留。'
+      return 1
+    fi
+    external_sysctl_python guard "$STATE_FILE" || {
+      error '接管回滚前检查失败；未修改服务、队列、配置文件或内核参数。'
+      external_sysctl_python failure "$STATE_FILE" rollback || error '无法记录 DEGRADED；原状态保留。'
+      return 1
+    }
+    external_sysctl_reconcile_swap || {
+      external_sysctl_python failure "$STATE_FILE" rollback || error '无法记录 DEGRADED；原状态保留。'
+      return 1
+    }
+  fi
   case "$phase" in
     PREPARED | ROLLBACK_PENDING | DEGRADED)
       if rollback_already_restored; then
+        if external_sysctl_active; then
+          child_phase="$(state_get '.external_sysctl_takeover.phase')" || return 1
+          external_sysctl_python restore "$STATE_FILE" || return 1
+          external_sysctl_python restored "$STATE_FILE" || return 1
+          for path in "$SYSCTL_FILE" "$JOURNAL_FILE" "$FQ_HELPER" "$FQ_SERVICE" "$XUI_DROPIN"; do
+            [ ! -d "$(dirname "$path")" ] || external_sysctl_python sync "$(dirname "$path")" || return 1
+          done
+          case "$child_phase" in RESTORE_PENDING | RESTORED)
+            ensure_fq_service_stopped || return 1
+            systemctl daemon-reload || return 1
+            systemctl try-restart systemd-journald.service >/dev/null 2>&1 || return 1 ;;
+          esac
+        fi
         remove_managed_state || return 1
         info "状态 ${phase} 未检测到仍生效的项目配置；已清理残留事务状态。"
         return 0
       fi
+      if external_sysctl_active && [ "$(state_get '.external_sysctl_takeover.phase')" = PREPARED ]; then
+        error '外部接管仍为 PREPARED，原基线已不匹配；禁止写回快照，请保留材料并检查外部变化。'
+        return 1
+      fi
       ;;
   esac
   for path in "$SYSCTL_FILE" "$JOURNAL_FILE" "$FQ_HELPER" "$FQ_SERVICE" "$XUI_DROPIN"; do
-    [ -e "$path" ] || continue
+    [ -e "$path" ] || [ -L "$path" ] || continue
     assert_owned_file "$path"
   done
   if ! provider_sysctl_transfer_is_restorable; then
@@ -2611,7 +3605,18 @@ rollback_internal() {
     state_set_phase 'DEGRADED' || error '同时无法记录 DEGRADED；原状态文件已保留。'
     return 1
   fi
-  state_set_phase 'ROLLBACK_PENDING' || return 1
+  if external_sysctl_active; then
+    # 新接管必须先恢复外部原件，之后才可停服务、动队列或移除 DVT 配置。
+    external_sysctl_python restore "$STATE_FILE" || {
+      external_sysctl_python failure "$STATE_FILE" restore || error '无法记录 DEGRADED；原状态保留。'
+      return 1
+    }
+    rm -f -- "$SYSCTL_FILE" || return 1
+    external_sysctl_python sync "$(dirname "$SYSCTL_FILE")" || return 1
+    external_sysctl_python restored "$STATE_FILE" || return 1
+  else
+    state_set_phase 'ROLLBACK_PENDING' || return 1
+  fi
   if [ -e "$FQ_SERVICE" ]; then
     if ! systemctl disable --now "$FQ_SERVICE_NAME" >/dev/null 2>&1; then
       error "回滚步骤失败：无法停止或禁用 ${FQ_SERVICE_NAME}。"
@@ -2642,12 +3647,17 @@ rollback_internal() {
     error '回滚步骤失败：无法删除一个或多个项目管理文件。'
     failures=$((failures + 1))
   fi
+  if external_sysctl_active; then
+    for path in "$JOURNAL_FILE" "$FQ_HELPER" "$FQ_SERVICE" "$XUI_DROPIN"; do
+      [ ! -d "$(dirname "$path")" ] || external_sysctl_python sync "$(dirname "$path")" || failures=$((failures + 1))
+    done
+  fi
   rmdir -- "$XUI_DROPIN_DIR" >/dev/null 2>&1 || true
   if ! systemctl daemon-reload; then
     error '回滚步骤失败：systemctl daemon-reload。'
     failures=$((failures + 1))
   fi
-  if ! sysctl --system >/dev/null; then
+  if ! external_sysctl_active && ! sysctl --system >/dev/null; then
     error '回滚步骤失败：sysctl --system；请检查上方内核参数错误。'
     failures=$((failures + 1))
   fi
@@ -2656,20 +3666,30 @@ rollback_internal() {
     error '回滚步骤失败：sysctl 读回值与原始快照不一致。'
     failures=$((failures + 1))
   fi
-  systemctl try-restart systemd-journald.service >/dev/null 2>&1 || true
-  if [ "$force_purge" = '1' ] || [ "$PURGE_CREATED_SWAP" = '1' ]; then
+  if ! systemctl try-restart systemd-journald.service >/dev/null 2>&1 && external_sysctl_active; then
+    error '回滚步骤失败：systemd-journald 重启未完成。'
+    failures=$((failures + 1))
+  fi
+  if external_sysctl_active && ! cleanup_uninitialized_owned_swap; then
+    error '回滚步骤失败：无法安全清理未初始化的已登记 swap。'
+    failures=$((failures + 1))
+  elif [ "$force_purge" = '1' ] || [ "$PURGE_CREATED_SWAP" = '1' ]; then
     if ! purge_owned_swap; then
       error '回滚步骤失败：无法安全清理脚本创建的 swap。'
       failures=$((failures + 1))
     fi
   fi
   if [ "$failures" -ne 0 ]; then
-    state_set_phase 'DEGRADED' || error '同时无法记录 DEGRADED；原状态文件已保留。'
+    if external_sysctl_active; then
+      external_sysctl_python failure "$STATE_FILE" rollback || error '同时无法记录 DEGRADED；原状态文件已保留。'
+    else
+      state_set_phase 'DEGRADED' || error '同时无法记录 DEGRADED；原状态文件已保留。'
+    fi
     return 1
   fi
   if state_get '.swap.created_by_script' | grep -qx true && [ -e "$SWAP_FILE" ]; then
     state_set_phase 'SWAP_RETAINED' || return 1
-    rm -f -- "$QDISC_STATE_FILE"
+    if ! external_sysctl_active; then rm -f -- "$QDISC_STATE_FILE"; fi
     info "系统配置已回滚；应急 swap 保留：${SWAP_FILE}"
   else
     remove_managed_state || return 1
@@ -2683,7 +3703,12 @@ reconfigure_failure_handler() {
   [ "$RECONFIGURE_ACTIVE" -eq 1 ] || exit "$rc"
   error "带宽重配置中断或失败（exit=${rc}）。"
   if recover_incomplete_reconfigure 'automatic-failure' "$rc"; then
-    error '已自动恢复到重配置前的 VERIFIED 配置。'
+    if external_sysctl_active && [ "$(state_get '.state')" = VERIFIED ] &&
+      [ "$(state_get '.network.port_speed_mbps')" = "$PORT_SPEED_MBPS" ]; then
+      error '已确认当前 VERIFIED 提交。'
+    else
+      error '已自动恢复到重配置前的 VERIFIED 配置。'
+    fi
   else
     error "自动恢复不完整；请保留 ${STATE_DIR} 并执行 status，再使用 recover 重试。"
   fi
@@ -2692,6 +3717,7 @@ reconfigure_failure_handler() {
 
 reconfigure_port_settings() {
   local requested_port old_port old_rtt old_buf old_mode target_network values_changed=false
+  local takeover_reconfigure=0
   [ -n "$PORT_SPEED_MBPS_INPUT" ] ||
     die "$EXIT_USAGE" 'reconfigure 必须显式提供 PORT_SPEED_MBPS；通过总控请使用 dvt reconfigure --port <MBPS>。'
   [ -z "$BUFFER_TARGET_RTT_MS_INPUT" ] ||
@@ -2763,7 +3789,12 @@ reconfigure_port_settings() {
   if [ "$BUF_MAX" != "$old_buf" ]; then values_changed=true; fi
 
   prepare_reconfigure_backups || die "$EXIT_CONFLICT" '无法建立并校验带宽重配置备份。'
+  if external_sysctl_active; then takeover_reconfigure=1; fi
   if ! begin_reconfigure_transaction "$target_network" "$values_changed"; then
+    if [ "$takeover_reconfigure" -eq 1 ]; then
+      # rename 后目录同步也可能失败；非零返回不能证明 RECONFIGURING 未发布。
+      die "$EXIT_CONFLICT" '重配置状态提交未确认；状态与恢复备份已保留。请先检查 status，未完成事务用 recover 接续。'
+    fi
     cleanup_reconfigure_backups || true
     die "$EXIT_CONFLICT" '无法原子记录 RECONFIGURING；原配置未写入。'
   fi
@@ -2840,12 +3871,22 @@ apply_settings() {
     die "$EXIT_CONFLICT" "存在状态 ${state}；重新应用前请先完成 rollback，保留 swap 时需显式 purge 后再 apply。"
   fi
   profile_service_units >/dev/null || die "$EXIT_USAGE" '代理服务列表无效；尚未开始写入配置。'
+  if [ -n "${EXTERNAL_SYSCTL_PLAN:-}" ]; then
+    [ "$DVT_SYSCTL_TAKEOVER_ACCEPT" = "$(jq -r '.sha256' <<<"$EXTERNAL_SYSCTL_PLAN")" ] ||
+      die "$EXIT_CONFLICT" '缺少或过期的 --accept-sysctl-plan；请重新预检并确认准确计划。'
+  fi
   APPLY_ACTIVE=1
   trap 'rc=$?; [ "$rc" -eq 0 ] || apply_failure_handler "$rc"' EXIT
   trap 'exit 130' INT
   trap 'exit 143' TERM
   write_initial_state || die "$EXIT_CONFLICT" '无法建立初始事务状态。'
   state_set_phase 'APPLYING' || die "$EXIT_CONFLICT" '无法记录 APPLYING。'
+  if external_sysctl_active; then
+    external_sysctl_python transfer "$STATE_FILE" || {
+      external_sysctl_python failure "$STATE_FILE" transfer || error '无法记录 DEGRADED；原状态保留。'
+      die "$EXIT_CONFLICT" '无法安全接管外部 sysctl。'
+    }
+  fi
   transfer_provider_sysctl_ownership || die "$EXIT_CONFLICT" '无法安全迁移厂商 sysctl 配置归属。'
   write_sysctl_profile || die "$EXIT_CONFLICT" '无法写入 sysctl 配置。'
   refresh_managed_files || die "$EXIT_CONFLICT" '无法记录 sysctl 文件所有权。'
@@ -2870,9 +3911,30 @@ apply_settings() {
 show_status() {
   ensure_required_tools
   check_supported_os
-  if ! state_exists; then info 'State: UNMANAGED'; return 0; fi
+  if ! state_exists; then
+    if [ -e "$STATE_DIR" ] || [ -L "$STATE_DIR" ]; then
+      local remaining
+      if [ -d "$STATE_DIR" ] && [ ! -L "$STATE_DIR" ] &&
+        [ "$(stat -c '%u:%g:%a' "$STATE_DIR" 2>/dev/null)" = '0:0:700' ] &&
+        remaining="$(find "$STATE_DIR" -mindepth 1 -print -quit)" && [ -z "$remaining" ]; then
+        info 'State: CLEANUP_PENDING（残留空状态目录；使用 rollback 完成清理）'
+      else
+        warn 'State: INSPECTION_REQUIRED（无 state.json 但状态目录仍有内容或类型异常；请保留并检查）'
+      fi
+    else
+      info 'State: UNMANAGED'
+    fi
+    return 0
+  fi
   validate_state_file
-  jq '{script_version,state,profile,network,reconfigure,swap,timestamps,managed_files}' "$STATE_FILE"
+  jq '{script_version,state,profile,network,reconfigure,swap,timestamps,managed_files,external_sysctl_takeover}' "$STATE_FILE"
+  if external_sysctl_active; then
+    case "$(state_get '.state')" in
+      SWAP_RETAINED) ;;
+      ROLLBACK_PENDING) jq -e '.rollback_cleanup_ready == true' "$STATE_FILE" >/dev/null || external_sysctl_python guard "$STATE_FILE" || return 1 ;;
+      *) external_sysctl_python guard "$STATE_FILE" || return 1 ;;
+    esac
+  fi
   if [ -e "$RECONFIGURE_FAILURE_EVIDENCE" ] || [ -L "$RECONFIGURE_FAILURE_EVIDENCE" ]; then
     if [ -f "$RECONFIGURE_FAILURE_EVIDENCE" ] && [ ! -L "$RECONFIGURE_FAILURE_EVIDENCE" ] &&
       [ "$(stat -c '%u' "$RECONFIGURE_FAILURE_EVIDENCE" 2>/dev/null || true)" = '0' ] &&
@@ -3994,6 +5056,18 @@ EOF_USAGE
 
 main() {
   local action="${1:-}"
+  if [ -n "$DVT_SYSCTL_TAKEOVER_PATH$DVT_SYSCTL_TAKEOVER_ACCEPT" ]; then
+    case "$action" in preflight | apply) ;; *) die "$EXIT_USAGE" '此动作不接受外部 sysctl 接管参数。' ;; esac
+    [ -n "$DVT_SYSCTL_TAKEOVER_PATH" ] || die "$EXIT_USAGE" '确认摘要必须同时指定接管路径。'
+    [[ "${DVT_SYSCTL_TAKEOVER_PATH%/*}" = /etc/sysctl.d && "$DVT_SYSCTL_TAKEOVER_PATH" = *.conf &&
+       "${DVT_SYSCTL_TAKEOVER_PATH##*/}" != .conf && "$DVT_SYSCTL_TAKEOVER_PATH" != "$SYSCTL_FILE" &&
+       ! "$DVT_SYSCTL_TAKEOVER_PATH" =~ [[:cntrl:]] ]] ||
+      die "$EXIT_USAGE" '接管路径必须是 /etc/sysctl.d 下规范的非 DVT .conf 直接子文件。'
+    [ -z "$DVT_SYSCTL_TAKEOVER_ACCEPT" ] || {
+      [ "$action" = 'apply' ] && [[ "$DVT_SYSCTL_TAKEOVER_ACCEPT" =~ ^[0-9a-f]{64}$ ]] ||
+        die "$EXIT_USAGE" '确认摘要仅用于 apply，必须为 64 位小写十六进制。'
+    }
+  fi
   # 旧状态兼容只服务只读预检；不能借环境变量进入其他动作。
   [ "$UPDATE_PREFLIGHT" = '0' ] || [ "$action" = 'preflight' ] ||
     die "$EXIT_USAGE" 'UPDATE_PREFLIGHT 只能用于 preflight，不能用于其他动作。'
@@ -4025,14 +5099,26 @@ main() {
       ;;
     rollback)
       need_root; acquire_lock; ensure_required_tools; check_supported_os
-      state_exists || { info '没有可回滚的管理状态。'; exit 0; }
+      if ! state_exists; then
+        if [ -e "$STATE_DIR" ] || [ -L "$STATE_DIR" ]; then
+          [ -d "$STATE_DIR" ] && [ ! -L "$STATE_DIR" ] &&
+            [ "$(stat -c '%u:%g:%a' "$STATE_DIR")" = '0:0:700' ] &&
+            [ -z "$(find "$STATE_DIR" -mindepth 1 -print -quit)" ] ||
+            die "$EXIT_ROLLBACK" '无状态目录中仍有未知内容或属性异常；保留现场。'
+          rmdir -- "$STATE_DIR" || die "$EXIT_ROLLBACK" '空状态目录清理失败。'
+        fi
+        # GNU coreutils sync 支持 shell-only 路径；目录已删除的重试仍须确认父文件系统持久化。
+        sync -f "$(dirname "$STATE_DIR")" || die "$EXIT_ROLLBACK" '目录清理同步失败。'
+        info '没有可回滚的管理状态。'; exit 0
+      fi
       rollback_internal 0 || die "$EXIT_ROLLBACK" '回滚不完整；状态已保留。'
       ;;
     recover)
       need_root; acquire_lock; ensure_required_tools; check_supported_os
       if state_exists && state_file_is_valid; then
         if jq -e '(.state == "RECONFIGURING" or .state == "DEGRADED") and (.reconfigure | type == "object")' \
-          "$STATE_FILE" >/dev/null 2>&1; then
+          "$STATE_FILE" >/dev/null 2>&1 ||
+          { external_sysctl_active && jq -e '.state == "VERIFIED" and ((.reconfigure? // null) == null)' "$STATE_FILE" >/dev/null; }; then
           recover_incomplete_reconfigure || die "$EXIT_ROLLBACK" '带宽重配置恢复不完整；状态和备份已保留。'
         else
           die "$EXIT_CONFLICT" "有效状态 $(state_get '.state') 不属于 recover；普通配置回退请使用 rollback。"
