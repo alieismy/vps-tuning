@@ -12,7 +12,25 @@
 
 该失败的 guest 归档返回 0，normal/kill-owner HTB 状态已恢复，expiry 仍为 ACTIVE，未计成功。约 480 MiB 的完整 artifact 已在指定测试主机保留并核对 GitHub 大小与摘要；overlay/base 的 qemu-img check 均通过，相对 backing 就绪、保留回执无错误。最终 26 份不同 ID 原件含失败及复验，成功选集 25 份均有 COMPLETED，准确提交、大小、摘要、原始 guest tar 和上传标识保存在 `.tmp/local/release-032-rc1-20261208/` 的逐项回执中。原失败及历史 BOOT/UEFI 记录不回写为通过。
 
-合并前 [PR #59](https://github.com/alieismy/vps-tuning/pull/59) 新增评审指出恢复同步、确认摘要和测试断言缺口。经源码及失败回归核实，纳入本候选发布前修复：同步失败后的幂等恢复确认、精确转移尺寸边界、特殊 sysctl 文件拒绝、显式服务核验模式绑定、swap/受管文件持久清理，以及隔离测试断言、故障注入交接和磁盘搬移完整性。修复会改变运行资产，故上方成功矩阵不能直接作为修复后制品的通过证明；最终制品须重新生成、冻结摘要并通过完整 CI。当前尚未创建 tag 或公开 Release。
+合并前 [PR #59](https://github.com/alieismy/vps-tuning/pull/59) 新增评审指出恢复同步、确认摘要和测试断言缺口。经源码及失败回归核实，纳入本候选发布前修复：同步失败后的幂等恢复确认、精确转移尺寸边界、特殊 sysctl 文件拒绝、显式服务核验模式绑定、swap/受管文件持久清理，以及隔离测试断言、故障注入交接和磁盘搬移完整性。修复改变了运行资产，故上方成功矩阵不能直接作为修复后制品的通过证明；最终制品已重新生成并冻结，工程和平台结果如下。当前尚未创建 tag 或公开 Release。
+
+最终运行资产冻结于 `2749483e067179bd03c014fb29a76559c6e1512e`。随后 `2861270cd1d61d8205f192c596aebbaaa03f4845` 只修正非 root 测试 fixture 对 root chown 的模拟条件，root Linux 仍执行真实 chown，生产代码、平台入口、超时和断言不变。[最终工程 push](https://github.com/alieismy/vps-tuning/actions/runs/48042861009) 与 [PR 工程检查](https://github.com/alieismy/vps-tuning/actions/runs/48042870961) 均通过：普通套件 401 项运行、47 项按权限等条件跳过；另在 root Linux 运行 22 项 TCP 恢复、21 项迁移、25 项 profile 恢复、54 项接管引擎和 30 项接管生命周期，全部通过且无跳过。安装器、生成一致性、静态检查、原生隔离 HTB 和 ShellCheck 同轮通过。
+
+最终运行资产的[平台矩阵 48042400534](https://github.com/alieismy/vps-tuning/actions/runs/48042400534) attempt 1 为 23/25。Ubuntu 26.04 ARM 新装路径完成 apply 与回滚，固定 `0.3.0-rc.2` 来源路径完成旧版恢复退出后，均在第二次重启触发原 600 秒就绪门禁，串口出现 BOOT/UEFI 标签设备等待失败；旧版来源路径尚未进入新目标 apply，不能算新版本迁移通过。25 份原始 artifact 已核对准确提交、GitHub 大小与 SHA-256；两份失败 ZIP 分别为 946272204 和 950361956 字节，保存在指定测试主机，各自 base/overlay 的 `qemu-img check` 均通过。完整磁盘、串口、重启前 guest tar 和启动诊断继续保留。
+
+attempt 2 仅复验上述两项，最终为 **24/25，工作流仍失败**：新装生命周期通过；固定旧版退出后新装场景在初始启动、尚未传入或执行任何项目 apply 时触发原 1500 秒就绪期限。串口显示内核已识别 vda1/vda13/vda15，切换到根文件系统后 systemd-udevd 启动迟迟未完成，随后 ttyAMA0、BOOT、UEFI 设备等待超时并进入 emergency mode。这支持将本次故障边界定位到镜像/QEMU TCG 的系统启动层，但不证明具体根因，不能作为放行理由。未继续相同条件重跑，也未放宽超时、断言或平台范围。
+
+复验失败 artifact `16164306238` 共 935234619 字节，SHA-256 `2bd5a82d99829b98642527ddc5120923b3bacb9016091458a08b9b20460c5201`，原 ZIP 和完整磁盘已在指定测试主机保存；base/overlay 的 qemu-img 检查均通过。两轮共 27 份不同 ID 原件完成完整性核对，最新选集 24 份有成功 COMPLETED，剩余一份保留失败状态。该启动门禁阻塞 PR #59 合并与本候选公开发布；既有 v0.3.1 Latest 和历史资产不变。
+
+<a id="release-032-final-reconfigure-validation"></a>
+
+## 0.3.2-rc.1 最终制品的 VPS 隔离恢复补测（2026-12-08）
+
+使用用户指定测试 VPS，在 Debian 13/amd64、1 vCPU/1024 MiB 的 QEMU TCG guest 内组合现有 `tests/platform-vm.py --sysctl-takeover` 和 `tests/external-sysctl-reconfigure-guest.sh` 入口。36 项仓库输入与受测 Git blob 逐字节一致，另有一个临时组合脚本；上传后全部 37 项摘要再次核对。最终 SHA256SUMS 摘要仍为 `b2eda7d8eae7460cc079fbeed7f8031779c4dfe781294ec15bc605cf593d3170`。初始就绪 1500 秒、各阶段及重启就绪 600 秒保持不变。
+
+首次组合补测在故障注入前被隔离授权标记检查拒绝，原因是新入口遗漏了旧本地入口的准备步骤；没有执行强杀。失败归档、完整磁盘及退出码 1 保留，宿主临时 swap 已移除。补齐显式隔离标记后，第二次从新 guest 执行原保护检查，正常接管、两次重启及回滚完成；随后真实 SIGKILL 返回 137，竞争配置下 recover 返回 6 且前后状态零写入对比通过，移除测试竞争文件后 recover/verify/rollback 成功。即时回滚的 17 项 sysctl、非受管值及 qdisc 与原基线相等，额外一次实际重启后 fixture 的恢复与清理检查通过。两层成功标记齐全，整个运行器退出码 0。
+
+成功诊断归档 212175 字节，SHA-256 `a07c7febc3d4e3e5ae1a22cabaeabc696d4ab0e916de09292a1e5c580f254700`；本地回读核对了固定输入、两个不同恢复 boot ID、17 项恢复值和 SIGKILL 退出码。原件及回执位于 `.tmp/local/release-032-rc1-20261208/reconfigure-attempt-2-diagnostics.zip` 和 `reconfigure-audit.json`。宿主 3 GiB 临时 swap 已移除，测试前后现有服务的状态与主 PID 一致；QEMU 依赖保留用于后续隔离测试。没有对宿主执行 DVT apply 或重启，也不据此宣称生产代理业务或 ARM 启动问题已通过。
 
 <a id="platform-032-vps-validation"></a>
 
