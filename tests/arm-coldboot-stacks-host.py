@@ -46,6 +46,51 @@ end
 '''
 
 
+class SerialUnitWatch:
+    """guest 观察器自身迟滞时，按串口未完成单元触发独立宿主样本。"""
+    def __init__(self):
+        self.boots = 0
+        self.root = False
+        self.active = {}
+        self.last_sample = None
+        self.samples = 0
+
+    def feed(self, line, now):
+        # 仅解析固定单元名，不保存 OSC 中的主机标识或其他串口内容。
+        clean = re.sub(rb'\x1b\[[0-?]*[ -/]*[@-~]', b'', line)
+        if b'Linux version ' in clean:
+            self.boots += 1
+            self.root = False
+            self.active.clear()
+        if self.boots != 1:
+            return
+        if b'Stopped ' in clean and b'initrd-switch-root.service' in clean:
+            self.root = True
+        if not self.root:
+            return
+        for unit in (b'modprobe@efi_pstore', b'systemd-udev-trigger',
+                     b'systemd-tmpfiles-setup-de', b'systemd-sysusers'):
+            if unit not in clean:
+                continue
+            if b'Starting ' in clean:
+                self.active.setdefault(unit.decode(), now)
+            elif any(word in clean for word in (b'Finished ', b'Failed ', b'Stopped ')):
+                self.active.pop(unit.decode(), None)
+
+    def due(self, now):
+        if self.samples >= _ATTACH_LIMIT or (self.last_sample is not None and now - self.last_sample < 2):
+            return None
+        eligible = [(start, unit) for unit, start in self.active.items() if now - start >= 10]
+        if not eligible:
+            return None
+        start, unit = min(eligible)
+        self.samples += 1
+        self.last_sample = now
+        return {'sample': 'host-' + str(self.samples), 'guest_uptime': None,
+                'source': 'serial-unit-age', 'unit': unit,
+                'unit_unfinished_host_seconds': now - start}
+
+
 def _stamp():
     return {'host_monotonic_ns': time.monotonic_ns(),
             'host_utc': datetime.datetime.now(datetime.timezone.utc).isoformat()}
@@ -148,7 +193,9 @@ def observe(vm, serial_path: Path, evidence: Path, stop):
                    'Guest /proc/PID/stack does not provide a userspace stack; empty output is inconclusive.',
                    'Guest task state R alone does not distinguish userspace from kernel execution.',
                    'No QEMU resume signal is sent if debugger cleanup fails; inspect post-sample thread states.',
-                   'Host cgroup counters can include other processes in the same cgroup.']}
+                   'Host cgroup counters can include other processes in the same cgroup.',
+                   'serial-unit-age uses host receipt time, not guest process age; console buffering can delay or suppress it.',
+                   'Independent host samples are not proof that guest kernel stacks were captured concurrently.']}
     try:
         directory.mkdir(parents=True, exist_ok=True)
         commands = directory / 'commands.gdb'
@@ -160,6 +207,7 @@ def observe(vm, serial_path: Path, evidence: Path, stop):
         offset = 0
         pending = b''
         samples = set()
+        unit_watch = SerialUnitWatch()
         reason = 'OBSERVATION_LIMIT'
         while time.monotonic() - started < _OBSERVE_SECONDS:
             if stop.is_set():
@@ -185,54 +233,59 @@ def observe(vm, serial_path: Path, evidence: Path, stop):
             pending = lines.pop()
             # 只保留有限尾部，不保存或解释其他串口文本。
             pending = pending[-8192:]
+            candidates = []
             for line in lines:
+                unit_watch.feed(line, time.monotonic())
                 for match in _MARKER.finditer(line):
-                    marker = {'sample': int(match[1]), 'guest_uptime': match[2].decode('ascii'),
-                              'received': dict(received)}
-                    summary['markers'].append(marker)
-                    index = len(summary['markers'])
-                    if marker['sample'] in samples:
-                        marker['skipped'] = 'DUPLICATE_SAMPLE'
-                    elif summary['attach_attempts'] >= _ATTACH_LIMIT:
-                        marker['skipped'] = 'ATTACH_LIMIT'
-                    elif stop.is_set() or time.monotonic() - started > _OBSERVE_SECONDS - 12:
-                        marker['skipped'] = 'STOPPED_OR_INSUFFICIENT_TIME'
-                    elif not _same_vm(vm, starttime):
-                        marker['skipped'] = 'TARGET_EXITED_OR_CHANGED'
+                    candidates.append({'sample': int(match[1]), 'guest_uptime': match[2].decode('ascii'),
+                                       'source': 'guest-stack-marker', 'received': dict(received)})
+            independent = unit_watch.due(time.monotonic())
+            if independent is not None:
+                independent['received'] = _stamp()
+                candidates.append(independent)
+            for marker in candidates:
+                summary['markers'].append(marker)
+                index = len(summary['markers'])
+                if marker['sample'] in samples:
+                    marker['skipped'] = 'DUPLICATE_SAMPLE'
+                elif summary['attach_attempts'] >= _ATTACH_LIMIT:
+                    marker['skipped'] = 'ATTACH_LIMIT'
+                elif stop.is_set() or time.monotonic() - started > _OBSERVE_SECONDS - 12:
+                    marker['skipped'] = 'STOPPED_OR_INSUFFICIENT_TIME'
+                elif not _same_vm(vm, starttime):
+                    marker['skipped'] = 'TARGET_EXITED_OR_CHANGED'
+                else:
+                    samples.add(marker['sample'])
+                    prefix = f'marker-{index:03d}-sample-{marker["sample"]}'
+                    _write_json(directory / (prefix + '-before.json'), _snapshot(vm.pid))
+                    if (not _same_vm(vm, starttime) or stop.is_set() or
+                            time.monotonic() - started > _OBSERVE_SECONDS - 12):
+                        marker['skipped'] = 'TARGET_CHANGED_STOPPED_OR_INSUFFICIENT_TIME'
                     else:
-                        samples.add(marker['sample'])
-                        prefix = f'marker-{index:03d}-sample-{marker["sample"]}'
-                        _write_json(directory / (prefix + '-before.json'), _snapshot(vm.pid))
-                        if (not _same_vm(vm, starttime) or stop.is_set() or
-                                time.monotonic() - started > _OBSERVE_SECONDS - 12):
-                            marker['skipped'] = 'TARGET_CHANGED_STOPPED_OR_INSUFFICIENT_TIME'
-                        else:
-                            summary['attach_attempts'] += 1
-                            marker['attach_started'] = _stamp()
-                            marker['receive_to_attach_seconds'] = (
-                                marker['attach_started']['host_monotonic_ns'] -
-                                marker['received']['host_monotonic_ns']) / 1e9
-                            try:
-                                marker['returncode'] = _attach(vm.pid, commands,
-                                                               directory / (prefix + '.log'))
-                            except Exception as error:
-                                marker['returncode'] = -1
-                                marker['error'] = {'type': type(error).__name__, 'message': str(error)}
-                            finally:
-                                marker['attach_finished'] = _stamp()
-                                marker['attach_seconds'] = (
-                                    marker['attach_finished']['host_monotonic_ns'] -
-                                    marker['attach_started']['host_monotonic_ns']) / 1e9
-                                summary['attach_total_seconds'] += marker['attach_seconds']
-                            marker['same_target_after_attach'] = _same_vm(vm, starttime)
-                            after = (_snapshot(vm.pid) if marker['same_target_after_attach']
-                                     else {'target_exited_or_changed': True, 'observed': _stamp()})
-                            _write_json(directory / (prefix + '-after.json'), after)
-                    _write_json(directory / f'marker-{index:03d}.json', marker)
-                    if marker.get('returncode', 0) != 0:
-                        reason = 'ATTACH_FAILED'
-                        break
-                if reason == 'ATTACH_FAILED':
+                        summary['attach_attempts'] += 1
+                        marker['attach_started'] = _stamp()
+                        marker['receive_to_attach_seconds'] = (
+                            marker['attach_started']['host_monotonic_ns'] -
+                            marker['received']['host_monotonic_ns']) / 1e9
+                        try:
+                            marker['returncode'] = _attach(vm.pid, commands,
+                                                           directory / (prefix + '.log'))
+                        except Exception as error:
+                            marker['returncode'] = -1
+                            marker['error'] = {'type': type(error).__name__, 'message': str(error)}
+                        finally:
+                            marker['attach_finished'] = _stamp()
+                            marker['attach_seconds'] = (
+                                marker['attach_finished']['host_monotonic_ns'] -
+                                marker['attach_started']['host_monotonic_ns']) / 1e9
+                            summary['attach_total_seconds'] += marker['attach_seconds']
+                        marker['same_target_after_attach'] = _same_vm(vm, starttime)
+                        after = (_snapshot(vm.pid) if marker['same_target_after_attach']
+                                 else {'target_exited_or_changed': True, 'observed': _stamp()})
+                        _write_json(directory / (prefix + '-after.json'), after)
+                _write_json(directory / f'marker-{index:03d}.json', marker)
+                if marker.get('returncode', 0) != 0:
+                    reason = 'ATTACH_FAILED'
                     break
             if reason == 'ATTACH_FAILED':
                 break

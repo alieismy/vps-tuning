@@ -14,13 +14,13 @@ PERIOD=2
 THRESHOLD=10
 UPTIME_LIMIT=240
 SAMPLE_LIMIT=6
-CLOCK_TICKS=0
 SAMPLES=0
 READ_ERRORS=0
 LOG_OPEN=0
 FINISHED=0
 TRIGGERED=0
 declare -A IDENTITIES=()
+declare -A FIRST_SEEN_CENTISECONDS=()
 TARGET_PIDS=()
 TARGET_STARTS=()
 TARGET_KINDS=()
@@ -39,16 +39,21 @@ read_error() {
 }
 
 read_uptime() {
-  local _ignored
+  local _ignored seconds fraction
   if ! IFS=' ' read -r UPTIME _ignored <"$PROC_ROOT/uptime"; then
     read_error uptime
     return 1
   fi
-  UPTIME_SECONDS=${UPTIME%%.*}
   if [[ ! "$UPTIME" =~ ^[0-9]+([.][0-9]+)?$ ]]; then
     read_error uptime invalid_value
     return 1
   fi
+  seconds=${UPTIME%%.*}
+  fraction=0
+  if [[ "$UPTIME" = *.* ]]; then fraction=${UPTIME#*.}; fi
+  fraction="${fraction}00"; fraction=${fraction:0:2}
+  UPTIME_SECONDS=$((10#$seconds))
+  UPTIME_CENTISECONDS=$((UPTIME_SECONDS * 100 + 10#$fraction))
 }
 
 read_stat_identity() {
@@ -81,6 +86,7 @@ scan_targets() {
     case "$comm" in
       modprobe) kind=modprobe ;;
       systemd-tmpfile | systemd-tmpfiles) kind=tmpfiles ;;
+      systemd-sysuser | systemd-sysusers) kind=sysusers ;;
       udevadm)
         # 仅识别 argv[1]，不保存完整 cmdline、environ 或其他参数。
         if ! {
@@ -101,17 +107,24 @@ scan_targets() {
     if [ -n "$previous" ] && [ "$previous" != "$PROC_START" ]; then
       log "PID_REUSE pid=$pid previous_start_ticks=$previous current_start_ticks=$PROC_START"
     fi
+    if [ "$previous" != "$PROC_START" ]; then
+      read_uptime || continue
+      FIRST_SEEN_CENTISECONDS[$pid]=$UPTIME_CENTISECONDS
+      log "FIRST_SEEN pid=$pid start_ticks=$PROC_START kind=$kind uptime=$UPTIME age_basis=FIRST_OBSERVATION_ELAPSED"
+    fi
     IDENTITIES[$pid]=$PROC_START
     TARGET_PIDS+=("$pid"); TARGET_STARTS+=("$PROC_START"); TARGET_KINDS+=("$kind")
   done
 }
 
 has_long_running_target() {
-  local start age
-  # uptime 取整秒会最多推迟不足一秒，不会提前满足 10 秒门槛。
-  for start in "${TARGET_STARTS[@]}"; do
-    age=$((UPTIME_SECONDS * CLOCK_TICKS - start))
-    [ "$age" -lt "$((THRESHOLD * CLOCK_TICKS))" ] || return 0
+  local pid first age
+  read_uptime || return 1
+  # 仅测相同 PID+starttime 从首次观察至今的时间，不推算真实进程年龄或 CLK_TCK。
+  for pid in "${TARGET_PIDS[@]}"; do
+    first=${FIRST_SEEN_CENTISECONDS[$pid]}
+    age=$((UPTIME_CENTISECONDS - first))
+    [ "$age" -lt "$((THRESHOLD * 100))" ] || return 0
   done
   return 1
 }
@@ -268,39 +281,37 @@ normal_main() {
   LOG_OPEN=1
   trap 'unexpected_rc=$?; READ_ERRORS=$((READ_ERRORS + 1)); log "ERROR unexpected_exit_status=$unexpected_rc line=$LINENO"' ERR
   trap 'original_rc=$?; if [ "$FINISHED" != 1 ]; then log "END status=UNEXPECTED_EXIT original_rc=$original_rc samples=$SAMPLES read_errors=$READ_ERRORS"; fi; trap - EXIT; exit 0' EXIT
-  if [ "$(id -u)" != 0 ]; then log 'END status=ROOT_REQUIRED'; FINISHED=1; return 0; fi
-  if ! IFS= read -r boot_id <"$PROC_ROOT/sys/kernel/random/boot_id"; then read_error boot_id; fi
+  if [ "$EUID" != 0 ]; then log 'END status=ROOT_REQUIRED'; FINISHED=1; return 0; fi
   if [ -e "$ONCE" ] || [ -L "$ONCE" ]; then
     log 'END status=FIRST_BOOT_ALREADY_RECORDED'
     FINISHED=1
     return 0
   fi
-  if ! (set -o noclobber; printf '%s\n' "$boot_id" >"$ONCE") 2>/dev/null; then
-    read_error "$ONCE" create_failed
-    log 'END status=FIRST_BOOT_MARKER_CREATE_FAILED'
-    FINISHED=1
-    return 0
-  fi
-  log "HEADER format=1 diagnostic_only=1 boot_id=$boot_id interval_seconds=$PERIOD threshold_seconds=$THRESHOLD uptime_limit=$UPTIME_LIMIT sample_limit=$SAMPLE_LIMIT"
-  if ! CLOCK_TICKS=$(getconf CLK_TCK 2>&3) || [[ ! "$CLOCK_TICKS" =~ ^[1-9][0-9]*$ ]]; then
-    read_error CLK_TCK
-    log 'END status=CLOCK_UNAVAILABLE'
-    FINISHED=1
-    return 0
-  fi
-  log "CLOCK ticks_per_second=$CLOCK_TICKS process_identity=pid_and_starttime"
+  # 第一个串口与自身 stat 记录之前不启动 id/getconf 等子进程。
   if ! read_uptime; then log 'END status=UPTIME_UNAVAILABLE'; FINISHED=1; return 0; fi
   observer_stat observer-begin "$UPTIME"
   if ! { printf '%s event=observer-start uptime=%s\n' "$MARK" "$UPTIME" >"$SERIAL"; } 2>/dev/null; then
     read_error serial observer_start_marker_failed
   fi
+  if ! IFS= read -r boot_id <"$PROC_ROOT/sys/kernel/random/boot_id"; then read_error boot_id; fi
+  set -o noclobber
+  if ! printf '%s\n' "$boot_id" 2>/dev/null >"$ONCE"; then
+    set +o noclobber
+    read_error "$ONCE" create_failed
+    log 'END status=FIRST_BOOT_MARKER_CREATE_FAILED'
+    FINISHED=1
+    return 0
+  fi
+  set +o noclobber
+  log "HEADER format=2 diagnostic_only=1 boot_id=$boot_id interval_seconds=$PERIOD threshold_seconds=$THRESHOLD uptime_limit=$UPTIME_LIMIT sample_limit=$SAMPLE_LIMIT"
+  log 'CLOCK process_identity=pid_and_raw_starttime age_basis=FIRST_OBSERVATION_ELAPSED process_real_age=UNKNOWN clk_tck=NOT_QUERIED'
   while :; do
     if ! read_uptime; then STOP_REASON=UPTIME_UNAVAILABLE; break; fi
     if ! budget_reason; then break; fi
     scan_targets
     if [ "$TRIGGERED" = 0 ] && has_long_running_target; then
       TRIGGERED=1
-      log "TRIGGER uptime=$UPTIME threshold_seconds=$THRESHOLD targets=${#TARGET_PIDS[@]}"
+      log "TRIGGER uptime=$UPTIME threshold_seconds=$THRESHOLD age_basis=FIRST_OBSERVATION_ELAPSED targets=${#TARGET_PIDS[@]}"
     fi
     if [ "$TRIGGERED" = 1 ] && [ "${#TARGET_PIDS[@]}" -gt 0 ]; then snapshot; fi
     if ! read_uptime; then STOP_REASON=UPTIME_UNAVAILABLE; break; fi
@@ -323,8 +334,8 @@ self_test() {
   temp=$(mktemp -d "$temp_parent/dvt-coldboot-stacks-fixture.XXXXXX") || return 1
   PROC_ROOT="$temp/proc"; LOG="$temp/stacks.log"; SERIAL="$temp/serial.log"
   KALLSYMS_LOG="$temp/kallsyms.log"; MODULES_LOG="$temp/modules.log"
-  mkdir -p "$PROC_ROOT/42/task/42" "$PROC_ROOT/43" "$PROC_ROOT/$$" "$PROC_ROOT/pressure" || return 1
-  exec 3>>"$LOG"; LOG_OPEN=1; CLOCK_TICKS=100
+  mkdir -p "$PROC_ROOT/42/task/42" "$PROC_ROOT/43" "$PROC_ROOT/44" "$PROC_ROOT/$$" "$PROC_ROOT/pressure" || return 1
+  exec 3>>"$LOG"; LOG_OPEN=1
   fixture_stat() {
     printf '%s (%s) S' "$1" "$2"
     for ((i=4; i<=21; i++)); do printf ' 0'; done
@@ -335,15 +346,23 @@ self_test() {
   printf '19.99 0\n' >"$PROC_ROOT/uptime"; read_uptime; scan_targets
   if has_long_running_target; then result=1; else result=0; fi
   [ "$result" = 0 ] || return 1
-  printf '20.00 0\n' >"$PROC_ROOT/uptime"; read_uptime; scan_targets; has_long_running_target || return 1
+  printf '29.98 0\n' >"$PROC_ROOT/uptime"; read_uptime; scan_targets
+  if has_long_running_target; then return 1; fi
+  printf '29.99 0\n' >"$PROC_ROOT/uptime"; read_uptime; scan_targets; has_long_running_target || return 1
   fixture_stat 42 modprobe 1950 >"$PROC_ROOT/42/stat"; scan_targets
   if has_long_running_target; then return 1; fi
+  printf '39.98 0\n' >"$PROC_ROOT/uptime"; read_uptime; scan_targets
+  if has_long_running_target; then return 1; fi
+  printf '39.99 0\n' >"$PROC_ROOT/uptime"; read_uptime; scan_targets; has_long_running_target || return 1
   grep -q 'PID_REUSE pid=42' "$LOG" || return 1
   printf 'udevadm\n' >"$PROC_ROOT/43/comm"; fixture_stat 43 udevadm 100 >"$PROC_ROOT/43/stat"
   printf '%s\0' /usr/bin/udevadm settle private_not_collected >"$PROC_ROOT/43/cmdline"
   scan_targets; [ "${#TARGET_PIDS[@]}" = 1 ] || return 1
   printf '%s\0' /usr/bin/udevadm trigger private_not_collected >"$PROC_ROOT/43/cmdline"
   scan_targets; [ "${#TARGET_PIDS[@]}" = 2 ] || return 1
+  printf 'systemd-sysuser\n' >"$PROC_ROOT/44/comm"; fixture_stat 44 systemd-sysuser 200 >"$PROC_ROOT/44/stat"
+  scan_targets; [ "${#TARGET_PIDS[@]}" = 3 ] || return 1
+  [ "${TARGET_KINDS[2]}" = sysusers ] || return 1
   UPTIME_SECONDS=239; SAMPLES=5; budget_reason || return 1
   SAMPLES=6; if budget_reason; then return 1; fi; [ "$STOP_REASON" = SAMPLE_BUDGET ] || return 1
   SAMPLES=0; UPTIME_SECONDS=240; if budget_reason; then return 1; fi; [ "$STOP_REASON" = UPTIME_LIMIT ] || return 1
@@ -373,7 +392,7 @@ self_test() {
   [ "${resolved%/*}" = "$temp_parent" ] &&
     [[ "${resolved##*/}" =~ ^dvt-coldboot-stacks-fixture\.[A-Za-z0-9]{6}$ ]] || return 1
   rm -rf -- "$resolved"
-  printf 'PASS fixture: threshold, PID reuse, udev trigger filter, budgets, read failures/timeouts, thread stacks, restricted symbols and no cmdline logging\n'
+  printf 'PASS fixture: first-observation threshold, PID reuse reset, udev trigger/sysusers selection, budgets, read failures/timeouts, thread stacks, restricted symbols and no cmdline logging\n'
 }
 
 case "${1:-}" in
