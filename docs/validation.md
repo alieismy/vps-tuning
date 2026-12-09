@@ -9,7 +9,7 @@
 
 [有界诊断 48224694671](https://github.com/alieismy/vps-tuning/actions/runs/48224694671) 首次执行三个独立冷启动，不设置自动重试。仅在工作 overlay 注入首次启动观察器和 `initcall_debug`，记录文件权限/摘要与 base 前后摘要。modprobe、tmpfiles 或 udevadm trigger 存活达到 10 秒时，最多采六轮 `/proc` 状态、内核栈、syscall 和线程栈；串口标记触发同窗最多三次 QEMU GDB 只读采样。guest 观察上限为 uptime 240 秒，宿主观察 600 秒，单次 GDB 由 8 秒 timeout 及独立外层预算限制。诊断出错单独记录，原生命周期失败继续失败。GDB attach 会暂停 QEMU；观察器 CPU、采样延迟与暂停时间均作为扰动证据，不能将插桩结果直接当作正式平台验收。
 
-首轮终态为两项成功、一项失败，未重试。前两个作业通过原生命周期，但目标早期服务均在 10 秒内完成，`triggered=0 samples=0`、宿主 attach 次数 0，不能据成功次数宣称根因排除。第三个作业仍按原 1500 秒首次就绪门禁失败，SSH 归档返回 255；artifact `16249356291` 为 935665153 字节，已核对全部小成员及 overlay 的 ZIP CRC，并复用摘要/大小/CRC 相同的独立 base 副本只读取证，整包摘要核验此刻仍在进行。读取到 8388608 字节 journal，SHA-256 `353354e24e1db622e0354e3fc9965f6641288d28e3fca13a56a868814b1c9251`，解析 4167 条与 header 相同，解析警告为空。
+首轮终态为两项成功、一项失败，未重试。前两个作业通过原生命周期，但目标早期服务均在 10 秒内完成，`triggered=0 samples=0`、宿主 attach 次数 0，不能据成功次数宣称根因排除。第三个作业仍按原 1500 秒首次就绪门禁失败，SSH 归档返回 255；artifact `16249356291` 为 935665153 字节，已核对全部小成员及 overlay 的 ZIP CRC，并复用摘要/大小/CRC 相同的独立 base 副本只读取证，随后复用旧已验 ZIP 中相同 base 的原始压缩 payload，结合新 ZIP 其余字节，准确重建全部 935665153 字节；完整 SHA-256 与 GitHub 的 `6fb536f4a9aa6656b01cb1d6d463849ce24d2bb1842902b1939b3211352083bc` 相同，71 个成员 CRC 全部通过，主代理独立复核通过。收据明确记录压缩范围与来源，未把部分下载当完整原件；离线解析后的 base/overlay 摘要仍与提取时相同。读取到 8388608 字节 journal，SHA-256 `353354e24e1db622e0354e3fc9965f6641288d28e3fca13a56a868814b1c9251`，解析 4167 条与 header 相同，解析警告为空。
 
 按 source monotonic 校正后，此次 pstore 为 `54.172→60.119s`、initcall 39.315 毫秒，dev-early 为 `59.439→67.410s`；长延迟移至 udev-trigger `58.388→144.703s` 与 sysusers `85.843→157.305s`，udevd 在 `157.405s` 才启动，晚于约 `156s` 的设备等待到期。这证明历史 pstore 长耗时不能单独解释全部同型失败，但没有失败窗口执行栈，仍不能确定内部热点或因果机制。
 
@@ -20,6 +20,14 @@
 前两份完整原件分别为 artifact `16246689083`（1420722 字节，SHA-256 `0713b82750a904840f0c12e23b5dbca0563a4a3cfe7e6740d1a579787cfbbed1`）和 `16246614204`（1421060 字节，SHA-256 `b222b55a1b380e5cfdd88ff7a830f9ef9daa267b3da7a0aeb41a8b91afb39217`），均与 GitHub 摘要一致、整包 ZIP CRC 通过，顶层 `COMPLETED` 存在；注入错误为空、base 前后相同。两次 guest 观察窗口分别为 212.53/211.96 秒，自身与已等待子进程 CPU 合计 11.39/11.78 秒；systemd 整个观察单元报告 11.940/12.165 秒 CPU。这些是 guest 归属计时，不能转换成宿主物理 CPU 利用率。各有一次进程退出导致的 `/proc/PID/comm` 枚举竞争，未触发栈读取，不能据此声称真实栈读取路径已经通过。原件、状态与开销分析保存在 `.tmp/local/stable032-candidate-20261209/run-48224694671-attempt-1/`。
 
 诊断提交的工程 [push 48224694613](https://github.com/alieismy/vps-tuning/actions/runs/48224694613) / [PR 48224700819](https://github.com/alieismy/vps-tuning/actions/runs/48224700819) 均成功，各 181 项 Linux root 专项、0 跳过（22/24/25/69/41），HTB 和 ShellCheck 通过。完整日志 ZIP CRC 通过，SHA-256 分别为 `242e555907b46c1d893befc18379eaa33b1087a85540fd423c5e74bf36648fee`、`149016025c790a3e56d33aece7152d3ceebfdaf0c7998c3a1a40fbc600f7c091`。本地 guest self-test、Bash 语法、ShellCheck 与 host observer 九项模拟检查通过；真实触发采样是否成功须由诊断原件另行确认。
+
+修正提交 `09cb232a23b199171318be4f84fa153ef28109f7` 的 [push 48229303288](https://github.com/alieismy/vps-tuning/actions/runs/48229303288) / [PR 48229311516](https://github.com/alieismy/vps-tuning/actions/runs/48229311516) attempt 1 均成功，各 181 项 Linux root 专项、0 跳过、HTB 与 ShellCheck 通过；完整日志 SHA-256 分别为 `11f32ebb2a45457427853721e4ad52851596164155714a321360b0b000a31127`、`d8c1e378cd156df8bdeebd9c4ec12eef402031a2625144974363ab74fdbf0ace`，ZIP CRC 均通过。
+
+修正后的[单场景诊断 48229303245](https://github.com/alieismy/vps-tuning/actions/runs/48229303245) 首次执行成功。完整 artifact `16250425857` 为 1425219 字节，SHA-256 `7f3d385f3cc35b2d3f0e3cd7ee24657db01e686d17073605854939b6dcc339ca` 与 GitHub 相同、整包 CRC 通过；两次真实重启、三个不同 boot ID，三份普通 guest tar/额外 journal 及 observer tar 返回码均为 0，所有 tar 普通成员完整读取。完整工作流日志 SHA-256 `c299760b625e7004f5207f60a5cf1122c659fb5b740cdc96520d7147962079d2`，CRC 通过。注入错误为空、base 前后摘要相同，串口未出现所检查的 device timeout、dependency failure 或 emergency 标记。
+
+本次 observer 的进程 starttime 为 `25.34s`，`26.02s` 已记录自身状态并进入观测，初始化前置已无已等待子进程 CPU；`26.57/26.66s` 实际观察到 udev-trigger/tmpfiles。目标分别于约 `30.416/27.944s` 完成，sysusers 为 `27.966→27.978s`，都未满足 10 秒观测条件。最终 `triggered=0 samples=0 read_errors=0`，host attach 也为 0；单元报告 12.692 秒 guest CPU / 215.645 秒 wall。此成功样本确认新观察器提前进入扫描，但没有验证迟滞窗口中的真实 stack/syscall 读取或 GDB attach；宿主独立触发目前只有固定失败串口回放与模拟验证。原件和 `revised-lifecycle-audit.json` 保存在 `.tmp/local/stable032-candidate-20261209/run-48229303245-attempt-1/`。
+
+本轮结论：新增失败再次证明 root 早期单元迟滞可使 udevd 晚于设备期限启动，且 pstore 长初始化不是所有同型失败的必要条件；实际迟滞窗口的内核栈与同窗 QEMU 样本仍未取得，不能确认内部根因或给出有因果证据的运行修复。仅修正诊断入口，不改变产品运行制品，不将四次插桩执行计作新的正式平台矩阵。已执行完约定的首轮三次与修正后一次诊断，不再盲目重复。四份临时诊断文件保留在候选分支供接续取证，未纳入 27 项发行资产；后续须实际捕获迟滞窗口，再决定最小修复及无插桩原门禁复验。本轮只读核验公开 RC 的 tag 对象、Release 正文/状态及 27 项资产 ID/大小/摘要未变，Latest 仍为 `v0.3.1`；未操作 VPS 宿主、合并默认分支或正式发布。
 
 <a id="stable-032-coldboot-followup"></a>
 ## 0.3.2 收尾 CI 与 ARM 冷启动取证（2026-12-09）
