@@ -2,6 +2,50 @@
 
 当前正式版 `v0.3.1` 的准确工程、代表主机灰度与公开发布证据见下方记录。[v0.3.1-rc.1](releases/v0.3.1-rc.1.md#验证状态) 和 [v0.3.0](#stable-030-public-release) 的历史证据继续绑定各自版本，不互相替代。
 
+<a id="stable-032-coldboot-windows"></a>
+## 0.3.2 ARM 实际迟滞窗口采样（2026-12-09，本轮收尾、根因未闭合）
+
+用户再次授权继续采样后，仅将临时 workflow 改为三个独立 cold boot（5/6/7），观察器、原运行器和资源均保持。准确提交 `2bd57b63a7602752d2db32a9599a9cfaf6455d25` 的[诊断 48232554866](https://github.com/alieismy/vps-tuning/actions/runs/48232554866) attempt 1 三项均成功；这是插桩诊断，不计作新的正式平台矩阵。
+
+| 样本 | Artifact | 完整 ZIP 字节 | SHA-256 | 实际 host attach / guest snapshot |
+|---|---:|---:|---|---|
+| 5 | 16250709176 | 1483305 | `73bf72b91b2a9b5e0777a1d7b99670b4bf8f5a927378dd9b05dd9864a0261089` | 2 / 0 |
+| 6 | 16252457987 | 1488691 | `ed6a4acadbc44ad841d89109924de20e308c37d5db669a35ef2d17a929917f7d` | 3 / 0 |
+| 7 | 16251917466 | 1493331 | `7c36df87d5e1addf04c3ee62d6d5a78bdea98a2eb1e27c89a63358a3ee847e90` | 3 / 0 |
+
+三份原件均核对 GitHub 大小/摘要、全部 ZIP CRC 与 `COMPLETED`，没有失败磁盘。完整日志 SHA-256 为 `c79f9c98490b4c7213ae40b9efbafd315f3082472b2ba3bd753545080d6d2f27`，CRC 通过。原件、`diagnostic-run-integrity-audit.json`、`host-stack-audit-5-6-7.json` 和 `journal-host-window-correlation.json` 保存在 `.tmp/local/stable032-candidate-20261209/run-48232554866-attempt-1/`。
+
+8 次 GDB 全部返回 0、PC 读取成功且明确 detach；后快照 `TracerPid=0`、无遗留停止态。三组 GDB 调用 wall 合计分别为 0.679710/0.999893/0.995347 秒，此值包含启动和读取等开销，不等同精确纯暂停时间。实际 vCPU 栈位于 TCG 翻译/优化、TB 查找/已翻译代码和软件 MMU 页表/TLB 路径，未采到 vCPU futex/mutex 睡眠。少秒窗口中两条 vCPU 持续获得运行时间，runqueue 等待仅约 5.5–12.1ms，cgroup quota 为 max、throttle 计数 0、swap 未使用且 memory PSI 无增长。这只约束采样窗口，不能扩大为整个冷启动无资源压力；正常执行路径出现于栈中也不能证明它是历史失败热点，单个 seqlock 帧不证明争用。
+
+按 journal realtime/monotonic 关系投影，8 次宿主采样均落在 udev-trigger 单元未完成窗口，样本 7 首次还与 modprobe/sysusers 未完成窗口重叠。这是跨时钟对齐，不是直接的 guest 栈证据，也不能把任一 vCPU 的 saved `env.pc` 归给特定进程。udev-trigger 的 Starting→Finished 记录间隔分别约 13.966/16.283/19.531 秒；guest 首次看到目标已晚到，随后再等待 10 秒并以 2 秒间隔轮询，仍全部错过有效内核栈窗口。样本 7 的一次 cmdline 读取竞争不证明栈权限失败，实际没有执行 stack 读取。
+
+据这一明确采样缺口，提交 `59a493faeffeb3c4870e661b055e1a82828df783` 仅把 guest 诊断触发等待从首次观察后 10 秒提前到 5 秒，并追加两个独立 cold boot（8/9）；原 1500/600 秒平台期限、生命周期断言、240 秒观察上限及 6/3 样本预算均未改变。更新后的 4.99/5.00 秒边界、PID 复用等 fixture、Bash 语法和 ShellCheck 通过。两项工程 push `48236259193` / PR `48236265205` 均成功，各 181 项 Linux root 专项、0 跳过，原生 HTB/ShellCheck 成功，完整日志 CRC 已验；其 SHA-256 分别为 `f1532b91d9a7e030e9e67297c6c39ceb0263f1666597b995a2a2bf5e32ecaf87`、`8670e7fd19b04ec0b530ae23924b9a336cde3c949754794b85a44cf0433035ee`。前一提交的两工程同样各 181/0 跳过通过，收据绑定各自准确 HEAD。
+
+修正触发后的[诊断 48236259174](https://github.com/alieismy/vps-tuning/actions/runs/48236259174) 两项均成功，两个完整 artifact 均已核对 GitHub 大小、SHA-256 和全部 ZIP CRC：样本 8 的 `16254276055` 为 1683120 字节、摘要 `db3073873046ce63a26c35825a6ed672c36f672909932ed813a52e7f18870cb6`；样本 9 的 `16252928748` 为 3063482 字节、摘要 `331c86d888b3ec61d8a21e2bde8904a60348e6ff2af634a63fd173d58a186956`。两份均有 COMPLETED、无失败磁盘；完整日志摘要为 `e0cf2c15d5bfb5e91d495d3f4d454e89f129424a16cbbfe701aad673198fe2b5`，CRC 通过。证据与收据位于对应 run 目录。
+
+样本 8 首次取得有效 `udev-trigger` 内核栈：PID 582、start_ticks 12523，PROCESS 区间 uptime 144.51–146.54 秒；stat 为 R、wchan=0、syscall=running，stack 为 `exit_to_user_mode_loop → el0_interrupt → el0t_64_irq` 返回路径，各读取均 rc=0且身份复核一致。这是顺序读取中的运行态/中断返回观察，不证明其全生命周期没有内核等待。第二轮 tmpfiles 在读取 stack/syscall 前退出，ENOENT 不计作有效栈。样本 9 的 PID 580 在 170.31–172.11 秒读取：进程 stack rc=0但为空，稍后同一线程 stack 非空、位于 `exit_to_user_mode_loop → el0_svc → el0t_64_sync`；不能把空栈等同用户态。两组 kallsyms 都因 2 秒原读取预算返回 124，仅有部分映射，不能报成完整符号表。两组 root sysusers 仅约 3.000/2.752 秒完成，未复现历史约 71 秒迟滞，也没有有效 sysusers 内核栈。
+
+样本 8 的前两次 QEMU 栈呈现新的同步等待线索：vCPU0 为 `qemu_cond_wait_impl → start_exclusive`，同时 vCPU1 在 `notdirty_write` 引起的 TB 移除/失效路径；第三次 vCPU0 已回到已翻译代码执行。4.388 秒前后窗口中两条线程分别运行约 1.108/3.681 秒，runqueue 等待约 4.826/3.415ms；不把差额全算作锁等待。三次调用合计 wall 0.951330 秒、均 rc=0/detach、后快照无遗留停止态；未见该短窗口 quota/throttle/memory PSI 异常。准确源包中 `notdirty_write` 处理 guest RAM 代码页失效，不是磁盘写等待；源码解释和离散样本仍不足以证明异常热点、永久锁死或历史启动失败因果。
+
+进一步按准确源包核对，确认 `tb_record` 和 `tb_remove` 都将第二页索引误写成第一页地址。此缺陷与官方 [3b279f73 修复](https://github.com/qemu/qemu/commit/3b279f73fa37bec8d3ba04a15f5153d6491cffaf) 的两行差异完全对应，当前固定 Ubuntu 源包的相关补丁未修正这两处。但第二页登记和移除都被跳过，不能据移除一处推断“第二页链表持续积累”；现有 GDB 也没有跨页 TB 地址、目标写入页或列表长度。另有关键反证：准确 `target/arm/tcg/translate-a64.c:14032–14039` 在翻译开始时，将 max_insns 限制为当前页剩余的 4 字节指令数，Ubuntu 补丁未改变该边界。因此不能假定跨页 TB 缺陷适用于本场景的 AArch64 翻译路径；它不再作为本轮优先根因候选，也不应用该补丁。源码与官方记录保存在 `.tmp/local/arm-coldboot-window-20261209/qemu-source/`。
+
+实际同窗尚有明确缺口：样本 8 三次独立 attach 先用尽预算，guest marker 被 ATTACH_LIMIT 跳过，距最后 attach 结束约 3.579 秒；样本 9 虽有 guest marker 触发的 attach，但发生在全局字段读取阶段，早于目标 PROCESS 起点。提交 `b96f454b77561adad9cb501a936ac10356c90362` 因此仅将独立触发限制为 1 次、在全局 3 次中预留 2 次 guest 样本，将 marker 移至首个有效目标 stack 读取前，并记录逐文件开始/结束 uptime；PID 身份复核、attach 异常停止和原门禁均保留。11 项 host fixture（含真实失败串口回放及迟到 guest 预算保留）、guest fixture、Bash 语法和 ShellCheck 已通过。该准确提交的工程 push `48240213762` / PR `48240221277` 各 181 项 root 专项、0 跳过通过，原生 HTB/ShellCheck 成功，完整日志 CRC 通过，摘要分别为 `7f87a1db710c476edd9d95bc57edb865c81edd123be402dc59a75131081c467d` / `aac09c3a1758fd6dbeb8027bc553151d85cf84c1e0b92f0c92ddc8a05b2768a3`。27 项运行发行文件已再次与准确候选 bundle 逐字节核对相同，原 runner/builder 与 `6c5f244` 相同。新两个独立 cold boot 的[诊断 48240213783](https://github.com/alieismy/vps-tuning/actions/runs/48240213783) attempt 1 均成功，完整原件再次由主代理独立核对大小、SHA-256、全部 ZIP CRC、COMPLETED 和无失败磁盘：
+
+| 样本 | Artifact | ZIP 字节 | SHA-256 |
+|---|---:|---:|---|
+| 10 | 16255551463 | 3290393 | `0ef0789b36d847bee81acea8a7afbf8042473b9183bee5b467f904eab16a5654` |
+| 11 | 16254254334 | 3286917 | `b75a6ab47224eab20348ba2b8fff943f615d9759ba863873f798970b3d55469a` |
+
+完整日志摘要 `ef4c87ae9fa6417e3e6d803183c9d8aae9be987a388664189b4ff66452d694c5`、CRC 通过；原件、解析日志和收据位于对应 run 目录。两组各取得 1 次独立及 2 次 guest-marker attach，所有 attach 返回 0；预算预留机制实际生效。两组均有 3 次 guest snapshot，只有前两次产生 marker，第三次目标消失不误报成成功栈采样。读取错误均保留原始记录，不改变平台结果。
+
+样本 10 首次 `/proc/581/stack` 读取区间为 uptime 69.94–70.88 秒，rc=0但仅有 `[<0>] 0x0`；后续线程栈 71.22–71.47 秒有 IRQ 返回路径。样本 11 对应区间为 61.19–61.99 秒，rc=0但只有未解析地址；后续线程栈 62.28–62.64 秒出现 `__arm64_sys_close` 与原始地址。两组 syscall 为 running；第二轮目标在 stack/syscall 读取前退出，ENOENT 不计作有效栈。成功读取、可解释完整栈、与 host 精确同窗是不同证据等级，不能互相替代。
+
+同窗审计将 journal entry realtime/monotonic 投影和串口 marker 邻近锚点分别保留。两个首次进程 stack 读取区间在这两种点估计下均与 attach 有条件交叠，但 host UTC 与 guest 时钟未独立校准，串口传递延迟也未知；marker 处约 209/120ms 的偏差不能由附近 journal 时钟跳变解释，不能宣称毫秒精确同窗。两组有意义的线程符号栈读取均晚于对应 attach，第二组读取又遇到目标退出，所以本轮仍未取得“失败迟滞窗口内、可解释完整内核等待链与 QEMU 的精确同窗”证据。逐文件起止、两种时钟估计与局限均保留在 `host-guest-stack-audit-10.json` / `host-guest-stack-audit-11.json`。
+
+样本 10 的独立 host 样本再次捕获 start_exclusive 等待与另一 vCPU 的 page_collection_lock/notdirty_write 同现；完整 runtime kallsyms 将保存 PC 分别映射至 `tlb_flush_mmu_tlbonly+0x180` / `clear_page+0x0`，与清页、代码页译码失效和同步工作相容，但不是实时 guest 指令或 PID 归属证明。后续 guest-marker 样本已回到 TB 查找。样本 11 为 TB 查找和已翻译代码执行，未采到该等待。最新两组 sysusers 约 4.684/3.199 秒、udev-trigger 约 20.178/16.528 秒，仍未重现历史数十秒 sysusers 迟滞。样本 10 宿主整体 CPU PSI some 在约 10 秒窗口增长约 2.378 秒，不能笼统说宿主无压力；QEMU 两条 vCPU 的 runqueue 等待仅增加约 12.9/17.6ms，尚不支持它们遭遇数秒调度等待。两组 GDB 合计 wall 各约 0.997/0.996 秒，均正常 detach、无遗留停止态；诊断扰动继续保留。
+
+本轮七个独立启动均按原生命周期完成，取得 20 次实际 host attach 和目标进程/线程读取；这不覆盖或撤销历史失败，也不是未插桩正式验收。可复核的最小进展是：补齐真实取证、修复预算与标记位置缺口、缩小模拟器同步路径候选并记录反证。下一证据缺口是实际失败窗口的完整等待链、start_exclusive 调用者/等待关系及对应 TB 工作量；未做推测性产品或 QEMU 运行修复，未放宽任何原超时/断言，未修改 VPS 宿主、合并或发布。公开 RC tag/Release/27 项资产及默认分支已再次与本轮开始快照核对不变，v0.3.1 仍为 Latest。
+
 <a id="stable-032-coldboot-stacks"></a>
 ## 0.3.2 ARM 冷启动定点栈取证（2026-12-09）
 
