@@ -1,0 +1,251 @@
+#!/usr/bin/env python3
+"""临时冷启动诊断：串口标记触发有界、只读的宿主 GDB 采样。"""
+import datetime
+import json
+import os
+from pathlib import Path
+import re
+import subprocess
+import sys
+import time
+
+
+_MARKER = re.compile(
+    rb'\[DVT-COLDBOOT-STACK\] sample=([1-6]) uptime=([0-9]{1,12}(?:\.[0-9]{1,9})?)(?=\s|$)'
+)
+_OBSERVE_SECONDS = 600
+_ATTACH_LIMIT = 3
+_GDB_COMMANDS = '''python
+import gdb,json
+failed=False
+try:
+    try:
+        gdb.execute('thread apply all bt 8')
+    except Exception as error:
+        print(json.dumps({'backtrace_error':str(error)}),flush=True)
+        failed=True
+    for thread in gdb.selected_inferior().threads():
+        item={'thread':thread.num,'ptid':list(thread.ptid)}
+        try:
+            thread.switch()
+            gdb.newest_frame().select()
+            item['host_pc']=int(gdb.parse_and_eval('$pc'))
+            cpu=int(gdb.parse_and_eval('current_cpu'))
+            item['current_cpu']=cpu
+            if cpu:
+                item['env_pc']=int(gdb.parse_and_eval('((ARMCPU*)current_cpu)->env.pc'))
+                item['cpu_index']=int(gdb.parse_and_eval('current_cpu->cpu_index'))
+        except Exception as error:
+            item['read_error']=str(error)
+            failed=True
+        print(json.dumps(item),flush=True)
+finally:
+    gdb.execute('detach')
+gdb.execute('quit 2' if failed else 'quit 0')
+end
+'''
+
+
+def _stamp():
+    return {'host_monotonic_ns': time.monotonic_ns(),
+            'host_utc': datetime.datetime.now(datetime.timezone.utc).isoformat()}
+
+
+def _write_json(path, value):
+    temporary = path.with_suffix(path.suffix + '.tmp')
+    temporary.write_text(json.dumps(value, indent=2) + '\n', encoding='utf-8')
+    temporary.replace(path)
+
+
+def _read(path):
+    try:
+        limit = 262144
+        with path.open('rb') as stream:
+            data = stream.read(limit + 1)
+        captured = data[:limit].decode('utf-8', errors='replace')
+        if len(data) > limit:
+            return {'truncated': True, 'captured': captured,
+                    'captured_bytes': limit, 'limit_bytes': limit}
+        return captured
+    except OSError as error:
+        return {'error': type(error).__name__, 'message': str(error)}
+
+
+def _identity(pid):
+    # comm 可含空格或括号；最后一个 ')' 后的第 20 个字段是 starttime。
+    stat = (Path('/proc') / str(pid) / 'stat').read_text()
+    return int(stat[stat.rfind(')') + 2:].split()[19])
+
+
+def _snapshot(pid):
+    proc = Path('/proc')
+    target = proc / str(pid)
+    result = {'started': _stamp(), 'host': {}, 'qemu': {}, 'threads': {}, 'cgroup': {}}
+    for name in ['stat', 'meminfo', 'loadavg', 'pressure/cpu', 'pressure/memory', 'pressure/io']:
+        result['host'][name] = _read(proc / name)
+    for name in ['stat', 'status', 'io', 'cgroup']:
+        result['qemu'][name] = _read(target / name)
+    try:
+        threads = sorted((target / 'task').iterdir(), key=lambda path: int(path.name))
+        for thread in threads:
+            result['threads'][thread.name] = {
+                name: _read(thread / name) for name in ['stat', 'schedstat', 'wchan']}
+    except OSError as error:
+        result['threads_error'] = {'type': type(error).__name__, 'message': str(error)}
+    raw = result['qemu']['cgroup']
+    if isinstance(raw, str):
+        unified = next((line[3:] for line in raw.splitlines() if line.startswith('0::')), None)
+        if unified is not None and '..' not in Path(unified).parts:
+            # 使用 QEMU 自身的 cgroup，不能假定 observer 与目标在同一组。
+            group = Path('/sys/fs/cgroup') / unified.lstrip('/')
+            result['cgroup']['path'] = str(group)
+            for name in ['cpu.stat', 'cpu.max', 'cpu.pressure', 'memory.current',
+                         'memory.max', 'memory.events', 'memory.pressure', 'io.pressure']:
+                result['cgroup'][name] = _read(group / name)
+        else:
+            result['cgroup']['unavailable'] = 'no supported unified cgroup path'
+    result['finished'] = _stamp()
+    return result
+
+
+def _same_vm(vm, starttime):
+    if vm.poll() is not None:
+        return False
+    try:
+        return _identity(vm.pid) == starttime
+    except (OSError, ValueError, IndexError):
+        return False
+
+
+def _attach(pid, commands, logfile):
+    argv = ['sudo', '-n', 'timeout', '--signal=TERM', '--kill-after=2s', '8s',
+            'gdb', '-nx', '-batch', '-iex', 'set debuginfod enabled off',
+            '-iex', 'set pagination off', '-iex', 'set print frame-arguments none',
+            '-iex', 'set print entry-values no', '-iex', 'set may-call-functions off',
+            '-p', str(pid), '-x', str(commands)]
+    with logfile.open('wb') as output:
+        try:
+            # GNU timeout 管理其 GDB 子进程；不向 QEMU 发送任何信号。
+            return subprocess.run(argv, stdout=output, stderr=subprocess.STDOUT,
+                                  timeout=12).returncode
+        except subprocess.TimeoutExpired:
+            output.write(b'\nObserver outer timeout; GDB sample incomplete.\n')
+            return 124
+
+
+def observe(vm, serial_path: Path, evidence: Path, stop):
+    """观察最多 600 host 秒；诊断异常只落盘，不传播到原运行器。"""
+    directory = Path(evidence) / 'stacks-host'
+    summary = {'diagnostic_only': True, 'acceptance_evidence': False,
+               'pid': vm.pid, 'started': _stamp(), 'observe_seconds': _OBSERVE_SECONDS,
+               'attach_limit': _ATTACH_LIMIT, 'attach_attempts': 0,
+               'attach_total_seconds': 0.0, 'markers': [],
+               'interpretation': [
+                   'GDB attach pauses QEMU threads and can change guest timing.',
+                   'env.pc is saved QEMU state and may lag the executing guest instruction.',
+                   'current_cpu can remain set while the vCPU thread waits; inspect its host stack.',
+                   'Backtrace samples are observations, not CPU usage percentages.',
+                   'Guest /proc/PID/stack does not provide a userspace stack; empty output is inconclusive.',
+                   'Guest task state R alone does not distinguish userspace from kernel execution.',
+                   'No QEMU resume signal is sent if debugger cleanup fails; inspect post-sample thread states.',
+                   'Host cgroup counters can include other processes in the same cgroup.']}
+    try:
+        directory.mkdir(parents=True, exist_ok=True)
+        commands = directory / 'commands.gdb'
+        commands.write_text(_GDB_COMMANDS, encoding='utf-8')
+        started = time.monotonic()
+        starttime = _identity(vm.pid)
+        summary['starttime'] = starttime
+        _write_json(directory / 'host-start.json', _snapshot(vm.pid))
+        offset = 0
+        pending = b''
+        samples = set()
+        reason = 'OBSERVATION_LIMIT'
+        while time.monotonic() - started < _OBSERVE_SECONDS:
+            if stop.is_set():
+                reason = 'STOPPED'
+                break
+            if not _same_vm(vm, starttime):
+                reason = 'TARGET_EXITED_OR_CHANGED'
+                break
+            try:
+                with Path(serial_path).open('rb') as stream:
+                    if os.fstat(stream.fileno()).st_size < offset:
+                        offset = 0
+                        pending = b''
+                    stream.seek(offset)
+                    chunk = stream.read(65536)
+                    offset = stream.tell()
+                    received = _stamp()
+            except FileNotFoundError:
+                chunk = b''
+                received = _stamp()
+            pending += chunk.replace(b'\r', b'\n')
+            lines = pending.split(b'\n')
+            pending = lines.pop()
+            # 只保留有限尾部，不保存或解释其他串口文本。
+            pending = pending[-8192:]
+            for line in lines:
+                for match in _MARKER.finditer(line):
+                    marker = {'sample': int(match[1]), 'guest_uptime': match[2].decode('ascii'),
+                              'received': dict(received)}
+                    summary['markers'].append(marker)
+                    index = len(summary['markers'])
+                    if marker['sample'] in samples:
+                        marker['skipped'] = 'DUPLICATE_SAMPLE'
+                    elif summary['attach_attempts'] >= _ATTACH_LIMIT:
+                        marker['skipped'] = 'ATTACH_LIMIT'
+                    elif stop.is_set() or time.monotonic() - started > _OBSERVE_SECONDS - 12:
+                        marker['skipped'] = 'STOPPED_OR_INSUFFICIENT_TIME'
+                    elif not _same_vm(vm, starttime):
+                        marker['skipped'] = 'TARGET_EXITED_OR_CHANGED'
+                    else:
+                        samples.add(marker['sample'])
+                        prefix = f'marker-{index:03d}-sample-{marker["sample"]}'
+                        _write_json(directory / (prefix + '-before.json'), _snapshot(vm.pid))
+                        if (not _same_vm(vm, starttime) or stop.is_set() or
+                                time.monotonic() - started > _OBSERVE_SECONDS - 12):
+                            marker['skipped'] = 'TARGET_CHANGED_STOPPED_OR_INSUFFICIENT_TIME'
+                        else:
+                            summary['attach_attempts'] += 1
+                            marker['attach_started'] = _stamp()
+                            marker['receive_to_attach_seconds'] = (
+                                marker['attach_started']['host_monotonic_ns'] -
+                                marker['received']['host_monotonic_ns']) / 1e9
+                            try:
+                                marker['returncode'] = _attach(vm.pid, commands,
+                                                               directory / (prefix + '.log'))
+                            except Exception as error:
+                                marker['returncode'] = -1
+                                marker['error'] = {'type': type(error).__name__, 'message': str(error)}
+                            finally:
+                                marker['attach_finished'] = _stamp()
+                                marker['attach_seconds'] = (
+                                    marker['attach_finished']['host_monotonic_ns'] -
+                                    marker['attach_started']['host_monotonic_ns']) / 1e9
+                                summary['attach_total_seconds'] += marker['attach_seconds']
+                            marker['same_target_after_attach'] = _same_vm(vm, starttime)
+                            after = (_snapshot(vm.pid) if marker['same_target_after_attach']
+                                     else {'target_exited_or_changed': True, 'observed': _stamp()})
+                            _write_json(directory / (prefix + '-after.json'), after)
+                    _write_json(directory / f'marker-{index:03d}.json', marker)
+                    if marker.get('returncode', 0) != 0:
+                        reason = 'ATTACH_FAILED'
+                        break
+                if reason == 'ATTACH_FAILED':
+                    break
+            if reason == 'ATTACH_FAILED':
+                break
+            stop.wait(0.05)
+        summary['status'] = reason
+    except Exception as error:
+        summary['status'] = 'OBSERVER_ERROR'
+        summary['error'] = {'type': type(error).__name__, 'message': str(error)}
+    finally:
+        summary['finished'] = _stamp()
+        try:
+            _write_json(directory / 'observer-status.json', summary)
+        except Exception as error:
+            # 不回显采集内容；证据目录不可写仍不能改变原运行器结果。
+            print('Coldboot observer status write failed: ' + type(error).__name__,
+                  file=sys.stderr, flush=True)
