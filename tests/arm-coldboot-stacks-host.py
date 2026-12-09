@@ -42,13 +42,14 @@ def optional(expression):
         return {'unavailable':str(error)}
 
 def page_work(frame):
-    result={'frame':frame.name(),'locals':{}}
+    result={'frame':frame.name(),'locals':{},'page_pointers':{}}
     frame.select()
     for name in ('ram_addr','mem_vaddr','start','last','size','len','paddr0','paddr1',
                  'pindex0','pindex1','n','n1','running_cpus'):
         result['locals'][name]=optional(name)
     for name in ('pd','p'):
         address=optional('(uintptr_t)'+name)
+        result['page_pointers'][name]=address
         if not isinstance(address,int) or address==0:
             continue
         item={'address':address,'count_limit':256}
@@ -169,19 +170,85 @@ class SerialUnitWatch:
             elif any(word in clean for word in (b'Finished ', b'Failed ', b'Stopped ')):
                 self.active.pop(unit.decode(), None)
 
-    def due(self, now):
+    def due(self, now, wait_hint=None):
         if self.samples >= _INDEPENDENT_ATTACH_LIMIT or (self.last_sample is not None and now - self.last_sample < 2):
             return None
         # 上轮约 16–24 秒的成功路径已经有样本；保留独立触发给长迟滞。
         eligible = [(start, unit) for unit, start in self.active.items() if now - start >= 45]
-        if not eligible:
+        if not eligible and not (wait_hint and self.active):
             return None
-        start, unit = min(eligible)
+        start, unit = min(eligible or [(start, unit) for unit, start in self.active.items()])
         self.samples += 1
         self.last_sample = now
-        return {'sample': 'host-' + str(self.samples), 'guest_uptime': None,
-                'source': 'serial-unit-age', 'unit': unit,
+        result={'sample': 'host-' + str(self.samples), 'guest_uptime': None,
+                'source': 'vcpu-futex-with-running-peer' if wait_hint else 'serial-unit-age', 'unit': unit,
                 'unit_unfinished_host_seconds': now - start}
+        if wait_hint:
+            result['vcpu_wait_observations']=wait_hint
+        return result
+
+
+class VcpuWaitWatch:
+    """按 MTTCG 的确切线程名读取等待线索，触发后由 GDB 核实关系。"""
+    def __init__(self, pid, proc_root=Path('/proc')):
+        self.tasks = proc_root / str(pid) / 'task'
+        self.last_poll = None
+        self.history = []
+        self.read_errors = 0
+        self.matched_polls = 0
+        self.longest_window_seconds = 0.0
+
+    def sample(self, now, enabled):
+        if not enabled:
+            self.history = []
+            return None
+        if self.last_poll is not None and now - self.last_poll < 0.2:
+            return None
+        self.last_poll = now
+        cpus = []
+        try:
+            for task in self.tasks.iterdir():
+                name = (task / 'comm').read_text().strip()
+                if not re.fullmatch(r'CPU [01]/TCG', name):
+                    continue
+                raw = (task / 'stat').read_text()
+                fields = raw[raw.rfind(')') + 2:].split()
+                runtime = int((task / 'schedstat').read_text().split()[0])
+                cpus.append({'tid': int(task.name), 'name': name, 'state': fields[0],
+                             'start_ticks': int(fields[19]), 'runtime_ns': runtime,
+                             'wchan': (task / 'wchan').read_text().strip()})
+        except (OSError, ValueError, IndexError):
+            self.read_errors += 1
+            self.history = []
+            return None
+        cpus.sort(key=lambda value: value['name'])
+        if len(cpus) != 2 or {cpu['name'] for cpu in cpus} != {'CPU 0/TCG', 'CPU 1/TCG'}:
+            self.history = []
+            return None
+        self.matched_polls += 1
+        waiting = [cpu for cpu in cpus if cpu['state'] == 'S' and 'futex' in cpu['wchan']]
+        if len(waiting) != 1:
+            self.history = []
+            return None
+        waiter = waiting[0]
+        peer = next(cpu for cpu in cpus if cpu['tid'] != waiter['tid'])
+        observation = {'host_monotonic_seconds': now, 'waiter': waiter, 'peer': peer}
+        if self.history:
+            previous = self.history[-1]
+            same_pair = all(observation[role]['tid'] == previous[role]['tid'] and
+                            observation[role]['start_ticks'] == previous[role]['start_ticks']
+                            for role in ('waiter', 'peer'))
+            if (not same_pair or peer['runtime_ns'] <= previous['peer']['runtime_ns'] or
+                    now - previous['host_monotonic_seconds'] > 0.6):
+                self.history = []
+        self.history.append(observation)
+        # 一秒持续观察至少有头尾两点；队列仅保留最近约两秒。
+        self.history = self.history[-12:]
+        duration = now - self.history[0]['host_monotonic_seconds']
+        self.longest_window_seconds = max(self.longest_window_seconds, duration)
+        if duration < 1:
+            return None
+        return list(self.history)
 
 
 def _stamp():
@@ -303,6 +370,7 @@ def observe(vm, serial_path: Path, evidence: Path, stop):
         pending = b''
         samples = set()
         unit_watch = SerialUnitWatch()
+        vcpu_watch = VcpuWaitWatch(vm.pid)
         reason = 'OBSERVATION_LIMIT'
         while time.monotonic() - started < _OBSERVE_SECONDS:
             if stop.is_set():
@@ -340,7 +408,9 @@ def observe(vm, serial_path: Path, evidence: Path, stop):
                 for match in _MARKER.finditer(line):
                     candidates.append({'sample': int(match[1]), 'guest_uptime': match[2].decode('ascii'),
                                        'source': 'guest-stack-marker', 'received': dict(received)})
-            independent = unit_watch.due(time.monotonic())
+            wait_hint = vcpu_watch.sample(time.monotonic(), bool(unit_watch.active) and
+                                          unit_watch.samples < _INDEPENDENT_ATTACH_LIMIT)
+            independent = unit_watch.due(time.monotonic(), wait_hint)
             if independent is not None:
                 independent['received'] = _stamp()
                 candidates.append(independent)
@@ -391,6 +461,10 @@ def observe(vm, serial_path: Path, evidence: Path, stop):
             if reason == 'ATTACH_FAILED':
                 break
             stop.wait(0.05)
+        summary['vcpu_wait_watch'] = {'read_errors': vcpu_watch.read_errors,
+                                      'matched_two_named_vcpu_polls': vcpu_watch.matched_polls,
+                                      'longest_matching_window_seconds': vcpu_watch.longest_window_seconds,
+                                      'poll_interval_seconds': 0.2, 'maximum_continuity_gap_seconds': 0.6}
         summary['status'] = reason
     except Exception as error:
         summary['status'] = 'OBSERVER_ERROR'

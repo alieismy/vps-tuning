@@ -233,7 +233,8 @@ def main():
             assert Path(argv[0]).name == 'qemu-system-aarch64'
             assert f'file={WORK / "disk.qcow2"},if=virtio,format=qcow2' in argv
             instrument_overlay()
-            vm = subprocess.Popen(argv, **kwargs)
+            # 仅为宿主观察器标出两条 TCG 线程，便于在真实等待期间触发 GDB。
+            vm = subprocess.Popen([*argv, '-name', 'debug-threads=on'], **kwargs)
             launched = True
             observer = threading.Thread(target=host.observe, args=(vm, EVIDENCE / 'serial.log', EVIDENCE, stop), daemon=True)
             try:
