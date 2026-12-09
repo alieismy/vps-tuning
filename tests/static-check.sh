@@ -2664,8 +2664,15 @@ if state_file_is_valid; then
   exit 1
 fi
 UPDATE_PREFLIGHT=1
+if state_file_is_valid; then
+  printf 'update-preflight accepted an rc.2 state carrying a later takeover extension\n' >&2
+  exit 1
+fi
+# 固定旧版本状态不含新接管字段；保留上方混入扩展的拒绝反例。
+jq 'del(.external_sysctl_takeover)' "$STATE_FILE" >"${STATE_FILE}.legacy"
+mv -- "${STATE_FILE}.legacy" "$STATE_FILE"
 state_file_is_valid
-jq '.script_version="0.2.0-rc.1"' "${STATE_FILE}.valid" >"$STATE_FILE"
+jq '.script_version="0.2.0-rc.1" | del(.external_sysctl_takeover)' "${STATE_FILE}.valid" >"$STATE_FILE"
 if state_file_is_valid; then
   printf 'update-preflight accepted an unpublished 0.2.0-rc.1 state\n' >&2
   exit 1

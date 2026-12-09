@@ -109,6 +109,18 @@ case "${1:-}" in
     stat -c '%u:%g:%a' "$source" >"$evidence/source.metadata"
     # 与持久输入建立相同的已知基线，不执行全局 sysctl 加载。
     sysctl -q -w net.core.default_qdisc=fq net.ipv4.tcp_congestion_control=bbr vm.swappiness=15 kernel.panic=-1
+    # 写 default_qdisc 不会改变现有接口的队列；先建立与持久 fq 一致的实际基线。
+    # 删除临时显式队列后，内核按当前 default_qdisc 创建 handle 0: 的默认队列，
+    # 避免把自动分配的显式 handle 当作需要跨重启保持的配置。
+    interface="$(ip -j route show default | python3 -c 'import json,sys; rows=json.load(sys.stdin); names={r["dev"] for r in rows}; assert len(names)==1; print(names.pop())')"
+    tc qdisc replace dev "$interface" root fq
+    tc qdisc del dev "$interface" root
+    tc -j qdisc show dev "$interface" >"$evidence/fixture-persistent-root.json"
+    python3 - "$evidence/fixture-persistent-root.json" <<'PY'
+import json, pathlib, sys
+roots = [q for q in json.loads(pathlib.Path(sys.argv[1]).read_text()) if q.get('root')]
+assert len(roots) == 1 and roots[0]['kind'] == 'fq' and roots[0]['handle'] == '0:'
+PY
     snapshot source-before
     bash /root/dvt-source/install.sh --source-dir /root/dvt-source --no-launch
     accept_plan source /root/dvt-source 0.3.2-rc.1
