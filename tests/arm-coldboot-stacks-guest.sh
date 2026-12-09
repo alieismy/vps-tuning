@@ -11,7 +11,8 @@ KALLSYMS_LOG=/var/log/dvt-coldboot-kallsyms.log
 MODULES_LOG=/var/log/dvt-coldboot-modules.log
 SERIAL=/dev/ttyAMA0
 PERIOD=2
-THRESHOLD=10
+# 实测目标约 14–20 秒结束；首次发现已晚到，提前采样而不改变运行门禁。
+THRESHOLD=5
 UPTIME_LIMIT=240
 SAMPLE_LIMIT=6
 SAMPLES=0
@@ -346,14 +347,14 @@ self_test() {
   printf '19.99 0\n' >"$PROC_ROOT/uptime"; read_uptime; scan_targets
   if has_long_running_target; then result=1; else result=0; fi
   [ "$result" = 0 ] || return 1
+  printf '24.98 0\n' >"$PROC_ROOT/uptime"; read_uptime; scan_targets
+  if has_long_running_target; then return 1; fi
+  printf '24.99 0\n' >"$PROC_ROOT/uptime"; read_uptime; scan_targets; has_long_running_target || return 1
+  fixture_stat 42 modprobe 1950 >"$PROC_ROOT/42/stat"; scan_targets
+  if has_long_running_target; then return 1; fi
   printf '29.98 0\n' >"$PROC_ROOT/uptime"; read_uptime; scan_targets
   if has_long_running_target; then return 1; fi
   printf '29.99 0\n' >"$PROC_ROOT/uptime"; read_uptime; scan_targets; has_long_running_target || return 1
-  fixture_stat 42 modprobe 1950 >"$PROC_ROOT/42/stat"; scan_targets
-  if has_long_running_target; then return 1; fi
-  printf '39.98 0\n' >"$PROC_ROOT/uptime"; read_uptime; scan_targets
-  if has_long_running_target; then return 1; fi
-  printf '39.99 0\n' >"$PROC_ROOT/uptime"; read_uptime; scan_targets; has_long_running_target || return 1
   grep -q 'PID_REUSE pid=42' "$LOG" || return 1
   printf 'udevadm\n' >"$PROC_ROOT/43/comm"; fixture_stat 43 udevadm 100 >"$PROC_ROOT/43/stat"
   printf '%s\0' /usr/bin/udevadm settle private_not_collected >"$PROC_ROOT/43/cmdline"
