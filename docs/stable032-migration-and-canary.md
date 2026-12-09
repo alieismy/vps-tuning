@@ -43,7 +43,20 @@
 
 ### 5.1 单台选择与执行边界
 
-优先使用用户已指定的测试 VPS 作为第一台候选，最终是否合适由执行前只读资格检查决定。此前在该 VPS 运行 guest 的成功不表示其宿主可直接升级。不得从旧记录推定当前 DVT、CPU/内存、swap、代理服务或外部文件状态；本文不公开主机标识或密钥路径。
+优先使用用户已指定的测试 VPS 作为第一台候选。2026-12-09 已只读核对以下当前状态；尚未执行严格 verify、控制台/业务备份核验或真实客户端测试，不能据此直接写入。此前在该 VPS 运行 guest 的成功不表示其宿主已通过本版本业务验收。本文不公开主机标识或密钥路径。
+
+| 项目 | 本轮只读结果 / 拟定参数 |
+|---|---|
+| 平台与资源 | Debian 13 / x86_64，2 vCPU、约 939 MiB RAM；根文件系统可用约 10.25 GiB。 |
+| 受管来源 | state 记录 `0.3.1`、schema 4、VERIFIED、`debian13-adaptive`，17 项原值；无接管扩展，provider transfer 为 NOT_REQUIRED。 |
+| 冻结配置意图 | 1000 Mbps、RTT 200 ms、buffer mode auto-clamped（当前上限 30769152 bytes）；迁移保留 `auto` 意图，不将当前计算值改成显式配置。 |
+| swap | 项目 swap 未创建，活动 swap 为 0；拟定 `--swap-policy disabled`，不因灰度新增 swap。 |
+| 队列与服务 | mq 根、两条 fq 子队列；默认 fq、BBR。x-ui loaded/active/running、NRestarts=0；cloudflared 未安装。拟定严格服务列表为 `x-ui.service`。这些状态不代替用户业务验收。 |
+| 唯一路径 | `0.3.1 → 0.3.2`、同 `debian13-adaptive` checkpoint、两次宿主重启；prepare 显式携带 `--swap-policy disabled --proxy-unit x-ui.service`。 |
+
+该主机灰度覆盖正式候选的真实升级及业务路径，不承载人为构造的新接管配置。RC 已接管退出再授权由独立隔离场景验证；如正式决策还要求新接管的原生业务试点，应另选确有该需求、无受管状态且恢复责任清楚的主机，单独批准，不能为凑覆盖而破坏本机正常状态。
+
+该 Debian 13/x86_64 主机的业务通过也不能关闭 Ubuntu 26.04/ARM TCG 冷启动迟滞的未决根因；首轮失败和准确候选成功的不同证据效力见[候选验证](validation.md#stable-032-candidate)。
 
 以下步骤均为后续计划。G0 形成脱敏读回后，给用户展示唯一实际适用路径、准确参数、维护影响与恢复入口，再取得宿主写入及重启授权。没有这项授权不开始 G1；本轮的 guest/CI 授权不能代替它。
 

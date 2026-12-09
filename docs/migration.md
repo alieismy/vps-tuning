@@ -1,5 +1,7 @@
 # 升级、旧状态与历史恢复
 
+`0.3.2` 尚未正式发布；其候选升级路径、准确离线制品与待批准的宿主灰度见[0.3.2 升级与灰度方案](stable032-migration-and-canary.md)。候选不会覆盖下方已公开 `v0.3.1` 的固定步骤与证据。
+
 **当前目标为 `v0.3.1`。** 准确来源与维护流程见[本页说明](#migration-v031)和[正式版说明](releases/v0.3.1.md)。本版延续 `v0.3.1-rc.1` 修复，新增该 RC 的 Debian checkpoint 与 Ubuntu 退出后新装来源；在线入口先核对发布后更新的[当前公开回执](https://github.com/alieismy/vps-tuning/blob/master/docs/validation.md#stable-031-public-release)。旧目标章节保留原版本、摘要和阶段效力，不能直接替换历史命令中的版本号。
 
 **历史正式版 `v0.3.0` 已于 2026-12-01 发布**，以公开 0.3.0-rc.2 为基线。范围及固定制品见[发布说明](releases/v0.3.0.md)，公开下载、安装、显式跨线 update 和迁移回验见[发布验证](validation.md#stable-030-public-release)。选定的冻结 0.2.0 代表主机已完成限定退出后新装及技术、业务和正常使用验收，见[实机记录](validation.md#stable-030-real-host)；该结果不自动授权其他主机的写入或重启。下面保留完整固定 bundle 和独立目标入口流程；公开 rc.2 及更早目标的命令、摘要仍只适用于对应版本，不直接替换版本号套用。

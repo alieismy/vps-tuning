@@ -7,13 +7,31 @@
 
 本轮按用户授权准备准确正式候选，未发布正式版、未修改 VPS 宿主；[升级契约与灰度方案](stable032-migration-and-canary.md)区分 checkpoint 和固定来源退出后重新授权两条路径。RC 的完整成功继续只绑定 RC，不能作为新版本制品已验的替代。
 
-新增 RC 目标预检反例先以返回 4 失败，再在受限兼容实现后通过；唯一 null 可只读通过，普通模式仍拒绝跨版本，缺失/对象/重复字段/未知原件仍拒绝。旧未知未来版本 fixture 从现已批准的 `0.3.2` 移至 `0.3.3`，保留拒绝断言。迁移工具本地 24 项通过（6 项 Linux root 场景在 Windows 跳过），固定旧消费者 3 项通过；平台入口、失败取证及新 guest 守卫已执行局部验证。原有超时和断言未放宽。
+新增 RC 目标预检反例先以返回 4 失败，再在受限兼容实现后通过；唯一 null 可只读通过，普通模式仍拒绝跨版本，缺失/对象/重复字段/未知原件仍拒绝。旧未知未来版本 fixture 从现已批准的 `0.3.2` 移至 `0.3.3`，保留拒绝断言。更新预检本地 17 项通过；迁移工具本地 24 项中 18 项通过、6 项 Linux root 场景在 Windows 跳过，固定旧消费者 3 项通过；平台入口、失败取证及新 guest 守卫已执行局部验证。原有超时和断言未放宽。
 
-候选 SHA256SUMS 为 `1ed1b8597d75657fc38dac56c2447e266fbb8eaf7a618f1918cfc8ba67e0a6c8`，installer 为 `7c141fdcef543a763ad9ee525bafbacfbf12ac15b72055f77a1af73737fdc34c`；生成一致性、25 项运行文件摘要与安装器 pin 核对通过。完整 Linux 工程及 28 场景平台矩阵待准确提交验证，不将本地跳过记为原生通过。现有 25 场景保持，新增 3 场景覆盖 RC 无接管迁移、Ubuntu RC 退出新装和 RC 已接管退出后重新确认接管。
+候选 SHA256SUMS 为 `1ed1b8597d75657fc38dac56c2447e266fbb8eaf7a618f1918cfc8ba67e0a6c8`，installer 为 `7c141fdcef543a763ad9ee525bafbacfbf12ac15b72055f77a1af73737fdc34c`；生成一致性、25 项运行文件摘要与安装器 pin 核对通过。完整离线 `vps-tuning-0.3.2-candidate.zip` 为 785467 字节，SHA-256 `f67c790a81b2af49f11e4a820ff8273e85e9fa61698816b17134311bd9916f50`；27 项文件均与准确提交 `6c5f244cfaea8d7452c4ff749576fcb56c708408` 的 Git blob 相同，ZIP CRC 通过。现有 25 场景保持，新增 3 场景覆盖 RC 无接管迁移、Ubuntu RC 退出新装和 RC 已接管退出后重新确认接管。
+
+准确提交 `6c5f244` 的工程 [push 48210110737](https://github.com/alieismy/vps-tuning/actions/runs/48210110737) 与 [PR 48210120093](https://github.com/alieismy/vps-tuning/actions/runs/48210120093) 均成功，各有 181 项 Linux root 专项测试、0 跳过（五个模块为 22/24/25/69/41），原生 HTB 与 ShellCheck 成功。两份完整日志 ZIP CRC 通过，SHA-256 分别为 `eaca98e7130b46a872217a30cf42b866c9efad427bfe525594e5a0091e8b8dda`、`bf38f9af9c4e750de0482eb23210779de10bb50004b59ec610fd3c4c68afec3a`。Windows 本地及非 root 跳过与这些 Linux root 实际通过分别记录。
+
+同一准确提交的[完整平台运行 48210110677](https://github.com/alieismy/vps-tuning/actions/runs/48210110677) attempt 1 为 28/28 成功、0 失败、0 取消：9 项普通生命周期、10 项 checkpoint 迁移、6 项 Ubuntu 固定来源退出新装、2 项接管生命周期、1 项 RC 接管退出后重新授权新装。`dispatch-contract`、`public-release`、`frozen-stable020-exit` 三个定向模式按原条件跳过，不计入 28 项通过。
+
+28 份完整原件共 5133212 字节，均逐项核对准确 run/HEAD、大小、GitHub SHA-256、ZIP CRC 和顶层 `COMPLETED`；108 份重启前及最终 guest 归档全部 `returncode=0`，tar 非空且所有普通成员完整读取，无失败磁盘制品。完整工作流日志 ZIP CRC 通过，没有 `##[error]` 标记，SHA-256 `ffc39304cfd69a86cb8ac3d3f9c234741cf0e6aea73dfcc495b52a2887224ecf`。三条新增 RC 来源固定清单/安装器 pin 与公开 RC 相符；Debian RC null checkpoint 到 `COMPLETE`，网络意图与 17 项原值一致；两个退出后新装场景分别完成四次真实重启，RC 接管场景另确认新授权、原件不被 checkpoint 消费和源/目标完整回滚。既有 `0.3.1` 的 Debian 与 Ubuntu 原件也确认准确来源/目标版本及成功标记。
+
+Ubuntu 26.04/ARM 普通场景原件 `16241096416`（228989 字节，SHA-256 `847855c6a9579828b70ad1ea301b15e88abb8633aa3682703e4950d6caf62fe8`）通过两次真实重启、三个连续 boot ID；旧来源场景原件 `16240408812`（278129 字节，SHA-256 `b111908737384cec64e0113154565148343fa376d78a00781336938c16798651`）通过四次真实重启、五个连续 boot ID。两者串口没有所检查的 device timeout、dependency failure 或 emergency 标记，保持 TCG、`max,pauth=off`、2 vCPU/1536 MiB，以及原 1500 秒初启、600 秒重启/阶段期限。完整原件与总审计收据在本地 `.tmp/local/stable032-candidate-20261209/run-48210110677-attempt-1/`；这些成功不覆盖下述首轮失败。
+
+仅对指定 VPS 做只读盘点，形成当前 `0.3.1`/debian13-adaptive、1000 Mbps/RTT 200、auto 缓冲、无 swap、`x-ui.service`、两次重启的[灰度方案](stable032-migration-and-canary.md#5-真实业务灰度执行前的具体方案)。严格来源 verify、控制台与业务备份、客户端业务及 30 分钟观察仍未执行，须在宿主操作获准后按方案推进。本轮未修改 VPS 宿主、未发布正式版；公开 RC tag 对象/目标、Release 正文和 27 项资产 ID/大小/摘要均与原发布回执一致，Latest 仍为 `v0.3.1`。
 
 首个候选 `6d6da9a` 的工程 push `48209273167`/PR `48209305313` 在 441 项 unittest（51 项非 root 跳过）及总控检查通过后，由旧状态静态 fixture 失败阻断。该 fixture 仅将当前状态版本改为旧 rc.2，却保留旧版本没有的接管扩展；修正后先验证混入扩展必须拒绝，再删除该字段验证真实合法旧状态可只读接受。错误输出中的 eBPF 元数据报错属于预期负例，独立复现已排除，不改解析器或拒绝断言。
 
 同提交平台 `48209273263` 的新增 RC 无接管 checkpoint 和 Ubuntu RC 退出新装已通过；新增 RC 已接管退出新装在两次重启后的队列比较失败。保留 artifact `16240256470`（555989113 字节，GitHub SHA-256 `7abb6700ba5a4b15ec1be10bd706d6092ec94861e0667093771d6bf90cf480ec`）及失败磁盘；已取得并校验 CRC 的 guest 归档证明 17 项值相同、原件恢复成功，但 fixture 初始接口仍为 fq_codel，重启按持久默认变为 fq。修正仅在 fixture 准备时建立并严格确认默认 fq/0: 队列，再采集基线；未删除队列比较、未改生产恢复逻辑或期限。两项测试修正后的准确提交仍须完整门禁，首次失败不计为通过。
+
+上述失败原件随后已完整下载并独立核验全部 555989113 字节的 SHA-256 和 ZIP CRC。`failed-guest/base.qcow2` 与 `disk.qcow2` 均保留，磁盘头确认后者以相对 `base.qcow2` 为 backing file；保存回执 `errors=[]`、`relative_backing_ready=true`。这只证明原件完整与离线磁盘链可携带，不冒充执行过 `qemu-img check` 或再次启动恢复。失败原件及诊断记录均保存在本地 `.tmp/local/stable032-candidate-20261209/run-48209273263-attempt-1/`，不占用真实 VPS。
+
+首轮同一平台运行 attempt 1 最终为 26 成功、2 失败、0 取消及 3 定向模式跳过；除前述 fixture 失败，Ubuntu 26.04/ARM 普通场景另有一次真实启动失败（job `147981048103`），不能被后续通过覆盖：首次 `cloud-ready` 等待触发原 1500 秒门禁，项目 payload 尚未传入或执行，最终 SSH 归档返回 255。串口显示内核已识别 vda 分区并切根，但 BOOT/UEFI/ttyAMA0 device 等待超时，随后 local-fs 依赖失败、进入 emergency；晚于这些事件的 cloud-config schema 和 root-ro warning 在两份新成功样本中也存在，不构成差异根因。失败 artifact `16241082917` 为 935237665 字节，GitHub SHA-256 `f834574521bf6ac0a057cd0ba4d51855462297cbaccbe8d80fe3301a922a924b`，包含失败磁盘链及启动诊断；25 份小诊断已核验逐成员 ZIP CRC 和本地大小/摘要。
+
+此 ARM 失败的完整 935237665 字节原件也已保存到本地，整包 SHA-256 与 GitHub 一致、所有 ZIP 成员 CRC 通过。两层 qcow2 头确认 base 无 backing、overlay 使用相对 `base.qcow2`，保全回执 `errors=[]`、`relative_backing_ready=true`；完整原件与 `failed-arm-artifact-receipt.json` 位于上述首轮证据目录。HTTP 取证下载的一次整体时限失败及只补取缺失尾段的过程独立记录，没有影响或延长 guest 门禁。两类首次失败的原始结论均保留。
+
+该失败与此前记录的 ARM TCG 冷启动迟滞同型，唯一内部根因仍未闭合。失败与两个新成功样本的镜像摘要、CPU/内存、TCG、QEMU 固定源码/SETM 补丁及 configure 参数一致；三次构建的 ELF 摘要不同，不能声称二进制、工具链、临时 seed 或宿主调度条件完全一致。公开 RC、首轮及修正后提交的首次启动实现相同，首轮与修正后的 27 项运行制品和完整 runner 也相同；当前证据不支持把此失败归因于本轮调优代码或直接认定基础设施根因。新通过结果只证明对应准确执行通过原门禁，不证明历史启动问题已修复或不存在偶发失败。未因此修改启动参数、超时、资源或断言；失败原件保留供后续离线 journal 分析。本轮静态诊断未读取失败磁盘 journal，也未执行新的插桩或等价重跑。
 
 <a id="release-032-postmerge-matrix"></a>
 ## 0.3.2-rc.1 合并后完整平台矩阵核验（2026-12-09）
