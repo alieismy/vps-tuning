@@ -2,6 +2,29 @@
 
 当前正式版 `v0.3.1` 的准确工程、代表主机灰度与公开发布证据见下方记录。[v0.3.1-rc.1](releases/v0.3.1-rc.1.md#验证状态) 和 [v0.3.0](#stable-030-public-release) 的历史证据继续绑定各自版本，不互相替代。
 
+<a id="release-032-postmerge-matrix"></a>
+## 0.3.2-rc.1 合并后完整平台矩阵核验（2026-12-09）
+
+默认分支合并提交 `6fcc2115018dddb9ebb61c5885f68f5eff2452ba` 的[平台运行 `48121367643`](https://github.com/alieismy/vps-tuning/actions/runs/48121367643)已完成，attempt 1 首轮 25/25 成功，0 失败、0 取消，所有已执行步骤成功。该提交同时是已公开 `v0.3.2-rc.1` tag 的准确目标；本轮直接核验这次运行，不借用发布前冻结点的通过结果。
+
+| 场景组 | 成功数 |
+|---|---:|
+| guest 新装生命周期 | 9 |
+| migration 固定来源迁移 | 9 |
+| ubuntu-release-upgrade 固定旧版退出后新装 | 5 |
+| sysctl-takeover 接管生命周期 | 2 |
+
+`dispatch-contract`、`public-release`、`frozen-stable020-exit` 三个定向模式按本次 push 事件和原条件跳过，不计入 25 项通过场景。25 份完整 artifact 共 4529685 字节，逐项核对准确 run/HEAD、名称覆盖、大小、GitHub SHA-256、ZIP CRC 和顶层成功标记。共 94 份重启前/最终 guest 归档状态均为 `returncode=0`；对应 tar 非空且所有普通文件完整读取。完整工作流日志 ZIP 的 SHA-256 为 `0536ed93862d22a2fad291b188551d64a8ad3df68fc26d189f805ab284a25a9b`，全条目 CRC 通过，没有 `##[error]` 标记。没有失败步骤或 `failed-guest`/qcow2 失败制品，因此本轮没有需要定位的新失败；历史失败证据仍独立保留，不归入本轮成功统计。
+
+| Ubuntu 26.04 ARM 场景 | 完整原件 | 重启和启动证据 |
+|---|---|---|
+| adaptive 普通生命周期 | `16197593250`，235776 字节；SHA-256 `f927c335159332a137f57ffeaed917ec1ac0358e2d3a1f3ef75b10467cb4903d` | 两次真实重启、三个唯一且连续的 boot ID；两份重启前及最终归档均返回 0。 |
+| 固定 `0.3.0-rc.2` 退出后新装 | `16198193393`，289680 字节；SHA-256 `4d8c68768ff08c471a00253ad81db55248d22f90b9ab41dd1102fa9431bb2b2d` | 四次真实重启、五个唯一且连续的 boot ID；四份重启前及最终归档均返回 0。 |
+
+两个 ARM 场景均按既定 TCG、`max,pauth=off`、2 vCPU/1536 MiB 执行；串口未出现设备等待超时、依赖失败或 emergency 标记。本轮未重跑场景、未修改运行代码、超时、资源或断言。完整原件、逐场景收据及 `postmerge-audit.json` 保存在本地 `.tmp/local/release-032-rc1-20261208/run-48121367643-attempt-1/`。
+
+同时只读对账已公开发行物：annotated tag 对象及目标、Release `474106303` 正文，以及 27 项资产的 ID、大小和摘要均与原发布回执一致；仍为 Pre-release，Latest 仍为 `v0.3.1`。合并后完整平台门禁据此闭合，无新增延期事项；不扩展为生产业务、性能或所有宿主负载下的保证。
+
 <a id="release-032-public-release"></a>
 ## 0.3.2-rc.1 公开预发布回执（2026-12-08）
 
