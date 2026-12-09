@@ -13,7 +13,7 @@ mkdir -p "$evidence"
 . /etc/os-release
 case "$ID:$VERSION_ID" in ubuntu:24.04 | ubuntu:26.04) ;; *) exit 2 ;; esac
 source_version="$(cat /root/dvt-source/VERSION)"
-case "$source_version" in 0.3.0-rc.2 | 0.3.0 | 0.3.1-rc.1 | 0.3.1) ;; *) exit 2 ;; esac
+case "$source_version" in 0.3.0-rc.2 | 0.3.0 | 0.3.1-rc.1 | 0.3.1 | 0.3.2-rc.1) ;; *) exit 2 ;; esac
 # 显式缓冲用于证明退出/新装保留配置意图；没有公网测速。
 port=2000
 rtt=100

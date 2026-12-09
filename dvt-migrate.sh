@@ -6,7 +6,7 @@ IFS=$'\n\t'
 PATH='/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin'
 export PATH
 
-TOOL_VERSION='0.3.2-rc.1'
+TOOL_VERSION='0.3.2'
 STATE_FILE="${DVT_STATE_FILE:-/var/lib/proxy-vps-tuning/state.json}"
 
 action=''
@@ -80,18 +80,36 @@ validate_migration_edge() {
     0.2.0-rc.[456]:0.3.1-rc.1 | 0.3.0-rc.2:0.3.1-rc.1 | 0.3.0:0.3.1-rc.1 | \
     0.2.0-rc.[456]:0.3.1 | 0.3.0-rc.2:0.3.1 | 0.3.0:0.3.1 | 0.3.1-rc.1:0.3.1 | \
     0.2.0-rc.[456]:0.3.2-rc.1 | 0.3.0-rc.2:0.3.2-rc.1 | 0.3.0:0.3.2-rc.1 | \
-    0.3.1-rc.1:0.3.2-rc.1 | 0.3.1:0.3.2-rc.1) ;;
-    *) die '来源/目标不在迁移白名单。0.3.2-rc.1 接受 Debian 的 0.2.0-rc.4/rc.5/rc.6、0.3.0-rc.2、0.3.0、0.3.1-rc.1 或 0.3.1；不接受 0.3.2-rc.1 为来源、0.2.0、0.3.0-rc.1 或跨 OS/profile。' ;;
+    0.3.1-rc.1:0.3.2-rc.1 | 0.3.1:0.3.2-rc.1 | \
+    0.2.0-rc.[456]:0.3.2 | 0.3.0-rc.2:0.3.2 | 0.3.0:0.3.2 | \
+    0.3.1-rc.1:0.3.2 | 0.3.1:0.3.2 | 0.3.2-rc.1:0.3.2) ;;
+    *) die '来源/目标不在迁移白名单。0.3.2 接受 Debian 的 0.2.0-rc.4/rc.5/rc.6、0.3.0-rc.2、0.3.0、0.3.1-rc.1、0.3.1 或无外部接管的 0.3.2-rc.1；不接受 0.2.0、0.3.0-rc.1、同版本或跨 OS/profile。' ;;
   esac
+}
+
+validate_source_takeover_state() {
+  # RC 恢复材料仍归固定 RC 所有；仅唯一 null 不携带接管责任。
+  # 流式核验防止后出现的 null 掩盖重复成员中的对象或其他值。
+  if [ "$(jq -r '.script_version' "$STATE_FILE")" = 0.3.2-rc.1 ]; then
+    jq --stream -n -e '[inputs | select(length == 2 and .[0][0] == "external_sysctl_takeover")] ==
+      [[["external_sysctl_takeover"],null]]' "$STATE_FILE" >/dev/null ||
+      die 'RC 来源含外部接管或扩展不完整；先用固定 0.3.2-rc.1 恢复退出并核验重启，再新装和重新确认接管，未执行来源回滚。'
+  else
+    jq --stream -n -e '[inputs | select(length == 2 and .[0][0] == "external_sysctl_takeover")] == []' \
+      "$STATE_FILE" >/dev/null || die '旧来源不能携带外部接管扩展；保留现场，未执行来源回滚。'
+  fi
+  [ ! -e "$(dirname -- "$STATE_FILE")/external-sysctl.original" ] &&
+    [ ! -L "$(dirname -- "$STATE_FILE")/external-sysctl.original" ] ||
+    die '来源存在不属于本迁移的外部接管原件；保留现场，未执行来源回滚。'
 }
 
 freeze_intent() {
   local created size expected_keys
+  validate_source_takeover_state
   expected_keys="$(sed -n '/^PROFILE_SYSCTL_KEYS=(/,/^)/p' "$target_profile" | sed '1d;$d' | awk '{$1=$1;print}' | jq -Rsc 'split("\n")|map(select(length>0))|sort')"
   jq -e --arg source "$source_version" --arg profile "$profile_id" --argjson port "$port_mbps" --argjson keys "$expected_keys" '
     def uint: type=="number" and .==floor;
     .schema_version==4 and .state=="VERIFIED" and .reconfigure==null and .script_version==$source and .profile.id==$profile and
-    (has("external_sysctl_takeover") | not) and
     .network.port_speed_mbps==$port and
     (.network.target_rtt_ms | uint and .>=20 and .<=500) and
     (.network.buffer_mode | IN("auto","auto-clamped","explicit")) and
@@ -140,8 +158,7 @@ validate_restored_sysctl_ownership() {
   local -A seen=()
   # 当前落盘冲突由目标 preflight 检查；这里补查旧 rollback 将重新带回的内容。
   # 不把来源恢复材料交给目标 apply，也不从 checkpoint 继承接管授权。
-  jq -e '(has("external_sysctl_takeover") | not)' "$STATE_FILE" >/dev/null ||
-    die '来源含目标尚不支持的接管扩展；不能把新状态混入旧恢复包。'
+  validate_source_takeover_state
   directory="$(dirname -- "$STATE_FILE")"
   backup="${directory}/provider-sysctl.conf.original"
   if ! jq -e '.provider_sysctl_transfer.required==true' "$STATE_FILE" >/dev/null; then

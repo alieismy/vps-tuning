@@ -26,9 +26,11 @@ def parse_arguments(argv=None):
     parser.add_argument('--platform', choices=['debian12', 'debian13', 'ubuntu2404', 'ubuntu2604'], required=True)
     parser.add_argument('--arch', choices=['amd64', 'arm64'], required=True)
     parser.add_argument('--resource-profile', choices=['adaptive', 'legacy'], default='adaptive')
-    parser.add_argument('--migration-source', choices=['0.2.0-rc.4', '0.2.0-rc.5', '0.3.0-rc.2', '0.3.0', '0.3.1-rc.1', '0.3.1'])
-    parser.add_argument('--ubuntu-release-upgrade-source', choices=['0.3.0-rc.2', '0.3.0', '0.3.1-rc.1', '0.3.1'],
+    parser.add_argument('--migration-source', choices=['0.2.0-rc.4', '0.2.0-rc.5', '0.3.0-rc.2', '0.3.0', '0.3.1-rc.1', '0.3.1', '0.3.2-rc.1'])
+    parser.add_argument('--ubuntu-release-upgrade-source', choices=['0.3.0-rc.2', '0.3.0', '0.3.1-rc.1', '0.3.1', '0.3.2-rc.1'],
                         help='verify old-version restore and fresh target apply on the same Ubuntu release')
+    parser.add_argument('--takeover-release-upgrade-source', choices=['0.3.2-rc.1'],
+                        help='verify pinned RC takeover rollback and fresh, explicitly authorized target takeover')
     parser.add_argument('--frozen-stable020-exit-source', action='store_true',
                         help='verify only frozen 0.2.0 Debian 13 amd64 adaptive/no-swap exit and fresh apply')
     parser.add_argument('--verify-public-release', action='store_true',
@@ -37,7 +39,7 @@ def parse_arguments(argv=None):
                         help='verify takeover on Debian 13 amd64 legacy with 1024 MiB swap or arm64 adaptive without swap')
     args = parser.parse_args(argv)
     if args.sysctl_takeover:
-        if args.migration_source or args.ubuntu_release_upgrade_source or args.frozen_stable020_exit_source or args.verify_public_release:
+        if args.migration_source or args.ubuntu_release_upgrade_source or args.frozen_stable020_exit_source or args.takeover_release_upgrade_source or args.verify_public_release:
             parser.error('sysctl takeover cannot be combined with a migration or public-release mode')
         if (args.platform, args.arch, args.resource_profile) not in TAKEOVER_PROFILES:
             parser.error('sysctl takeover requires Debian 13 amd64 legacy or arm64 adaptive')
@@ -49,20 +51,26 @@ def parse_arguments(argv=None):
         if args.resource_profile == 'adaptive' and (args.platform != 'debian13' or args.migration_source not in ('0.2.0-rc.4', '0.3.0')):
             parser.error('adaptive no-swap migration fixture requires Debian 13 rc.4 or 0.3.0')
     if args.ubuntu_release_upgrade_source:
-        if args.migration_source or args.verify_public_release:
+        if args.migration_source or args.takeover_release_upgrade_source or args.verify_public_release:
             parser.error('Ubuntu restore/fresh-apply is separate from checkpoint migration and public-release verification')
         if args.platform not in ('ubuntu2404', 'ubuntu2604') or args.resource_profile != 'adaptive':
             parser.error('Ubuntu restore/fresh-apply requires an Ubuntu adaptive profile')
     if args.frozen_stable020_exit_source:
-        if args.migration_source or args.ubuntu_release_upgrade_source or args.verify_public_release:
+        if args.migration_source or args.ubuntu_release_upgrade_source or args.takeover_release_upgrade_source or args.verify_public_release:
             parser.error('frozen 0.2.0 exit/fresh-apply cannot be combined with another source mode')
         if (args.platform, args.arch, args.resource_profile) != ('debian13', 'amd64', 'adaptive'):
             parser.error('frozen 0.2.0 exit/fresh-apply requires Debian 13 amd64 adaptive')
+    if args.takeover_release_upgrade_source:
+        if args.migration_source or args.ubuntu_release_upgrade_source or args.frozen_stable020_exit_source or args.verify_public_release or args.sysctl_takeover:
+            parser.error('takeover restore/fresh-apply cannot be combined with another source mode')
+        if (args.platform, args.arch, args.resource_profile) != ('debian13', 'amd64', 'legacy'):
+            parser.error('takeover restore/fresh-apply requires Debian 13 amd64 legacy')
     return args
 
 
 def guest_phase_command(args, phase):
-    script = ('external-sysctl-guest.sh' if args.sysctl_takeover else
+    script = ('takeover-release-upgrade-guest.sh' if args.takeover_release_upgrade_source else
+              'external-sysctl-guest.sh' if args.sysctl_takeover else
               'stable020-release-upgrade-guest.sh' if args.frozen_stable020_exit_source else
               'migration-guest.sh' if args.migration_source else
               'ubuntu-release-upgrade-guest.sh' if args.ubuntu_release_upgrade_source else
@@ -145,7 +153,7 @@ def preserve_failed_guest(work, evidence, error):
 
 def main():
     args = parse_arguments()
-    source_version = args.migration_source or args.ubuntu_release_upgrade_source or ('0.2.0' if args.frozen_stable020_exit_source else None)
+    source_version = args.migration_source or args.ubuntu_release_upgrade_source or args.takeover_release_upgrade_source or ('0.2.0' if args.frozen_stable020_exit_source else None)
     work = ROOT / '.tmp/platform-vm'
     work.mkdir(parents=True, exist_ok=False)
     evidence = work / 'evidence'
@@ -325,6 +333,7 @@ touch /root/dvt-cloud-ready''']]
         run(['tar', '-cf', str(bundle), 'install.sh', 'SHA256SUMS', 'tests/platform-guest.sh',
              'tests/platform-htb-native.py', 'tests/migration-guest.sh',
              'tests/ubuntu-release-upgrade-guest.sh', 'tests/stable020-release-upgrade-guest.sh',
+             'tests/takeover-release-upgrade-guest.sh',
              'tests/external-sysctl-guest.sh', *names], cwd=ROOT)
         with bundle.open('rb') as f:
             run(ssh + ['mkdir /root/dvt-bundle && tar --no-same-owner -xf - -C /root/dvt-bundle'], stdin=f)
@@ -365,10 +374,10 @@ touch /root/dvt-cloud-ready''']]
             phase('target-apply')
             reboot()
             phase('target-verified')
-            if args.ubuntu_release_upgrade_source or args.frozen_stable020_exit_source:
+            if args.ubuntu_release_upgrade_source or args.frozen_stable020_exit_source or args.takeover_release_upgrade_source:
                 reboot()
                 phase('after-target-rollback-reboot')
-                result_label = ('fixed frozen 0.2.0 Debian source restore/fresh target apply' if args.frozen_stable020_exit_source else 'fixed Ubuntu source restore/fresh target apply') + ', four real guest reboots and target rollback'
+                result_label = ('fixed RC takeover source restore/fresh authorized takeover' if args.takeover_release_upgrade_source else 'fixed frozen 0.2.0 Debian source restore/fresh target apply' if args.frozen_stable020_exit_source else 'fixed Ubuntu source restore/fresh target apply') + ', four real guest reboots and target rollback'
             else:
                 result_label = 'fixed-source migration, three real guest reboots and target rollback'
         else:
