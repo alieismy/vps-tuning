@@ -14,34 +14,124 @@ _MARKER = re.compile(
     rb'\[DVT-COLDBOOT-STACK\] sample=([1-6]) uptime=([0-9]{1,12}(?:\.[0-9]{1,9})?)(?=\s|$)'
 )
 _OBSERVE_SECONDS = 600
+_READ_END = re.compile(rb'\[DVT-COLDBOOT-STACK\] event=read-end sample=([1-6]) uptime=([0-9.]+) pid=(\d+) start_ticks=(\d+) file=(\S+) returncode=(\d+)')
 _ATTACH_LIMIT = 3
 # 实测独立触发会先耗尽全局预算；为实际 guest 栈窗口保留两次。
 _INDEPENDENT_ATTACH_LIMIT = 1
 _GDB_COMMANDS = '''python
-import gdb,json
+import gdb,json,time,os
 failed=False
-try:
+sample_started=time.monotonic_ns()
+soft_deadline=time.monotonic()+5
+
+def emit(value):
+    print(json.dumps(value),flush=True)
+
+def stopped_stamp(event):
     try:
-        gdb.execute('thread apply all bt 8')
+        serial_size=os.stat(dvt_serial_path).st_size
+    except Exception:
+        serial_size=None
+    return {'event':event,'host_monotonic_ns':time.monotonic_ns(),
+            'serial_size_bytes':serial_size}
+
+def optional(expression):
+    try:
+        return int(gdb.parse_and_eval(expression))
     except Exception as error:
-        print(json.dumps({'backtrace_error':str(error)}),flush=True)
-        failed=True
+        return {'unavailable':str(error)}
+
+def page_work(frame):
+    result={'frame':frame.name(),'locals':{}}
+    frame.select()
+    for name in ('ram_addr','mem_vaddr','start','last','size','len','paddr0','paddr1',
+                 'pindex0','pindex1','n','n1','running_cpus'):
+        result['locals'][name]=optional(name)
+    for name in ('pd','p'):
+        address=optional('(uintptr_t)'+name)
+        if not isinstance(address,int) or address==0:
+            continue
+        item={'address':address,'count_limit':256}
+        try:
+            page=gdb.parse_and_eval(name)
+            link=int(page.dereference()['first_tb'])
+            seen=set()
+            while link and len(seen)<256 and time.monotonic()<soft_deadline:
+                if link in seen:
+                    item['cycle_detected']=True
+                    break
+                seen.add(link)
+                tb=gdb.Value(link & ~1).cast(gdb.lookup_type('TranslationBlock').pointer())
+                link=int(tb.dereference()['page_next'][link & 1])
+            item['tb_count_lower_bound']=len(seen)
+            item['complete']=link==0
+            if link and 'cycle_detected' not in item:
+                item['truncated']='COUNT_OR_TIME_LIMIT'
+        except Exception as error:
+            item['unavailable']=str(error)
+        result[name]=item
+    if frame.name()=='process_queued_cpu_work':
+        result['work_item']={name:optional('wi->'+name) for name in ('exclusive','done','free','data.host_int')}
+        function=optional('(uintptr_t)wi->func')
+        result['work_item']['function_address']=function
+        if isinstance(function,int):
+            try:
+                result['work_item']['function_symbol']=gdb.execute('info symbol '+hex(function),to_string=True).strip()
+            except Exception as error:
+                result['work_item']['function_symbol']={'unavailable':str(error)}
+    tb=optional('(uintptr_t)tb')
+    if isinstance(tb,int) and tb:
+        result['tb']={'address':tb,'pc':optional('tb->pc'),
+                      'page_addr0':optional('tb->page_addr[0]'),
+                      'page_addr1':optional('tb->page_addr[1]')}
+    return result
+
+emit(stopped_stamp('inferior_stopped'))
+try:
+    emit({'event':'shared_state','pending_cpus':optional('pending_cpus'),
+          'tb_flush_count':optional('tb_ctx.tb_flush_count'),
+          'tb_phys_invalidate_count':optional('tb_ctx.tb_phys_invalidate_count')})
     for thread in gdb.selected_inferior().threads():
         item={'thread':thread.num,'ptid':list(thread.ptid)}
         try:
             thread.switch()
-            gdb.newest_frame().select()
+            newest=gdb.newest_frame()
+            newest.select()
             item['host_pc']=int(gdb.parse_and_eval('$pc'))
             cpu=int(gdb.parse_and_eval('current_cpu'))
             item['current_cpu']=cpu
             if cpu:
                 item['env_pc']=int(gdb.parse_and_eval('((ARMCPU*)current_cpu)->env.pc'))
                 item['cpu_index']=int(gdb.parse_and_eval('current_cpu->cpu_index'))
+                item['cpu_state']={name:optional('current_cpu->'+name) for name in
+                                   ('running','has_waiter','exclusive_context_count','exit_request')}
+            limit=64 if cpu else 8
+            item['backtrace']=gdb.execute('bt '+str(limit),to_string=True)
+            frame=newest
+            frames=[]
+            work=[]
+            while frame is not None and len(frames)<limit and time.monotonic()<soft_deadline:
+                name=frame.name() or '<unknown>'
+                frames.append(name)
+                if cpu and len(work)<8 and (name.startswith(('tb_','do_tb_','page_collection_')) or
+                                           name in ('notdirty_write','start_exclusive','exclusive_idle','process_queued_cpu_work')):
+                    work.append(page_work(frame))
+                frame=frame.older()
+            item['frames']=frames
+            item['caller_chain_complete']=frame is None
+            if frame is not None:
+                item['caller_chain_truncated']='DEPTH_OR_TIME_LIMIT'
+            item['work']=work
+            newest.select()
         except Exception as error:
             item['read_error']=str(error)
             failed=True
-        print(json.dumps(item),flush=True)
+        emit(item)
+        if time.monotonic()>=soft_deadline:
+            emit({'event':'sample_truncated','reason':'SOFT_TIME_LIMIT'})
+            break
 finally:
+    emit(stopped_stamp('before_detach'))
     gdb.execute('detach')
 gdb.execute('quit 2' if failed else 'quit 0')
 end
@@ -82,7 +172,8 @@ class SerialUnitWatch:
     def due(self, now):
         if self.samples >= _INDEPENDENT_ATTACH_LIMIT or (self.last_sample is not None and now - self.last_sample < 2):
             return None
-        eligible = [(start, unit) for unit, start in self.active.items() if now - start >= 10]
+        # 上轮约 16–24 秒的成功路径已经有样本；保留独立触发给长迟滞。
+        eligible = [(start, unit) for unit, start in self.active.items() if now - start >= 45]
         if not eligible:
             return None
         start, unit = min(eligible)
@@ -202,7 +293,8 @@ def observe(vm, serial_path: Path, evidence: Path, stop):
     try:
         directory.mkdir(parents=True, exist_ok=True)
         commands = directory / 'commands.gdb'
-        commands.write_text(_GDB_COMMANDS, encoding='utf-8')
+        commands.write_text('python dvt_serial_path = ' + repr(str(Path(serial_path).resolve()))
+                            + '\n' + _GDB_COMMANDS, encoding='utf-8')
         started = time.monotonic()
         starttime = _identity(vm.pid)
         summary['starttime'] = starttime
@@ -239,6 +331,12 @@ def observe(vm, serial_path: Path, evidence: Path, stop):
             candidates = []
             for line in lines:
                 unit_watch.feed(line, time.monotonic())
+                for end in _READ_END.finditer(line):
+                    summary.setdefault('guest_read_ends', []).append({
+                        'sample': int(end[1]), 'guest_uptime': end[2].decode(),
+                        'pid': int(end[3]), 'start_ticks': int(end[4]),
+                        'file': end[5].decode('ascii', errors='replace'), 'returncode': int(end[6]),
+                        'received': dict(received)})
                 for match in _MARKER.finditer(line):
                     candidates.append({'sample': int(match[1]), 'guest_uptime': match[2].decode('ascii'),
                                        'source': 'guest-stack-marker', 'received': dict(received)})

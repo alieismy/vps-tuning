@@ -12,9 +12,10 @@ MODULES_LOG=/var/log/dvt-coldboot-modules.log
 SERIAL=/dev/ttyAMA0
 PERIOD=2
 # 实测目标约 14–20 秒结束；首次发现已晚到，提前采样而不改变运行门禁。
-THRESHOLD=5
+# 首次参考后，为持续存活的相同进程保留长迟滞窗口的预算。
+SAMPLE_AGES=(5 30 40 50 60 70)
 UPTIME_LIMIT=240
-SAMPLE_LIMIT=6
+SAMPLE_LIMIT=${#SAMPLE_AGES[@]}
 SAMPLES=0
 READ_ERRORS=0
 LOG_OPEN=0
@@ -119,13 +120,14 @@ scan_targets() {
 }
 
 has_long_running_target() {
-  local pid first age
+  local pid first age threshold=${SAMPLE_AGES[$SAMPLES]:-}
+  [ -n "$threshold" ] || return 1
   read_uptime || return 1
   # 仅测相同 PID+starttime 从首次观察至今的时间，不推算真实进程年龄或 CLK_TCK。
   for pid in "${TARGET_PIDS[@]}"; do
     first=${FIRST_SEEN_CENTISECONDS[$pid]}
     age=$((UPTIME_CENTISECONDS - first))
-    [ "$age" -lt "$((THRESHOLD * 100))" ] || return 0
+    [ "$age" -lt "$((threshold * 100))" ] || return 0
   done
   return 1
 }
@@ -141,7 +143,7 @@ budget_reason() {
 }
 
 serial_mark() {
-  if ! { printf '%s sample=%s uptime=%s pid=%s start_ticks=%s phase=stack-read\n' "$MARK" "$1" "$UPTIME" "$2" "$3" >"$SERIAL"; } 2>/dev/null; then
+  if ! { printf '%s sample=%s uptime=%s pid=%s start_ticks=%s phase=stack-read event=read-begin file=%s\n' "$MARK" "$1" "$UPTIME" "$2" "$3" "$4" >>"$SERIAL"; } 2>/dev/null; then
     read_error serial marker_write_failed
   fi
 }
@@ -160,13 +162,14 @@ observer_stat() {
 }
 
 dump_file() {
-  local rc end_uptime _ignored
+  local rc end_uptime _ignored marked_sample=${2:-} marked_pid=${3:-} marked_start=${4:-}
   local -a lines=()
   if ! read_uptime || [ "$UPTIME_SECONDS" -ge "$UPTIME_LIMIT" ]; then
     log "FILE skipped=$1 reason=UPTIME_BUDGET"
     return 0
   fi
   log "FILE begin=$1 uptime=$UPTIME"
+  if [ -n "$marked_sample" ]; then serial_mark "$marked_sample" "$marked_pid" "$marked_start" "$1"; fi
   case "${1##*/}" in
     stack | syscall)
       if bounded_read 1 "$1" >&3 2>&3; then
@@ -190,6 +193,11 @@ dump_file() {
   end_uptime=UNAVAILABLE
   if ! IFS=' ' read -r end_uptime _ignored <"$PROC_ROOT/uptime"; then read_error uptime_file_end; fi
   log "FILE end=$1 returncode=$rc uptime=$end_uptime"
+  if [ -n "$marked_sample" ]; then
+    if ! { printf '%s event=read-end sample=%s uptime=%s pid=%s start_ticks=%s file=%s returncode=%s\n' "$MARK" "$marked_sample" "$end_uptime" "$marked_pid" "$marked_start" "$1" "$rc" >>"$SERIAL"; } 2>/dev/null; then
+      read_error serial read_end_marker_failed
+    fi
+  fi
 }
 
 capture_mappings() {
@@ -221,6 +229,7 @@ capture_mappings() {
 
 snapshot() {
   local index pid start kind directory task utc key values end_uptime _end_seconds marked=0
+  local required_age=${SAMPLE_AGES[$SAMPLES]:-} age
   read_uptime || return 0
   if ! budget_reason; then return 0; fi
   SAMPLES=$((SAMPLES + 1))
@@ -248,6 +257,11 @@ snapshot() {
       log "PROCESS skipped pid=$pid reason=UPTIME_BUDGET"
       break
     fi
+    age=$((UPTIME_CENTISECONDS - FIRST_SEEN_CENTISECONDS[$pid]))
+    if [ -z "$required_age" ] || [ "$age" -lt "$((required_age * 100))" ]; then
+      log "PROCESS skipped pid=$pid start_ticks=$start kind=$kind reason=BELOW_SAMPLE_AGE observed_age_centiseconds=$age"
+      continue
+    fi
     read_stat_identity "$directory" || continue
     if [ "$PROC_START" != "$start" ]; then
       log "SKIP pid=$pid expected_start_ticks=$start observed_start_ticks=$PROC_START reason=PID_REUSED_BEFORE_SNAPSHOT"
@@ -255,19 +269,21 @@ snapshot() {
     fi
     log "PROCESS begin pid=$pid start_ticks=$start kind=$kind uptime=$UPTIME"
     for key in comm cgroup stat status wchan; do dump_file "$directory/$key"; done
-    # 避开 date/全局字段读取的延迟，在首个有效目标的栈读取前通知 host。
-    # 串口传递与 GDB attach 仍有延迟，须用 FILE 的实测区间核对同窗。
+    # 首个目标的主线程栈与 host 采样共用同一次读取的 begin/end 标记。
     if ! read_stat_identity "$directory" || [ "$PROC_START" != "$start" ]; then
       log "PROCESS end pid=$pid start_ticks=$start uptime=$UPTIME evidence_identity=EXITED_OR_CHANGED_BEFORE_STACK"
       continue
     fi
-    if [ "$marked" = 0 ] && read_uptime && [ "$UPTIME_SECONDS" -lt "$UPTIME_LIMIT" ]; then
-      serial_mark "$SAMPLES" "$pid" "$start"
+    if [ "$marked" = 0 ]; then
+      dump_file "$directory/task/$pid/stack" "$SAMPLES" "$pid" "$start"
       marked=1
+    else
+      dump_file "$directory/task/$pid/stack"
     fi
     for key in stack syscall; do dump_file "$directory/$key"; done
     for task in "$directory"/task/[0-9]*; do
       [ -d "$task" ] || continue
+      [ "${task##*/}" != "$pid" ] || continue
       dump_file "$task/stack"
       [ "$UPTIME_SECONDS" -lt "$UPTIME_LIMIT" ] || break
     done
@@ -286,7 +302,7 @@ snapshot() {
 }
 
 normal_main() {
-  local boot_id=UNKNOWN unexpected_rc=0 original_rc=0
+  local boot_id=UNKNOWN unexpected_rc=0 original_rc=0 sample_ages
   if ! exec 3>>"$LOG"; then
     log 'END status=LOG_OPEN_FAILED'
     return 0
@@ -316,7 +332,9 @@ normal_main() {
     return 0
   fi
   set +o noclobber
-  log "HEADER format=2 diagnostic_only=1 boot_id=$boot_id interval_seconds=$PERIOD threshold_seconds=$THRESHOLD uptime_limit=$UPTIME_LIMIT sample_limit=$SAMPLE_LIMIT"
+  printf -v sample_ages '%s,' "${SAMPLE_AGES[@]}"
+  sample_ages=${sample_ages%,}
+  log "HEADER format=2 diagnostic_only=1 boot_id=$boot_id interval_seconds=$PERIOD threshold_seconds=${SAMPLE_AGES[0]} uptime_limit=$UPTIME_LIMIT sample_limit=$SAMPLE_LIMIT sample_ages=$sample_ages"
   log 'CLOCK process_identity=pid_and_raw_starttime age_basis=FIRST_OBSERVATION_ELAPSED process_real_age=UNKNOWN clk_tck=NOT_QUERIED'
   while :; do
     if ! read_uptime; then STOP_REASON=UPTIME_UNAVAILABLE; break; fi
@@ -324,9 +342,9 @@ normal_main() {
     scan_targets
     if [ "$TRIGGERED" = 0 ] && has_long_running_target; then
       TRIGGERED=1
-      log "TRIGGER uptime=$UPTIME threshold_seconds=$THRESHOLD age_basis=FIRST_OBSERVATION_ELAPSED targets=${#TARGET_PIDS[@]}"
+      log "TRIGGER uptime=$UPTIME threshold_seconds=${SAMPLE_AGES[0]} age_basis=FIRST_OBSERVATION_ELAPSED targets=${#TARGET_PIDS[@]}"
     fi
-    if [ "$TRIGGERED" = 1 ] && [ "${#TARGET_PIDS[@]}" -gt 0 ]; then snapshot; fi
+    if [ "${#TARGET_PIDS[@]}" -gt 0 ] && has_long_running_target; then snapshot; fi
     if ! read_uptime; then STOP_REASON=UPTIME_UNAVAILABLE; break; fi
     if ! budget_reason; then break; fi
     if ! sleep "$PERIOD"; then read_error sleep; STOP_REASON=SLEEP_INTERRUPTED; break; fi
@@ -367,6 +385,14 @@ self_test() {
   printf '29.98 0\n' >"$PROC_ROOT/uptime"; read_uptime; scan_targets
   if has_long_running_target; then return 1; fi
   printf '29.99 0\n' >"$PROC_ROOT/uptime"; read_uptime; scan_targets; has_long_running_target || return 1
+  # 第一份参考采完后，剩余预算只允许持续至少 30 秒的目标触发。
+  SAMPLES=1
+  if has_long_running_target; then return 1; fi
+  printf '54.99 0\n' >"$PROC_ROOT/uptime"; read_uptime; scan_targets; has_long_running_target || return 1
+  SAMPLES=5
+  if has_long_running_target; then return 1; fi
+  printf '94.99 0\n' >"$PROC_ROOT/uptime"; read_uptime; scan_targets; has_long_running_target || return 1
+  SAMPLES=0
   grep -q 'PID_REUSE pid=42' "$LOG" || return 1
   printf 'udevadm\n' >"$PROC_ROOT/43/comm"; fixture_stat 43 udevadm 100 >"$PROC_ROOT/43/stat"
   printf '%s\0' /usr/bin/udevadm settle private_not_collected >"$PROC_ROOT/43/cmdline"
@@ -387,8 +413,11 @@ self_test() {
   for key in loadavg pressure/cpu pressure/io pressure/memory; do printf 'fixture\n' >"$PROC_ROOT/$key"; done
   for key in cgroup status wchan stack syscall; do printf 'fixture\n' >"$PROC_ROOT/42/$key"; done
   printf 'thread_fixture\n' >"$PROC_ROOT/42/task/42/stack"
-  scan_targets; SAMPLES=0; before_errors=$READ_ERRORS; snapshot
+  scan_targets; printf '100.00 0\n' >"$PROC_ROOT/uptime"
+  SAMPLES=0; before_errors=$READ_ERRORS; snapshot
   [ "$SAMPLES" = 1 ] && [ "$READ_ERRORS" -gt "$before_errors" ] || return 1
+  grep -q 'sample=1 .*event=read-begin .*task/42/stack' "$SERIAL" || return 1
+  grep -q 'event=read-end sample=1 .*task/42/stack returncode=0' "$SERIAL" || return 1
   grep -q 'SNAPSHOT end sample=1' "$LOG" && grep -q 'thread_fixture' "$LOG" || return 1
   grep -q 'OBSERVER_STAT phase=snapshot-begin' "$LOG" && grep -q 'OBSERVER_STAT phase=snapshot-end' "$LOG" || return 1
   if grep -q private_not_collected "$LOG"; then return 1; fi

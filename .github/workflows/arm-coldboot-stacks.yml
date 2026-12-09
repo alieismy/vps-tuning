@@ -16,7 +16,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        cold_boot: [10, 11]
+        cold_boot: [12, 13, 14]
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 45
     steps:
