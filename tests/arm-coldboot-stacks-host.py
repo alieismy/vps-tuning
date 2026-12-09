@@ -15,6 +15,8 @@ _MARKER = re.compile(
 )
 _OBSERVE_SECONDS = 600
 _ATTACH_LIMIT = 3
+# 实测独立触发会先耗尽全局预算；为实际 guest 栈窗口保留两次。
+_INDEPENDENT_ATTACH_LIMIT = 1
 _GDB_COMMANDS = '''python
 import gdb,json
 failed=False
@@ -78,7 +80,7 @@ class SerialUnitWatch:
                 self.active.pop(unit.decode(), None)
 
     def due(self, now):
-        if self.samples >= _ATTACH_LIMIT or (self.last_sample is not None and now - self.last_sample < 2):
+        if self.samples >= _INDEPENDENT_ATTACH_LIMIT or (self.last_sample is not None and now - self.last_sample < 2):
             return None
         eligible = [(start, unit) for unit, start in self.active.items() if now - start >= 10]
         if not eligible:
@@ -184,6 +186,7 @@ def observe(vm, serial_path: Path, evidence: Path, stop):
     summary = {'diagnostic_only': True, 'acceptance_evidence': False,
                'pid': vm.pid, 'started': _stamp(), 'observe_seconds': _OBSERVE_SECONDS,
                'attach_limit': _ATTACH_LIMIT, 'attach_attempts': 0,
+               'independent_attach_limit': _INDEPENDENT_ATTACH_LIMIT,
                'attach_total_seconds': 0.0, 'markers': [],
                'interpretation': [
                    'GDB attach pauses QEMU threads and can change guest timing.',

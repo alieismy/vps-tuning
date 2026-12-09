@@ -141,7 +141,7 @@ budget_reason() {
 }
 
 serial_mark() {
-  if ! { printf '%s sample=%s uptime=%s\n' "$MARK" "$1" "$UPTIME" >"$SERIAL"; } 2>/dev/null; then
+  if ! { printf '%s sample=%s uptime=%s pid=%s start_ticks=%s phase=stack-read\n' "$MARK" "$1" "$UPTIME" "$2" "$3" >"$SERIAL"; } 2>/dev/null; then
     read_error serial marker_write_failed
   fi
 }
@@ -160,13 +160,13 @@ observer_stat() {
 }
 
 dump_file() {
-  local rc
+  local rc end_uptime _ignored
   local -a lines=()
   if ! read_uptime || [ "$UPTIME_SECONDS" -ge "$UPTIME_LIMIT" ]; then
     log "FILE skipped=$1 reason=UPTIME_BUDGET"
     return 0
   fi
-  log "FILE begin=$1"
+  log "FILE begin=$1 uptime=$UPTIME"
   case "${1##*/}" in
     stack | syscall)
       if bounded_read 1 "$1" >&3 2>&3; then
@@ -187,7 +187,9 @@ dump_file() {
       fi
       ;;
   esac
-  log "FILE end=$1 returncode=$rc"
+  end_uptime=UNAVAILABLE
+  if ! IFS=' ' read -r end_uptime _ignored <"$PROC_ROOT/uptime"; then read_error uptime_file_end; fi
+  log "FILE end=$1 returncode=$rc uptime=$end_uptime"
 }
 
 capture_mappings() {
@@ -218,11 +220,10 @@ capture_mappings() {
 }
 
 snapshot() {
-  local index pid start kind directory task utc key values end_uptime _end_seconds
+  local index pid start kind directory task utc key values end_uptime _end_seconds marked=0
   read_uptime || return 0
   if ! budget_reason; then return 0; fi
   SAMPLES=$((SAMPLES + 1))
-  serial_mark "$SAMPLES"
   observer_stat snapshot-begin "$UPTIME"
   if ! utc=$(date -u '+%Y-%m-%dT%H:%M:%SZ' 2>&3); then utc=UNAVAILABLE; read_error date; fi
   log "SNAPSHOT begin sample=$SAMPLES uptime=$UPTIME utc=$utc targets=${#TARGET_PIDS[@]}"
@@ -253,7 +254,18 @@ snapshot() {
       continue
     fi
     log "PROCESS begin pid=$pid start_ticks=$start kind=$kind uptime=$UPTIME"
-    for key in comm cgroup stat status wchan stack syscall; do dump_file "$directory/$key"; done
+    for key in comm cgroup stat status wchan; do dump_file "$directory/$key"; done
+    # 避开 date/全局字段读取的延迟，在首个有效目标的栈读取前通知 host。
+    # 串口传递与 GDB attach 仍有延迟，须用 FILE 的实测区间核对同窗。
+    if ! read_stat_identity "$directory" || [ "$PROC_START" != "$start" ]; then
+      log "PROCESS end pid=$pid start_ticks=$start uptime=$UPTIME evidence_identity=EXITED_OR_CHANGED_BEFORE_STACK"
+      continue
+    fi
+    if [ "$marked" = 0 ] && read_uptime && [ "$UPTIME_SECONDS" -lt "$UPTIME_LIMIT" ]; then
+      serial_mark "$SAMPLES" "$pid" "$start"
+      marked=1
+    fi
+    for key in stack syscall; do dump_file "$directory/$key"; done
     for task in "$directory"/task/[0-9]*; do
       [ -d "$task" ] || continue
       dump_file "$task/stack"
