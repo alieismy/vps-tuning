@@ -2,6 +2,39 @@
 
 当前正式版 `v0.3.1` 的准确工程、代表主机灰度与公开发布证据见下方记录。[v0.3.1-rc.1](releases/v0.3.1-rc.1.md#验证状态) 和 [v0.3.0](#stable-030-public-release) 的历史证据继续绑定各自版本，不互相替代。
 
+<a id="stable-032-coldboot-followup"></a>
+## 0.3.2 收尾 CI 与 ARM 冷启动取证（2026-12-09）
+
+### 收尾提交的两项工程 CI
+
+文档收尾提交 `17e916e7b01536179cad789d9c63a73d2082198e` 的 [push 48216842798](https://github.com/alieismy/vps-tuning/actions/runs/48216842798) 和 [PR 48216850162](https://github.com/alieismy/vps-tuning/actions/runs/48216850162) attempt 1 均成功，各实际执行 181 项 Linux root 专项测试、0 跳过（22/24/25/69/41），原生 HTB 与 ShellCheck 成功。两份完整日志 ZIP 的 CRC 通过，SHA-256 分别为 `4b1d43518cc137f4a45d1283be13e9e697253fb93d9ea390cc90bce9d274e487`、`046eeec32c0df98699ee711f7193c28873c67871c1d3210063f31d703fed9654`。原件及 `engineering-audit.json` 分别保存在 `.tmp/local/stable032-candidate-20261209/run-48216842798-attempt-1/` 和 `run-48216850162-attempt-1/`。该提交全部非文档 blob 及 27 项发行文件与已验 `6c5f244` 相同，平台结果仍绑定原准确执行，不新增平台通过记录。
+
+### 保留磁盘的离线启动链
+
+本轮对首轮失败 artifact `16241082917` 的独立磁盘副本作只读解析，未启动 guest、未挂载或改写原件。读取 root 分区中的 8388608 字节 `system.journal`，SHA-256 `5c4ce8a1dbb46d69ad3c4ff8164eca491ec2bb69f694a6fba421221b0c99f64a`；解析 1051 条，与 journal header 的条数相同，解析器警告日志为空。base/overlay 解析后摘要仍分别为 `cf3b8472b84e7de37cdc2d2e9a9bf82b3edf0ab97113a1422eff048f26688e2f`、`e0d59f26fe5aef6c2b0da13ba1f6b1e4d9308781a6678a0f48626c7a6364f543`。原始 journal、完整 JSON、实际 unit 文件、可复算分析脚本与 `offline-analysis-audit.json` 保存在 `.tmp/local/arm-coldboot-rootcause-20261209/`。工具安装仅在本地隔离 Python 环境完成，不涉及 VPS。
+
+日志中缓冲的 kernel transport 消息按 `source_monotonic_timestamp` 排序，其他消息使用 journal entry monotonic；不能将 journald 接收历史消息的时刻误作单元启动时刻。本次关键路径为：
+
+| 事件 | guest 单调时钟，秒 | 已确认含义 |
+|---|---:|---|
+| `modprobe@efi_pstore` 开始 | 75.541 | 与后续早期服务并发，无已证实的 tmpfiles 显式依赖。 |
+| `tmpfiles-setup-dev-early` 开始／完成 | 79.214 / 173.410 | 耗时约 94.195 秒；实际 unit 的 Before/After 关系阻止 sysusers 和 udevd 提前启动。 |
+| BOOT/UEFI/ttyAMA0 等待到期 | 167.384–167.904 | root udevd 尚未启动，随后进入 emergency。 |
+| pstore 首条 compression／Registered 日志 | 173.035 / 173.179 | 主要延迟在这两条打印之前。 |
+| `modprobe@efi_pstore` 完成 | 173.321 | 单元报告 88.738 秒 CPU / 97.782 秒 wall；guest CPU 归属计时不等于宿主物理 CPU 忙碌时间。 |
+| sysusers 开始／完成 | 173.511 / 176.895 | 位于 dev-early 之后。 |
+| root udevd 开始／READY | 178.937 / 183.873 | 自身约 4.936 秒；本次不能归因为 udevd 自身启动约一分钟。 |
+
+实际 unit 没有证明 `efi_pstore → tmpfiles` 的依赖关系。上游 [Linux v7.0 pstore 实现](https://github.com/torvalds/linux/blob/v7.0/fs/pstore/platform.c)在分配压缩 workspace 后打印 compression，再枚举持久记录并打印 Registered；这只提供与 Ubuntu 补丁内核有区别的实现参照，不证明失败热点就是 EFI 变量枚举。此前失败样本的长延迟也曾落在 sysusers/udevd 或 tmp.mount，两份新成功样本的缓冲日志不能用于推算毫秒级 pstore 耗时。因此已定位的是本次阻塞链，内部根因仍待区分初始化、模块加载前序或共享 TCG/调度延迟；不据相关性禁用 pstore、改变 CPU 或追加运行修复。
+
+诊断提交 `74c0d40` 增加仅当前候选分支触发的[单场景实验 48218674813](https://github.com/alieismy/vps-tuning/actions/runs/48218674813)：复用原入口，仅在工作 overlay 的 GRUB 内核参数追加 `initcall_debug`，记录前后配置、摘要和权限，并额外保存 journal JSON。原镜像、QEMU 构建、CPU/内存、1500/600 秒期限、45 分钟作业上限和生命周期断言保持；实验只用于定位，不计入正常平台验收。正式运行文件与公开 tag/资产不变，未操作 VPS 宿主或发布正式版。
+
+该诊断 attempt 1 已成功；artifact `16245264406` 为 1439385 字节，SHA-256 `cda91641a850e96f1a66b7f81dcbfcfd281c7bae79b5627001584ec3244f8b41`，整包摘要与 GitHub 一致、ZIP CRC 通过。原生命周期 `COMPLETED`，两次真实重启、三个不同 boot ID；三份 guest tar 和额外 journal 均返回 0，tar 全部普通成员完整读取。日志 ZIP SHA-256 `5e909d3e7776bbfe6b3021a22404b16a40b14542d530aa7034f6a4286672663a`，CRC 通过；原件及 `probe-audit.json` 在 `.tmp/local/stable032-candidate-20261209/run-48218674813-attempt-1/`。
+
+三次启动的实际内核命令行均含 `initcall_debug`；`efivars_pstore_init` 分别报告 15879、67017、25614 微秒，均返回 0。首次 root dev-early 为 `63.473→65.617s`，udevd 为 `68.447→71.248s`；插桩前后 base 摘要一致，配置读回、权限和 NBD 断开记录通过。该次没有复现失败，短 initcall 只证明这三个成功样本的初始化正常，不能排除失败时初始化内部、模块加载前序或共享执行瓶颈。失败时没有保留这几个进程的内核栈，磁盘与已有 journal 不能追溯还原该段执行位置，因此内部根因仍未闭合，未做推测性运行修复，也不重复等价重跑。下一条有区分力的证据应是在同类迟滞出现时，定点取得 modprobe、tmpfiles、udevadm 的内核栈及同窗 QEMU 执行样本，而非再累计成功次数。
+
+诊断提交自身的 push `48218674711` / PR `48218681335` 也各通过 181 项 Linux root 专项、0 跳过、HTB 与 ShellCheck；完整日志 CRC 已验，SHA-256 分别为 `066fd4d543ba85a222731c8167fa3dc8bf17080fb423aa3f65f037d34fe9965c`、`8ac6bc81bf648f67fb530d9b3ce48e41a438ecc7123048eb16f097bdf86ff02a`。实验完成后已从交付树移除两份临时入口；历史提交、原始成功和失败证据保留，候选 27 项发行文件仍与已验 bundle 逐字节一致。本轮只读对账亦确认公开 RC tag 对象、Release 正文及 27 项资产记录不变，`v0.3.1` 仍为 Latest。
+
 <a id="stable-032-candidate"></a>
 ## 0.3.2 正式候选验证（2026-12-09）
 
