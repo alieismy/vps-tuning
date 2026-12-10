@@ -12,6 +12,16 @@
 
 阅读说明：各轮记录按新到旧排列，同日记录也按此顺序接续；“尚未迁移”“待验收”“未提交”等表述描述该轮结束时的状态。当前状态以顶部阶段说明及最新相关记录为准，后继完成记录补充历史结果，不改写原始执行证据。
 
+## Claude 分支合并核查与清理（2026-12-10）
+
+本地与 GitHub 的 master 均为 `0f24663`。四个本地 Claude 分支的完整文件树分别与已进入主线的 [#33](https://github.com/alieismy/vps-tuning/pull/33)、[#34](https://github.com/alieismy/vps-tuning/pull/34)、[#39](https://github.com/alieismy/vps-tuning/pull/39)、[#40](https://github.com/alieismy/vps-tuning/pull/40) 合并结果一致。三个远端 Claude 分支中，备忘分支额外包含 [#35](https://github.com/alieismy/vps-tuning/pull/35)；主线已通过 [#36](https://github.com/alieismy/vps-tuning/pull/36) 补入该改动。两者的安全政策文件完全一致，备忘的差异来自主线后续阶段说明和新增记录。无需再次合并。
+
+经用户确认，已删除本地 4 个、GitHub 3 个以 `claude/` 开头的分支。删除前已在仓库外校验 Git bundle，并核对所有目标分支的提交号；删除后直接查询 GitHub，并检查本地分支和远端跟踪引用，三处匹配数均为零。项目仍处于 v0.3.2 正式发布阶段，无新增延期事项。
+
+## 本地与 GitHub 的 codex 分支清理（2026-12-10）
+
+按用户确认的范围，删除了本地 25 个、GitHub 26 个以 `codex/` 开头的分支。删除前在仓库外保存并校验了 Git bundle，覆盖两端全部目标分支的提交位置。删除后查询本地分支、远端跟踪引用及 GitHub 实际分支，三处均无匹配项；其余分支的名称和提交号与删除前一致。此项清理已完成，项目仍处于 v0.3.2 正式发布阶段，无新增延期事项。
+
 ## 本地工作树清理与 0.2.0 历史文档整合（2026-12-10）
 
 已移除完整合入主线的 measurement-explanation 工作树，保留分支 `7d6a50a`。变基现场、索引、Git 对象及第二个工作树已在仓库外备份并逐文件校验。本地提交 `9dbcdf1` 是 `fa013bf` 的祖先，后者与 GitHub 主线提交 `6fcc211` 的文件树一致；跳过重复重放后，本地 master 与 GitHub 的 `0ca0035` 对齐。
