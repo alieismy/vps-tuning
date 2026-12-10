@@ -1,6 +1,6 @@
 # VPS Tuning
 
-**v0.3.2 — 有限外部 sysctl 接管与明确升级路径。** 本版增加 Debian 13 首次 apply 的显式接管确认，并提供 `0.3.1`、无接管 `0.3.2-rc.1` 的升级路径。准确制品、28 项隔离验证和单台 x86 实机灰度见[正式版说明](docs/releases/v0.3.2.md)。公开下载、安装和迁移的实际状态见[公开回验状态](https://github.com/alieismy/vps-tuning/blob/master/docs/validation.md#stable-032-public-release)。
+**v0.3.3 — 评审修复与 0.3.2 升级路径。** 本维护版修复代码评审确认的安装器、迁移入口、临时 HTB 守护及测量/预算边界问题，并提供 `0.3.2` 的升级路径；调优能力、17 项受管键和 Debian 13 接管范围不变。准确制品、隔离验证和实机验证见[正式版说明](docs/releases/v0.3.3.md)。公开下载、安装和迁移的实际状态见[公开回验状态](https://github.com/alieismy/vps-tuning/blob/master/docs/validation.md#stable-033-public-release)。[v0.3.2](https://github.com/alieismy/vps-tuning/releases/tag/v0.3.2) 引入的有限外部 sysctl 接管说明见其[发布说明](docs/releases/v0.3.2.md)。
 
 [v0.3.0](https://github.com/alieismy/vps-tuning/releases/tag/v0.3.0) 是首次正式版。[docs-v0.3.0.2](https://github.com/alieismy/vps-tuning/releases/tag/docs-v0.3.0.2) 固定其配套文档，不含后续运行修复；旧 tag、Release 和资产保持原字节。
 
@@ -14,7 +14,7 @@
 
 为 Linux VPS 提供主机网络诊断、有预算的公共 iperf3 自动测量，以及可验证、可回滚的 BBR + fq 配置。测量无需先应用调优或自建对端；临时 HTB 速率阶梯实验用于观察发送速率与重传的关系。
 
-**安装前核对平台、来源版本和恢复条件。** 已有受管状态须按支持范围迁移；Ubuntu 的 0.3.0-rc.2、0.3.0、0.3.1-rc.1、0.3.1 和 0.3.2-rc.1 状态须先用各自固定旧版恢复退出再新装，见[升级与回滚](#升级与回滚)。
+**安装前核对平台、来源版本和恢复条件。** 已有受管状态须按支持范围迁移；Ubuntu 的 0.3.0-rc.2、0.3.0、0.3.1-rc.1、0.3.1、0.3.2-rc.1 和 0.3.2 状态须先用各自固定旧版恢复退出再新装，见[升级与回滚](#升级与回滚)。
 
 ## 功能与边界
 
@@ -54,9 +54,9 @@
 
 ### 安装
 
-下方摘要绑定固定的 0.3.2 制品。匿名下载核验的实际状态见[公开回验状态](https://github.com/alieismy/vps-tuning/blob/master/docs/validation.md#stable-032-public-release)。[固定 v0.3.1 安装说明](https://github.com/alieismy/vps-tuning/blob/v0.3.1/README.zh-CN.md#安装)保留该版本的命令与摘要。
+下方摘要绑定固定的 0.3.3 制品。匿名下载核验的实际状态见[公开回验状态](https://github.com/alieismy/vps-tuning/blob/master/docs/validation.md#stable-033-public-release)。[固定 v0.3.2 安装说明](https://github.com/alieismy/vps-tuning/blob/v0.3.2/README.zh-CN.md#安装)保留该版本的命令与摘要。
 
-以下用于没有 DVT 受管状态的新装主机。在 root 的 Bash 会话中执行：从固定 `v0.3.2` Release 下载安装器，先核对 SHA-256，再安装。已有状态的主机先按[迁移指南](docs/migration.md#migration-v032)准备独立目标入口，保留旧版恢复入口。
+以下用于没有 DVT 受管状态的新装主机。在 root 的 Bash 会话中执行：从固定 `v0.3.3` Release 下载安装器，先核对 SHA-256，再安装。已有状态的主机先按[迁移指南](docs/migration.md#migration-v033)准备独立目标入口，保留旧版恢复入口。
 
 ```bash
 (
@@ -70,16 +70,16 @@
     --proto '=https' --proto-redir '=https' \
     --connect-timeout 15 --max-time 120 --max-redirs 5 --remove-on-error \
     --output "$dvt_install_dir/install.sh" \
-    'https://github.com/alieismy/vps-tuning/releases/download/v0.3.2/install.sh'
+    'https://github.com/alieismy/vps-tuning/releases/download/v0.3.3/install.sh'
   printf '%s  %s\n' \
-    '7c141fdcef543a763ad9ee525bafbacfbf12ac15b72055f77a1af73737fdc34c' \
+    'd71ef0c9dd8db0b3448020640121436954bc8ca923f4cdf146c079d8affd2db1' \
     "$dvt_install_dir/install.sh" | sha256sum -c -
   bash "$dvt_install_dir/install.sh" --no-launch
-  test "$(dvt --version)" = 'controller=0.3.2 release=v0.3.2'
+  test "$(dvt --version)" = 'controller=0.3.3 release=v0.3.3'
 )
 ```
 
-安装器会核对内置的固定 `SHA256SUMS` 摘要及全部 25 项运行文件。`--no-launch` 只安装入口，不执行调优或测速；成功后 `dvt --version` 应输出 `controller=0.3.2 release=v0.3.2`。需要手动下载或离线安装时，见[0.3.2 完整离线步骤](docs/usage.md#offline-v032)及[固定制品摘要](docs/releases/v0.3.2.md)。
+安装器会核对内置的固定 `SHA256SUMS` 摘要及全部 25 项运行文件。`--no-launch` 只安装入口，不执行调优或测速；成功后 `dvt --version` 应输出 `controller=0.3.3 release=v0.3.3`。需要手动下载或离线安装时，见[0.3.3 完整离线步骤](docs/usage.md#offline-v033)及[固定制品摘要](docs/releases/v0.3.3.md)。
 
 ### 路径 A：只诊断或独立测量
 
@@ -179,23 +179,23 @@ env REQUIRE_PROXY_SERVICE=1 PROXY_SERVICE_UNITS='x-ui.service' dvt verify
 
 ## 升级与回滚
 
-已有状态先准备独立目标入口，按来源选择恢复和迁移路径，完整步骤见[迁移指南](docs/migration.md#migration-v032)。
+已有状态先准备独立目标入口，按来源选择恢复和迁移路径，完整步骤见[迁移指南](docs/migration.md#migration-v033)。
 
-| 来源 | 进入 v0.3.2 的路径与边界 |
+| 来源 | 进入 v0.3.3 的路径与边界 |
 |---|---|
 | Debian 12/13，同 profile 的 `0.2.0-rc.4`、`0.2.0-rc.5`、`0.3.0-rc.2`、`0.3.0`、`0.3.1-rc.1`、`0.3.1` | 旧版固定 Release 通过 checkpoint 恢复来源状态，保留配置意图、17 项原值和两次重启门禁 |
-| Debian 12/13，`0.3.2-rc.1` 且接管扩展唯一为 null | 同一 checkpoint；扩展缺失、重复或存在未登记原件时停止 |
-| Debian 13，已经接管外部 sysctl 的 `0.3.2-rc.1` | 固定 RC 恢复退出、重启核对基线，再新装 0.3.2 并重新确认接管 |
-| Ubuntu 24.04/26.04 的 `0.3.0-rc.2`、`0.3.0`、`0.3.1-rc.1`、`0.3.1` 或合法无接管 `0.3.2-rc.1` | 固定旧版恢复退出、重启后新装；不走 Debian checkpoint |
+| Debian 12/13，`0.3.2-rc.1` 或 `0.3.2`，且接管扩展唯一为 null | 同一 checkpoint；扩展缺失、重复或存在未登记原件时停止 |
+| Debian 13，已经接管外部 sysctl 的 `0.3.2-rc.1` 或 `0.3.2` | 对应固定 Release 恢复退出、重启核对基线，再新装 0.3.3 并重新确认接管 |
+| Ubuntu 24.04/26.04 的 `0.3.0-rc.2`、`0.3.0`、`0.3.1-rc.1`、`0.3.1`，或合法无接管的 `0.3.2-rc.1`、`0.3.2` | 固定旧版恢复退出、重启后新装；不走 Debian checkpoint |
 | 冻结 `0.2.0`、未公开 `0.3.0-rc.1`、跨 OS/profile 或其他未列来源 | 不直接迁入；原有历史恢复合同保留原目标。未公开 `0.2.0-rc.6` 只保留代码兼容 |
 
-固定目标的只读升级检查如下。先核对[公开回验状态](https://github.com/alieismy/vps-tuning/blob/master/docs/validation.md#stable-032-public-release)，下载不可用或摘要不符即停止。
+固定目标的只读升级检查如下。先核对[公开回验状态](https://github.com/alieismy/vps-tuning/blob/master/docs/validation.md#stable-033-public-release)，下载不可用或摘要不符即停止。
 
 ```bash
-dvt update --target v0.3.2
+dvt update --target v0.3.3
 ```
 
-已有状态仍由固定来源版本负责恢复。已完成准确 0.3.2 灰度并运行相同冻结制品的主机在公开时无需重复 apply、迁移或重启。目标 rollback 后，旧版重新安装仍需按当前基线预检和确认。
+已有状态仍由固定来源版本负责恢复。已完成准确 0.3.3 灰度并运行相同冻结制品的主机在公开时无需重复 apply、迁移或重启。目标 rollback 后，旧版重新安装仍需按当前基线预检和确认。
 
 只有恢复条件完整、入口版本与状态相符时才执行 `dvt rollback`。普通回滚默认保留项目创建的 swap；确需清理时，先确认内存余量，再按[回滚说明](docs/usage.md#回滚)显式 purge。失败保留 state、checkpoint、备份和 ledger；不手工删状态、猜原值或用新版覆盖旧状态。
 
@@ -223,11 +223,11 @@ dvt update --target v0.3.2
 
 ## 验证状态与已知限制
 
-- **准确版本工程与平台门禁通过。** 冻结 0.3.2 的工程门禁及 28 项隔离场景通过，覆盖新装、Debian checkpoint、Ubuntu 退出新装及接管恢复路径。见[准确候选证据](docs/validation.md#stable-032-candidate)。
-- **选定 x86 实机灰度通过。** Debian 13/amd64 主机完成 0.3.1 → 0.3.2、两次重启、COMPLETE 和严格验证。11:32:04–12:02:04（Asia/Singapore）的 7 次系统采样及期末严格验证通过；用户确认四项客户端测试及半小时正常使用均无异常。见[实机记录](docs/validation.md#stable-032-x86-canary)。
-- **公开验收状态。** 27 项匿名下载及公开安装、迁移路径的实际进度、结果和待完成项见[公开回验状态](https://github.com/alieismy/vps-tuning/blob/master/docs/validation.md#stable-032-public-release)。
+- **准确版本工程与平台门禁通过。** 冻结 0.3.3 的工程门禁及 31 项隔离场景通过，覆盖新装、Debian checkpoint、Ubuntu 退出新装及接管恢复路径，新增 `0.3.2` 来源的三条路径。见[准确候选证据](docs/validation.md#stable-033-candidate)。
+- **实机验证。** 选定 Debian 13/amd64 业务主机完成 0.3.2 → 0.3.3、两次重启、COMPLETE 和零警告严格验证，用户确认四项客户端测试正常，见[实机记录](docs/validation.md#stable-033-x86-canary)。测试 VPS 上的 Ubuntu 24.04 公开 0.3.2 退出后新装 0.3.3 路径通过各阶段恢复检查；较新内核的 `tcp_rmem` 默认上限随启动变化，见[候选验证](docs/validation.md#stable-033-candidate)。
+- **公开验收状态。** 27 项匿名下载及公开安装、迁移路径的实际进度、结果和待完成项见[公开回验状态](https://github.com/alieismy/vps-tuning/blob/master/docs/validation.md#stable-033-public-release)。
 - **ARM 软件模拟存在已知限制。** Ubuntu 26.04/ARM TCG 曾在项目脚本前发生冷启动就绪失败，准确候选后续通过原期限门禁，历史根因仍未闭合。专项排查按用户决定暂停，失败证据与原平台门禁保留。见[候选验证](docs/validation.md#stable-032-candidate)。
-- **历史版本证据保留。** [v0.3.1](docs/validation.md#stable-031-public-release)、[v0.3.1-rc.1](docs/releases/v0.3.1-rc.1.md#验证状态)及 [v0.3.0](docs/validation.md#stable-030-public-release) 的验证仍绑定各自制品。
+- **历史版本证据保留。** [v0.3.2](docs/validation.md#stable-032-public-release)、[v0.3.1](docs/validation.md#stable-031-public-release)、[v0.3.1-rc.1](docs/releases/v0.3.1-rc.1.md#验证状态)及 [v0.3.0](docs/validation.md#stable-030-public-release) 的验证仍绑定各自制品。
 - **发布不代表全量现网升级。** 2026-11-24 的[九台 rc.4 部署基线](docs/validation.md#current-fleet-baseline)和 2026-10-11 的[五台 rc.2 验收](docs/validation.md#rc2-fleet-acceptance)保持原版本效力，不回写为 0.3.0 通过；其他主机按各自来源和恢复条件安排采用。
 - **已接受的剩余限制仍保留。** 短窗口 HTB 曾发生一次无效窗口拒绝，根因未知；真实内核 swap 异常和真实多接口采集失败的故障注入覆盖不足。现有阈值、所有权、失败保全及完整集合守卫不变，详见[R1–R3 风险处置](docs/releases/v0.3.0-release-readiness.md#剩余风险与建议处置)。
 - 公共 IPv4 自动测量、临时 HTB 正常与信号中断恢复有有限 VPS 证据。完整低速扫描曾获得 15 个样本、11 个有效，整轮仍为 `INSUFFICIENT_EVIDENCE`，尚未证明可靠 policer（流量监管）拐点或代理收益。
@@ -235,7 +235,7 @@ dvt update --target v0.3.2
 - 1–10000 Mbps 是参数范围；更广泛公网平台、IPv6、高速、特定大资源硬件及业务性能仍有未验收项。
 - 仓库原名 `debian-vps-tuning`，2026-10-10 改为现名，旧链接会自动跳转到本仓库；`dvt` 命令、发布资产文件名、安装路径和受管状态路径均保持不变。本版运行资产保留已验证的旧仓库常量，安装器和总控通过 GitHub 重定向访问新仓库；不要在同一账户下重新创建旧名仓库，以免使这些重定向失效。
 
-各版本的变化见 [Releases](https://github.com/alieismy/vps-tuning/releases) 和 [CHANGELOG](CHANGELOG.md)。固定提交、历史失败和详细边界见[平台矩阵](docs/platform-support.md)、[运行证据](docs/validation.md)和[当前发布说明](docs/releases/v0.3.2.md)。
+各版本的变化见 [Releases](https://github.com/alieismy/vps-tuning/releases) 和 [CHANGELOG](CHANGELOG.md)。固定提交、历史失败和详细边界见[平台矩阵](docs/platform-support.md)、[运行证据](docs/validation.md)和[当前发布说明](docs/releases/v0.3.3.md)。
 
 ## 文档导航
 

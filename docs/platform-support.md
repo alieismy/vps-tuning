@@ -1,5 +1,7 @@
 # 跨平台持久配置支持
 
+`v0.3.3` 增加 `0.3.2` 来源：Debian 无接管来源走 checkpoint，已接管来源及 Ubuntu 由固定 `v0.3.2` 退出后新装，见[迁移指南](migration.md#migration-v033)；准确隔离结果、测试 VPS 实机路径及单台 Debian 13/x86_64 业务验收见[候选验证](validation.md#stable-033-candidate)和[实机记录](validation.md#stable-033-x86-canary)。较新内核的 Ubuntu 24.04 主机与 26.04 一样，`tcp_rmem` 默认上限可能随启动变化。
+
 `v0.3.2` 新增的来源与恢复边界见[升级契约](stable032-migration-and-canary.md)，准确隔离结果见[28 项平台验证](validation.md#stable-032-candidate)。单台 Debian 13/x86_64 的真实迁移与业务验收见[实机记录](validation.md#stable-032-x86-canary)。
 
 日期：2026-12-02。本页支持合同面向 **v0.3.1**，延续 [v0.3.1-rc.1](releases/v0.3.1-rc.1.md) 修复。平台与策略范围保持，新增该 RC 到正式版的来源路径；准确工程、21 组平台和实机结果见[正式版说明](releases/v0.3.1.md)。在线入口的[当前公开回执](https://github.com/alieismy/vps-tuning/blob/master/docs/validation.md#stable-031-public-release)在发布后独立维护。
