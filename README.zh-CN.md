@@ -1,6 +1,6 @@
 # VPS Tuning
 
-**v0.3.2 — 有限外部 sysctl 接管与明确升级路径。** 本版增加 Debian 13 首次 apply 的显式接管确认，并提供 `0.3.1`、无接管 `0.3.2-rc.1` 的升级路径。准确制品、28 项隔离验证和单台 x86 实机灰度见[正式版说明](docs/releases/v0.3.2.md)。发布状态及后续公开下载、安装和迁移结果见[公开回验记录](https://github.com/alieismy/vps-tuning/blob/master/docs/validation.md#stable-032-public-release)。
+**v0.3.2 — 有限外部 sysctl 接管与明确升级路径。** 本版增加 Debian 13 首次 apply 的显式接管确认，并提供 `0.3.1`、无接管 `0.3.2-rc.1` 的升级路径。准确制品、28 项隔离验证和单台 x86 实机灰度见[正式版说明](docs/releases/v0.3.2.md)。公开下载、安装和迁移的实际状态见[公开回验状态](https://github.com/alieismy/vps-tuning/blob/master/docs/validation.md#stable-032-public-release)。
 
 [v0.3.0](https://github.com/alieismy/vps-tuning/releases/tag/v0.3.0) 是首次正式版。[docs-v0.3.0.2](https://github.com/alieismy/vps-tuning/releases/tag/docs-v0.3.0.2) 固定其配套文档，不含后续运行修复；旧 tag、Release 和资产保持原字节。
 
@@ -54,7 +54,7 @@
 
 ### 安装
 
-下方摘要绑定固定的 0.3.2 制品。发布后的匿名下载核对结果见[公开回验记录](https://github.com/alieismy/vps-tuning/blob/master/docs/validation.md#stable-032-public-release)。[固定 v0.3.1 安装说明](https://github.com/alieismy/vps-tuning/blob/v0.3.1/README.zh-CN.md#安装)保留该版本的命令与摘要。
+下方摘要绑定固定的 0.3.2 制品。匿名下载核验的实际状态见[公开回验状态](https://github.com/alieismy/vps-tuning/blob/master/docs/validation.md#stable-032-public-release)。[固定 v0.3.1 安装说明](https://github.com/alieismy/vps-tuning/blob/v0.3.1/README.zh-CN.md#安装)保留该版本的命令与摘要。
 
 以下用于没有 DVT 受管状态的新装主机。在 root 的 Bash 会话中执行：从固定 `v0.3.2` Release 下载安装器，先核对 SHA-256，再安装。已有状态的主机先按[迁移指南](docs/migration.md#migration-v032)准备独立目标入口，保留旧版恢复入口。
 
@@ -79,7 +79,7 @@
 )
 ```
 
-安装器会核对内置的固定 `SHA256SUMS` 摘要及全部 25 项运行文件。`--no-launch` 只安装入口，不执行调优或测速；成功后 `dvt --version` 应输出 `controller=0.3.2 release=v0.3.2`。需要手动下载或离线安装时，见[操作指南](docs/usage.md)及[固定制品摘要](docs/releases/v0.3.2.md)。
+安装器会核对内置的固定 `SHA256SUMS` 摘要及全部 25 项运行文件。`--no-launch` 只安装入口，不执行调优或测速；成功后 `dvt --version` 应输出 `controller=0.3.2 release=v0.3.2`。需要手动下载或离线安装时，见[0.3.2 完整离线步骤](docs/usage.md#offline-v032)及[固定制品摘要](docs/releases/v0.3.2.md)。
 
 ### 路径 A：只诊断或独立测量
 
@@ -119,13 +119,22 @@ dvt preflight --port 200
 
 若预检报告 `/etc/sysctl.d/99-bbr-network.conf` 等外部文件存在 sysctl 冲突，先按[外部 sysctl 冲突处理](docs/usage.md#external-sysctl-conflicts)核对归属与内容，备份后仅注释已确认交由 DVT 管理的冲突项，再用相同带宽重跑预检。保留文件中的其他配置；已完成 apply 且重启后 verify 正常的主机无需补做此步骤。
 
-Debian 13 的全新主机还可显式选择一个 `/etc/sysctl.d/` 直接子 `.conf` 文件，由首次 apply 接管 `fq`、`bbr`、`swappiness` 的受限赋值行。先运行 `dvt preflight --port 200 --takeover-sysctl /etc/sysctl.d/99-bbr-network.conf`，核对计划，再用同参数和本次输出的 `--accept-sysctl-plan` 摘要确认 apply。具体准入、维护责任及恢复边界见[接管契约](docs/releases/v0.3.2-rc.1.md#使用契约)。
-
-预检通过并确认写入范围后执行：
+**普通 apply 路径。** 未选择外部文件接管时，预检通过并确认写入范围后执行：
 
 ```bash
 dvt apply --port 200
 ```
+
+**Debian 13 显式接管路径。** 全新主机可选择一个 `/etc/sysctl.d/` 直接子 `.conf` 文件，接管 `fq`、`bbr`、`swappiness` 的受限赋值行。先核对本次预检计划，再输入其实际输出的 64 位小写 SHA-256；示例文件路径也须按实际选择填写。
+
+```bash
+dvt preflight --port 200 --takeover-sysctl /etc/sysctl.d/99-bbr-network.conf
+read -r -p '输入本次预检的 64 位小写 SHA-256: ' dvt_sysctl_plan
+dvt apply --port 200 --takeover-sysctl /etc/sysctl.d/99-bbr-network.conf \
+  --accept-sysctl-plan "$dvt_sysctl_plan"
+```
+
+接管 apply 须携带与预检相同的参数。计划变化时重新预检和确认。具体准入、维护责任及恢复边界见[接管契约](docs/releases/v0.3.2-rc.1.md#使用契约)。
 
 成功后按提示重启：
 
@@ -216,7 +225,7 @@ dvt update --target v0.3.2
 
 - **准确版本工程与平台门禁通过。** 冻结 0.3.2 的工程门禁及 28 项隔离场景通过，覆盖新装、Debian checkpoint、Ubuntu 退出新装及接管恢复路径。见[准确候选证据](docs/validation.md#stable-032-candidate)。
 - **选定 x86 实机灰度通过。** Debian 13/amd64 主机完成 0.3.1 → 0.3.2、两次重启、COMPLETE 和严格验证。11:32:04–12:02:04（Asia/Singapore）的 7 次系统采样及期末严格验证通过；用户确认四项客户端测试及半小时正常使用均无异常。见[实机记录](docs/validation.md#stable-032-x86-canary)。
-- **公开验收按实际发布回执记录。** 27 项匿名下载及公开安装、迁移路径在发布后核验，结果见[公开回验记录](https://github.com/alieismy/vps-tuning/blob/master/docs/validation.md#stable-032-public-release)。
+- **公开验收状态。** 27 项匿名下载及公开安装、迁移路径的实际进度、结果和待完成项见[公开回验状态](https://github.com/alieismy/vps-tuning/blob/master/docs/validation.md#stable-032-public-release)。
 - **ARM 软件模拟存在已知限制。** Ubuntu 26.04/ARM TCG 曾在项目脚本前发生冷启动就绪失败，准确候选后续通过原期限门禁，历史根因仍未闭合。专项排查按用户决定暂停，失败证据与原平台门禁保留。见[候选验证](docs/validation.md#stable-032-candidate)。
 - **历史版本证据保留。** [v0.3.1](docs/validation.md#stable-031-public-release)、[v0.3.1-rc.1](docs/releases/v0.3.1-rc.1.md#验证状态)及 [v0.3.0](docs/validation.md#stable-030-public-release) 的验证仍绑定各自制品。
 - **发布不代表全量现网升级。** 2026-11-24 的[九台 rc.4 部署基线](docs/validation.md#current-fleet-baseline)和 2026-10-11 的[五台 rc.2 验收](docs/validation.md#rc2-fleet-acceptance)保持原版本效力，不回写为 0.3.0 通过；其他主机按各自来源和恢复条件安排采用。

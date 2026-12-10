@@ -1,6 +1,6 @@
 # VPS Tuning
 
-**v0.3.2 — limited external sysctl takeover and explicit upgrade paths.** This version adds an explicit takeover plan for the first apply on Debian 13 and upgrade paths from `0.3.1` and `0.3.2-rc.1` without takeover. Exact artifacts, 28 isolated cases and the selected x86 real-host canary are documented in the [release notes (Chinese)](docs/releases/v0.3.2.md). Publication and subsequent public download, installation and migration results are recorded in the [public verification record](https://github.com/alieismy/vps-tuning/blob/master/docs/validation.md#stable-032-public-release).
+**v0.3.2 — limited external sysctl takeover and explicit upgrade paths.** This version adds an explicit takeover plan for the first apply on Debian 13 and upgrade paths from `0.3.1` and `0.3.2-rc.1` without takeover. Exact artifacts, 28 isolated cases and the selected x86 real-host canary are documented in the [release notes (Chinese)](docs/releases/v0.3.2.md). Check the actual public download, installation and migration status in the [public verification record](https://github.com/alieismy/vps-tuning/blob/master/docs/validation.md#stable-032-public-release).
 
 [v0.3.0](https://github.com/alieismy/vps-tuning/releases/tag/v0.3.0) is the first stable release. [docs-v0.3.0.2](https://github.com/alieismy/vps-tuning/releases/tag/docs-v0.3.0.2) pins its documentation and excludes subsequent runtime fixes. Existing tags, Releases and assets retain their original bytes.
 
@@ -54,7 +54,7 @@ Original Debian resource tiers keep their policies; other supported combinations
 
 ### Installation
 
-The checksums below bind the fixed 0.3.2 artifacts. Post-publication anonymous download results are recorded in the [public verification record](https://github.com/alieismy/vps-tuning/blob/master/docs/validation.md#stable-032-public-release). The [fixed v0.3.1 installation notes](https://github.com/alieismy/vps-tuning/blob/v0.3.1/README.md#installation) retain that version's commands and checksums.
+The checksums below bind the fixed 0.3.2 artifacts. Check anonymous download verification status in the [public verification record](https://github.com/alieismy/vps-tuning/blob/master/docs/validation.md#stable-032-public-release). The [fixed v0.3.1 installation notes](https://github.com/alieismy/vps-tuning/blob/v0.3.1/README.md#installation) retain that version's commands and checksums.
 
 Use this on a fresh host without DVT managed state. In a root Bash session, download the installer from the fixed `v0.3.2` Release, verify its SHA-256, then install. Hosts with existing state must first prepare a separate target entrypoint under the [migration guide](docs/migration.md#migration-v032), retaining the old entrypoint for recovery.
 
@@ -79,7 +79,7 @@ Use this on a fresh host without DVT managed state. In a root Bash session, down
 )
 ```
 
-The installer checks its pinned `SHA256SUMS` hash and all 25 runtime files. `--no-launch` installs only, without tuning or measurement traffic. After success, `dvt --version` should print `controller=0.3.2 release=v0.3.2`. For manual downloads or offline installation, see the [operations guide](docs/usage.md) and [fixed artifact hashes](docs/releases/v0.3.2.md).
+The installer checks its pinned `SHA256SUMS` hash and all 25 runtime files. `--no-launch` installs only, without tuning or measurement traffic. After success, `dvt --version` should print `controller=0.3.2 release=v0.3.2`. For manual downloads or offline installation, see the [complete 0.3.2 offline procedure](docs/usage.md#offline-v032) and [fixed artifact hashes](docs/releases/v0.3.2.md).
 
 ### Path A: diagnostics or independent measurement
 
@@ -119,13 +119,22 @@ dvt preflight --port 200
 
 If preflight reports sysctl conflicts in an external file such as `/etc/sysctl.d/99-bbr-network.conf`, follow [External sysctl conflicts (Chinese)](docs/usage.md#external-sysctl-conflicts): check ownership and contents, back up the file, comment out only the conflicting entries you have chosen to let DVT manage, and rerun preflight with the same bandwidth. Preserve all other settings. Hosts that have already completed apply and passed verify after reboot do not need to repeat this procedure.
 
-A fresh Debian 13 host can also explicitly select one direct `.conf` child of `/etc/sysctl.d/` for the first apply to take over the bounded `fq`, `bbr` and `swappiness` assignments. Run `dvt preflight --port 200 --takeover-sysctl /etc/sysctl.d/99-bbr-network.conf`, review its plan, then confirm apply with the same inputs and the newly printed `--accept-sysctl-plan` digest. See the [takeover contract (Chinese)](docs/releases/v0.3.2-rc.1.md#使用契约) for admission, maintenance and recovery requirements.
-
-After preflight passes and you have reviewed the write scope:
+**Ordinary apply path.** When no external file takeover is selected, run this after preflight passes and the write scope is approved.
 
 ```bash
 dvt apply --port 200
 ```
+
+**Explicit Debian 13 takeover path.** A fresh host can select one direct `.conf` child of `/etc/sysctl.d/` to take over the bounded `fq`, `bbr` and `swappiness` assignments. Review the current preflight plan, then enter its actual 64-character lowercase SHA-256. Use the actual selected file path in both commands.
+
+```bash
+dvt preflight --port 200 --takeover-sysctl /etc/sysctl.d/99-bbr-network.conf
+read -r -p 'Enter this preflight plan 64-character lowercase SHA-256: ' dvt_sysctl_plan
+dvt apply --port 200 --takeover-sysctl /etc/sysctl.d/99-bbr-network.conf \
+  --accept-sysctl-plan "$dvt_sysctl_plan"
+```
+
+Takeover apply requires the same inputs as preflight. A changed plan requires another preflight and confirmation. See the [takeover contract (Chinese)](docs/releases/v0.3.2-rc.1.md#使用契约) for admission, maintenance and recovery requirements.
 
 After successful application, reboot as instructed:
 
@@ -216,7 +225,7 @@ Apply and reboot for tuning only after the hardening is confirmed: a reboot befo
 
 - **Exact-version engineering and platform checks passed.** The frozen 0.3.2 engineering gates and all 28 isolated cases passed, covering fresh installs, Debian checkpoints, Ubuntu exit/fresh installs and takeover recovery. See the [exact candidate evidence](docs/validation.md#stable-032-candidate).
 - **The selected x86 real-host canary passed.** The Debian 13/amd64 host completed 0.3.1 → 0.3.2, two reboots, COMPLETE and strict verification. All 7 samples from 11:32:04 to 12:02:04 (Asia/Singapore) and the final strict verification passed. The user confirmed all four client checks and normal use throughout the half-hour window. See the [real-host record](docs/validation.md#stable-032-x86-canary).
-- **Public acceptance follows the actual release receipt.** Post-publication checks cover 27 anonymous downloads and public installation and migration paths. Results are recorded in the [public verification record](https://github.com/alieismy/vps-tuning/blob/master/docs/validation.md#stable-032-public-release).
+- **Public acceptance status.** Check actual progress, results and outstanding items for the 27 anonymous downloads and public installation and migration paths in the [public verification record](https://github.com/alieismy/vps-tuning/blob/master/docs/validation.md#stable-032-public-release).
 - **ARM software emulation has a known limitation.** Ubuntu 26.04/ARM TCG previously missed cold-boot readiness before project scripts ran. The exact candidate later passed the original deadlines, while the historical root cause remains unresolved. The user paused dedicated investigation, retaining failure evidence and platform gates. See the [candidate record](docs/validation.md#stable-032-candidate).
 - **Historical evidence retains its versions.** Validation for [v0.3.1](docs/validation.md#stable-031-public-release), [v0.3.1-rc.1](docs/releases/v0.3.1-rc.1.md#验证状态) and [v0.3.0](docs/validation.md#stable-030-public-release) remains tied to those artifacts.
 - **Publication does not mean a fleet-wide upgrade.** The [nine-host rc.4 deployment baseline](docs/validation.md#current-fleet-baseline) from 2026-11-24 and [five-host rc.2 acceptance](docs/validation.md#rc2-fleet-acceptance) from 2026-10-11 remain evidence for their original versions, not 0.3.0. Other hosts require adoption based on their own source and recovery prerequisites.
