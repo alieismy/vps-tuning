@@ -224,7 +224,7 @@ dvt update --target v0.3.3
 ## 验证状态与已知限制
 
 - **准确版本工程与平台门禁通过。** 冻结 0.3.3 的工程门禁及 31 项隔离场景通过，覆盖新装、Debian checkpoint、Ubuntu 退出新装及接管恢复路径，新增 `0.3.2` 来源的三条路径。见[准确候选证据](docs/validation.md#stable-033-candidate)。
-- **实机验证。** 选定 Debian 13/amd64 业务主机完成 0.3.2 → 0.3.3、两次重启、COMPLETE 和零警告严格验证，用户确认四项客户端测试正常，见[实机记录](docs/validation.md#stable-033-x86-canary)。测试 VPS 上的 Ubuntu 24.04 公开 0.3.2 退出后新装 0.3.3 路径通过各阶段恢复检查；较新内核的 `tcp_rmem` 默认上限随启动变化，见[候选验证](docs/validation.md#stable-033-candidate)。
+- **实机验证。** 选定 Debian 13/amd64 业务主机完成 0.3.2 → 0.3.3、两次重启、COMPLETE 和零警告严格验证，用户确认四项客户端测试正常，见[实机记录](docs/validation.md#stable-033-x86-canary)。测试 VPS 上的 Ubuntu 24.04 公开 0.3.2 退出后新装 0.3.3 路径完成 4 次重启；客体合同的最终跨启动断言因较新内核的 `tcp_rmem` 默认上限随启动变化而未通过，其余检查通过，见[候选验证](docs/validation.md#stable-033-candidate)。
 - **公开验收状态。** 27 项匿名下载及公开安装、迁移路径的实际进度、结果和待完成项见[公开回验状态](https://github.com/alieismy/vps-tuning/blob/master/docs/validation.md#stable-033-public-release)。
 - **ARM 软件模拟存在已知限制。** Ubuntu 26.04/ARM TCG 曾在项目脚本前发生冷启动就绪失败，准确候选后续通过原期限门禁，历史根因仍未闭合。专项排查按用户决定暂停，失败证据与原平台门禁保留。见[候选验证](docs/validation.md#stable-032-candidate)。
 - **历史版本证据保留。** [v0.3.2](docs/validation.md#stable-032-public-release)、[v0.3.1](docs/validation.md#stable-031-public-release)、[v0.3.1-rc.1](docs/releases/v0.3.1-rc.1.md#验证状态)及 [v0.3.0](docs/validation.md#stable-030-public-release) 的验证仍绑定各自制品。

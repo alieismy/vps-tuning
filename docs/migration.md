@@ -54,7 +54,7 @@ jq '{schema_version,script_version,state,profile_id:.profile.id,
 )
 ```
 
-全局旧入口继续承担来源状态恢复。安装目标入口后，先用全局入口运行严格 verify（例如 `PROXY_SERVICE_UNITS=x-ui.service dvt verify`），再按实际状态选择下一节；发布后 `dvt update --target v0.3.3` 可做只读检查。
+全局旧入口继续承担来源状态恢复。安装目标入口后，先用全局入口运行严格 verify（例如 `env REQUIRE_PROXY_SERVICE=1 PROXY_SERVICE_UNITS=x-ui.service dvt verify`），再按实际状态选择下一节；发布后 `dvt update --target v0.3.3` 可做只读检查。
 
 ### v0.3.3 的 Debian 无接管来源 checkpoint
 
@@ -81,7 +81,7 @@ bash /var/lib/debian-vps-tuning-migrations/to-0.3.3/dvt-migrate.sh status \
 
 已接管外部 sysctl 的 `0.3.2-rc.1` 或 `0.3.2` 来源不进入 checkpoint：先由与来源相同的固定 Release 完成 verify、原件校验与 rollback/purge，重启核对接管前持久值和运行值，再新装准确 0.3.3，重新执行 takeover preflight 并用新计划摘要 apply。旧授权不跨版本或跨启动继承。
 
-Ubuntu 的 `0.3.2` 与更早来源均由各自准确旧版恢复退出、重启后新装 0.3.3，步骤同 [Ubuntu 退出后新装](#ubuntu-v031-exit-fresh)。除 Ubuntu 26.04 外，使用较新内核的 Ubuntu 24.04 主机也可能出现 `tcp_rmem` 默认上限随启动变化（实测见[测试 VPS 路径](validation.md#stable-033-candidate)）；按该节的同启动依据处理，其余 16 项、队列和文件仍须满足恢复检查。
+Ubuntu 的 `0.3.2` 与更早来源均由各自准确旧版恢复退出、重启后新装 0.3.3：按 [Ubuntu 退出后新装步骤](#ubuntu-v031-exit-fresh)的六阶段控制执行，但目标安装、预检、apply 和最终 verify 必须使用本节固定 0.3.3 制品（上方安装命令或[离线 bundle](usage.md#offline-v033)），来源恢复仍使用各自准确旧版；记录为“来源固定版本退出、0.3.3 全新应用”。除 Ubuntu 26.04 外，使用较新内核的 Ubuntu 24.04 主机也可能出现 `tcp_rmem` 默认上限随启动变化（实测见[测试 VPS 路径](validation.md#stable-033-candidate)）；按该节的同启动依据处理，其余 16 项、队列和文件仍须满足恢复检查。
 
 <a id="migration-v032"></a>
 

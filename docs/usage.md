@@ -518,9 +518,15 @@ sha256sum -c SHA256SUMS
 已有受管状态时，先按[迁移指南](migration.md#migration-v033)核对来源和恢复条件。仅准备独立目标入口时使用下列安装命令，再按实际来源执行 checkpoint 或固定旧版退出后新装。安装入口后仍需完成对应迁移及验证。
 
 ```bash
-bash /root/dvt-0.3.3-offline/install.sh \
-  --source-dir /root/dvt-0.3.3-offline --prefix /root/dvt-target-0.3.3 --no-launch
-/root/dvt-target-0.3.3/bin/dvt --version
+(
+  set -Eeuo pipefail
+  test "$(id -u)" -eq 0
+  test ! -e /root/dvt-target-0.3.3
+  test ! -L /root/dvt-target-0.3.3
+  bash /root/dvt-0.3.3-offline/install.sh \
+    --source-dir /root/dvt-0.3.3-offline --prefix /root/dvt-target-0.3.3 --no-launch
+  test "$(/root/dvt-target-0.3.3/bin/dvt --version)" = 'controller=0.3.3 release=v0.3.3'
+)
 ```
 
 离线目录也用于目标 `rollback` 的准确文件恢复入口，须与原 state、checkpoint 及业务备份一同保留。下载的可执行文件和原件分别由对应版本负责，完整目录不等于已经完成迁移或主机恢复。
