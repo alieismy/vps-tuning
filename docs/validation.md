@@ -5,7 +5,19 @@
 <a id="stable-032-public-release"></a>
 ## v0.3.2 正式发布与公开路径回验
 
-用户已根据[实机验收](#stable-032-x86-canary)批准发布。公开状态见[固定 Release](https://github.com/alieismy/vps-tuning/releases/tag/v0.3.2)。固定 tag 的公开安装和迁移作业见[按 v0.3.2 筛选的 Actions 记录](https://github.com/alieismy/vps-tuning/actions/workflows/platform-lifecycle.yml?query=branch%3Av0.3.2+event%3Aworkflow_dispatch)。本节的运行回执在发布后补录。
+2026-12-10 13:46:16（新加坡时间），[正式 Release](https://github.com/alieismy/vps-tuning/releases/tag/v0.3.2) 已公开并设为 Latest。[PR #62](https://github.com/alieismy/vps-tuning/pull/62) 合并提交和固定附注 tag 均指向 `bd5dea701031156041b5eca637e7c193fb30bf2f`；该提交与最终 PR 的文件树一致。[合并提交工程 CI](https://github.com/alieismy/vps-tuning/actions/runs/48479924047) 和 [tag 工程 CI](https://github.com/alieismy/vps-tuning/actions/runs/48481137942) 均成功。
+
+已从固定 Release 的 27 个公开下载 URL 匿名下载，对照资产名称、大小、GitHub SHA-256、tag 文件和实机灰度制品逐项核验。25 项运行文件均匹配清单，`install.sh` 和 `SHA256SUMS` 均匹配[冻结摘要](releases/v0.3.2.md#固定制品)。发布前后的 26 个既有 Release 及其资产元数据、既有 tag 引用均匹配。
+
+同一 tag 的[公开安装及迁移回验](https://github.com/alieismy/vps-tuning/actions/runs/48482085626)首次运行即通过全部 6 个 amd64 客体场景。每份原始 ZIP 的归属提交、大小、SHA-256、CRC 和完成标记均已核验；27 份客体阶段归档均返回 0 并可完整读取。6 个场景的公开安装器和清单均与冻结文件逐字节一致，安装后版本均为 `controller=0.3.2 release=v0.3.2`。
+
+| 公开目标路径 | 来源 | 核验结果 |
+|---|---|---|
+| Debian 13 checkpoint | 0.3.0、0.3.1、无接管的 0.3.2-rc.1 | 3 组均验证新旧入口的只读 update；前后状态、全局入口、队列和 17 项运行值匹配。checkpoint 到达 COMPLETE，来源和目标的 17 项原值匹配。 |
+| Ubuntu 24.04 退出后新装 | 0.3.1、无接管的 0.3.2-rc.1 | 2 组均由固定旧版恢复并重启后，从公开资产新装和应用目标。四次重启的启动标识链连续，来源和目标各自的恢复基线通过。 |
+| Debian 13 已接管 RC 退出后重新授权 | 已接管的 0.3.2-rc.1 | 直接 checkpoint 被拒绝且旧原件保留。固定 RC 退出恢复后使用公开目标重新生成并确认接管计划，拒绝旧摘要；独立恢复和四次重启的记录通过。 |
+
+合并提交的[例行平台矩阵](https://github.com/alieismy/vps-tuning/actions/runs/48479923999)另有 28 个场景成功，3 个限特定触发条件的作业按设计跳过。本轮未启动 ARM 冷启动专项。以上为隔离客体验证；实机灰度的机器、客户端与观察窗口见[单台业务验收](#stable-032-x86-canary)。
 
 <a id="stable-032-x86-canary"></a>
 ## 0.3.2 候选在单台 Debian 13/x86_64 VPS 的迁移（2026-12-10）
