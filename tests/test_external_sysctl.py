@@ -276,6 +276,7 @@ class ProfileConflictScannerTests(FilesystemFixture):
     def report(self, setup=''):
         template = (ROOT / 'tools/profile-template.sh.in').read_text(encoding='utf-8')
         function = re.search(r'^report_sysctl_conflicts\(\) \{.*?^\}', template, re.M | re.S)[0]
+        function = re.search(r'^sysctl_declaration_count\(\) \{.*?^\}', template, re.M | re.S)[0] + '\n' + function
         baseline = re.search(r'^ubuntu2404_qdisc_baseline_is_valid\(\) \{.*?^\}', template, re.M | re.S)
         script = ('set -Eeuo pipefail\nSYSCTL_SCAN_ROOT="$FIXTURE/etc"\n'
             'SYSCTL_FILE="$FIXTURE/etc/sysctl.d/99-bbr-network.conf"\n'
@@ -317,6 +318,21 @@ dpkg-query() {
   return "$query_rc"
 }
 query_md5=''' + hashlib.md5(content).hexdigest() + '\n'
+
+    def test_rollback_ownership_uses_the_preflight_declaration_forms(self):
+        template = (ROOT / 'tools/profile-template.sh.in').read_text(encoding='utf-8')
+        helper = re.search(r'^sysctl_declaration_count\(\) \{.*?^\}', template, re.M | re.S)[0]
+        elsewhere = re.search(r'^sysctl_defined_elsewhere\(\) \{.*?^\}', template, re.M | re.S)[0]
+        self.assertIn('sysctl_declaration_count "$key" "$file"', elsewhere)
+        path = self.put('/etc/sysctl.d/99-provider.conf',
+                        b'-net.core.somaxconn = 4096\n/net/ipv4//tcp_fastopen=3\nnet.core.[rw]mem_max = 1\n'
+                        b'# net.ipv4.tcp_mtu_probing = 1\nvm.swappiness')
+        script = (helper + '\nfor key in net.core.somaxconn net.ipv4.tcp_fastopen net.core.rmem_max '
+                  'net.ipv4.tcp_mtu_probing vm.swappiness; do sysctl_declaration_count "$key" "$FIXTURE_FILE"; done\n')
+        result = subprocess.run(['bash'], input=script, text=True, capture_output=True, timeout=15,
+                                env={**os.environ, 'FIXTURE_FILE': path.as_posix()})
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(result.stdout.split(), ['1', '1', '1', '0', '0'])
 
     def test_report_recognizes_official_noble_procps_bufferbloat_assignment(self):
         content = self.noble_bufferbloat()

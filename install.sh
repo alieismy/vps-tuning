@@ -48,7 +48,18 @@ assets=(
 
 info() { printf '[dvt-install] %s\n' "$*"; }
 die() { printf '[dvt-install][FAIL] %s\n' "$*" >&2; exit 2; }
-cleanup() { [ -z "$temp_dir" ] || [ ! -d "$temp_dir" ] || rm -rf -- "$temp_dir"; }
+cleanup() {
+  [ -z "$temp_dir" ] || [ ! -d "$temp_dir" ] || rm -rf -- "$temp_dir"
+  # main 的本进程暂存目录与临时入口只在发布前存在；成功 rename 后这些路径已不存在。
+  if [ -n "${stage_root:-}" ] && [ -d "$stage_root" ] && [ ! -L "$stage_root" ]; then rm -rf -- "$stage_root"; fi
+  if [ -n "${current_tmp:-}" ]; then rm -f -- "$current_tmp"; fi
+  if [ -n "${wrapper_tmp:-}" ]; then rm -f -- "$wrapper_tmp"; fi
+}
+
+# 已发布版本目录只在其路径、清单和资产都由 root 独占控制时复用。
+trusted_existing_path() {
+  [ ! -L "$1" ] && [ "$(stat -c '%u' "$1")" = 0 ] && [ $((8#$(stat -c '%a' "$1") & 0022)) -eq 0 ]
+}
 
 usage() {
   cat <<'EOF'
@@ -94,7 +105,7 @@ parse_args() {
 
 main() {
   local release_base manifest manifest_actual logical source target stage_root final_root lib_root
-  local asset_name wrapper_tmp current_tmp existing_manifest
+  local asset_name wrapper_tmp current_tmp existing_manifest existing_dir
   parse_args "$@"
   [ "$(id -u)" -eq 0 ] || die '必须在 root shell 中运行。'
   for command in awk bash chmod cp curl dirname find install ln mkdir mv readlink rm sha256sum stat; do
@@ -111,7 +122,9 @@ main() {
   fi
   umask 077
   temp_dir="$(mktemp -d)" || die '无法创建临时目录。'
-  trap cleanup EXIT INT TERM
+  trap cleanup EXIT
+  trap 'exit 130' INT
+  trap 'exit 143' TERM
   manifest="${temp_dir}/SHA256SUMS"
   if [ -n "$source_dir" ]; then
     [ -f "${source_dir}/SHA256SUMS" ] && [ ! -L "${source_dir}/SHA256SUMS" ] || die 'source-dir 缺少普通文件 SHA256SUMS。'
@@ -120,9 +133,10 @@ main() {
     release_base="https://github.com/${REPOSITORY}/releases/download/${RELEASE_TAG}"
     info "下载固定 Release 清单：${RELEASE_TAG}/SHA256SUMS"
     download_file "${release_base}/SHA256SUMS" "$manifest" || die '无法下载固定 Release 清单；没有回退到分支或 latest。'
-    manifest_actual="$(sha256sum "$manifest" | awk '{print $1}')"
-    [ "$manifest_actual" = "$EXPECTED_MANIFEST_SHA256" ] || die 'SHA256SUMS 未通过 installer 内置固定摘要校验。'
   fi
+  # 本地 bundle 同样只能以本版本的固定清单发布到不可变版本目录。
+  manifest_actual="$(sha256sum "$manifest" | awk '{print $1}')"
+  [ "$manifest_actual" = "$EXPECTED_MANIFEST_SHA256" ] || die 'SHA256SUMS 未通过 installer 内置固定摘要校验。'
 
   mkdir -m 0700 "${temp_dir}/assets"
   for logical in "${assets[@]}"; do
@@ -148,14 +162,22 @@ main() {
   install -d -o root -g root -m 0755 "$prefix" "${prefix}/bin" "${prefix}/lib" "$lib_root"
   if [ -e "$final_root" ]; then
     [ -d "$final_root" ] && [ ! -L "$final_root" ] || die "版本目标不是普通目录：${final_root}"
+    trusted_existing_path "$final_root" || die "现有版本目录不是 root 独占控制：${final_root}"
     existing_manifest="${final_root}/SHA256SUMS"
     [ -f "$existing_manifest" ] || die '现有版本目录缺少 SHA256SUMS；拒绝覆盖。'
+    trusted_existing_path "$existing_manifest" || die '现有版本目录的 SHA256SUMS 不是 root 独占控制；拒绝复用。'
     [ "$(sha256sum "$existing_manifest" | awk '{print $1}')" = "$(sha256sum "$manifest" | awk '{print $1}')" ] ||
       die '现有版本目录的 SHA256SUMS 与固定 Release 不一致；拒绝覆盖。'
     for logical in "${assets[@]}"; do
-      [ "$(stat -c '%u' "${final_root}/${logical}")" = 0 ] || die "现有资产不是 root 所有：${logical}"
-      [ $((8#$(stat -c '%a' "${final_root}/${logical}") & 0022)) -eq 0 ] ||
-        die "现有资产可被 group/world 写入：${logical}"
+      existing_dir="$(dirname "${final_root}/${logical}")"
+      while [ "$existing_dir" != "$final_root" ]; do
+        if ! [ -d "$existing_dir" ] || ! trusted_existing_path "$existing_dir"; then
+          die "现有资产目录不是 root 独占控制：${existing_dir}"
+        fi
+        existing_dir="$(dirname "$existing_dir")"
+      done
+      [ -f "${final_root}/${logical}" ] || die "现有资产不是普通文件：${logical}"
+      trusted_existing_path "${final_root}/${logical}" || die "现有资产不是 root 独占控制：${logical}"
       manifest_entry_valid "$manifest" "${final_root}/${logical}" "$logical" || die "现有版本目录内容不匹配：${logical}"
     done
     info "现有版本目录已完整校验，将复用：${final_root}"

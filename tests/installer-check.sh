@@ -31,6 +31,37 @@ if bash "${repo_root}/install.sh" --source-dir "$repo_root" --prefix "$prefix" -
 fi
 grep -Fq '# tamper fixture' "${prefix}/lib/debian-vps-tuning/0.3.2/dvt-probe.sh"
 
+# A self-consistent local bundle whose manifest is not the pinned release must be refused.
+altered_bundle="${test_root}/altered-bundle"
+altered_prefix="${test_root}/altered/usr/local"
+while IFS=' ' read -r _ logical; do
+  install -D -m 0755 "${repo_root}/${logical}" "${altered_bundle}/${logical}"
+done <"${repo_root}/SHA256SUMS"
+printf '\n# altered local bundle\n' >>"${altered_bundle}/dvt-probe.sh"
+(
+  cd "$altered_bundle"
+  while IFS=' ' read -r _ logical; do sha256sum -- "$logical"; done <"${repo_root}/SHA256SUMS" >SHA256SUMS
+  sha256sum -c SHA256SUMS >/dev/null
+)
+if bash "${repo_root}/install.sh" --source-dir "$altered_bundle" --prefix "$altered_prefix" --no-launch \
+  >"${test_root}/altered.log" 2>&1; then
+  printf 'installer accepted a local bundle outside the pinned manifest\n' >&2
+  exit 1
+fi
+grep -Fq '内置固定摘要校验' "${test_root}/altered.log"
+test ! -e "${altered_prefix}/lib/debian-vps-tuning/0.3.2"
+
+# Reuse requires every existing version directory component to remain root-controlled.
+owned_prefix="${test_root}/owned/usr/local"
+bash "${repo_root}/install.sh" --source-dir "$repo_root" --prefix "$owned_prefix" --no-launch >/dev/null
+chown nobody "${owned_prefix}/lib/debian-vps-tuning/0.3.2/experiments/htb-aggregate"
+if bash "${repo_root}/install.sh" --source-dir "$repo_root" --prefix "$owned_prefix" --no-launch \
+  >"${test_root}/owned.log" 2>&1; then
+  printf 'installer reused a version directory with a non-root asset directory\n' >&2
+  exit 1
+fi
+grep -Fq '现有资产目录不是 root 独占控制' "${test_root}/owned.log"
+
 # Exercise the real remote-install path with deterministic download responses.
 # No network or host installation is needed; every request must pin this tag.
 remote_fixture() (

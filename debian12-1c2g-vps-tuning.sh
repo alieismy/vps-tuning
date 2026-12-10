@@ -1245,8 +1245,28 @@ ubuntu2404_qdisc_baseline_is_valid() {
   grep -Eq '^[[:space:]]*-net\.core\.default_qdisc[[:space:]]*=[[:space:]]*fq_codel[[:space:]]*$' "$file"
 }
 
+# 预检冲突和回滚归属共用同一识别口径：忽略失败前缀 '-'、接受斜杠路径写法和 glob 声明。
+sysctl_declaration_count() {
+  local key="$1" file="$2" declaration token normalized count=0
+  while IFS= read -r declaration || [ -n "$declaration" ]; do
+    [[ "$declaration" = *'='* ]] || continue
+    token="${declaration%%=*}"
+    token="${token#"${token%%[![:space:]]*}"}"
+    token="${token%%[[:space:]]*}"
+    case "$token" in '' | \#* | \;*) continue ;; esac
+    normalized="${token#-}"
+    while [[ "$normalized" = /* ]]; do normalized="${normalized#/}"; done
+    normalized="${normalized//\//.}"
+    while [[ "$normalized" = *..* ]]; do normalized="${normalized//../.}"; done
+    # RHS 保持 glob 模式，识别会命中受管键的括号、星号和问号声明。
+    # shellcheck disable=SC2053
+    if [[ "$key" = $normalized ]]; then count=$((count + 1)); fi
+  done <"$file"
+  printf '%s\n' "$count"
+}
+
 report_sysctl_conflicts() {
-  local key file found=0 escaped canonical managed_canonical provider_file expected count declaration token normalized
+  local key file found=0 escaped canonical managed_canonical provider_file expected count
   local -a files=()
   declare -A seen=()
 
@@ -1267,21 +1287,7 @@ report_sysctl_conflicts() {
     seen["$canonical"]=1
     for key in "${PROFILE_SYSCTL_KEYS[@]}"; do
       escaped="${key//./\\.}"
-      count=0
-      while IFS= read -r declaration || [ -n "$declaration" ]; do
-        [[ "$declaration" = *'='* ]] || continue
-        token="${declaration%%=*}"
-        token="${token#"${token%%[![:space:]]*}"}"
-        token="${token%%[[:space:]]*}"
-        case "$token" in '' | \#* | \;*) continue ;; esac
-        normalized="${token#-}"
-        while [[ "$normalized" = /* ]]; do normalized="${normalized#/}"; done
-        normalized="${normalized//\//.}"
-        while [[ "$normalized" = *..* ]]; do normalized="${normalized//../.}"; done
-        # RHS 保持 glob 模式，识别会命中受管键的括号、星号和问号声明。
-        # shellcheck disable=SC2053
-        if [[ "$key" = $normalized ]]; then count=$((count + 1)); fi
-      done <"$file"
+      count="$(sysctl_declaration_count "$key" "$file")"
       if [ "$count" -gt 0 ]; then
         if [ "${TARGET_OS_ID:-}:${TARGET_OS_VERSION:-}" = ubuntu:24.04 ] &&
           [ "$key" = net.core.default_qdisc ] && [ "$count" -eq 1 ] &&
@@ -3186,13 +3192,12 @@ cleanup_uninitialized_owned_swap() {
 }
 
 sysctl_defined_elsewhere() {
-  local key="$1" file escaped
-  escaped="${key//./\\.}"
+  local key="$1" file
   shopt -s nullglob
   for file in /etc/sysctl.conf /etc/sysctl.d/*.conf /run/sysctl.d/*.conf /usr/local/lib/sysctl.d/*.conf /usr/lib/sysctl.d/*.conf; do
     [ "$file" = "$SYSCTL_FILE" ] && continue
     [ -f "$file" ] || continue
-    if grep -Eq "^[[:space:]]*${escaped}[[:space:]]*=" "$file"; then shopt -u nullglob; return 0; fi
+    if [ "$(sysctl_declaration_count "$key" "$file")" -gt 0 ]; then shopt -u nullglob; return 0; fi
   done
   shopt -u nullglob
   return 1

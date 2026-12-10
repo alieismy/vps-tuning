@@ -243,6 +243,18 @@ class MeasurementTests(unittest.TestCase):
         self.assertEqual(calls, ["status", "reserve", "fail"])
         self.assertEqual(run.events[-1]["status"], "FAILED")
 
+    def test_runtime_backstop_timeout_is_a_settled_attempt_failure(self):
+        run, calls = self.make_run()
+        child = Mock(pid=12345, poll=Mock(return_value=None),
+                     wait=Mock(side_effect=[m.subprocess.TimeoutExpired("runtime", 1), 0]))
+        with patch.object(m, "route_for", return_value=ROUTE), patch.object(m.subprocess, "Popen", return_value=child), redirect_stdout(io.StringIO()):
+            with self.assertRaises(m.MeasurementError):
+                run.attempt(ENDPOINT, "discovery", 1)
+        child.terminate.assert_called_once()
+        self.assertEqual(calls, ["status", "reserve", "fail"])
+        self.assertIsNone(run.reservation)
+        self.assertEqual(run.events[-1]["status"], "FAILED")
+
     def test_interrupt_reaps_only_owned_child_and_settles(self):
         run, calls = self.make_run()
         child = Mock(pid=12345, wait=Mock(side_effect=[KeyboardInterrupt(), 0]), poll=Mock(return_value=None))

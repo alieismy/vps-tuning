@@ -20,6 +20,8 @@ source_dir="$case_root/bundle"; prefix="$case_root/prefix"; launch=0
 mkdir "$source_dir"
 printf "#!/usr/bin/env bash\nCONTROLLER_VERSION='%s'\n# requested bundle\n" "$INSTALLER_VERSION" >"$source_dir/debian-vps-tuning.sh"
 (cd "$source_dir"; sha256sum --text debian-vps-tuning.sh >SHA256SUMS)
+# 合成 bundle 不是本版本 Release；仅在夹具内把固定摘要换成该清单。
+EXPECTED_MANIFEST_SHA256="$(sha256sum "$source_dir/SHA256SUMS" | awk '{print $1}')"
 # 发布事务只需一个真实校验的资产；完整资产集合由 installer-check.sh 验证。
 assets=(debian-vps-tuning.sh)
 # MSYS 无原生符号链接权限时 ln 会复制目录；本例只验证发布 rename。
@@ -83,6 +85,8 @@ if wait "$pid"; then cat "$case_root/race.log"; exit 1; fi
 [ "$(current_target "$lib_root/current")" = "$lib_root/previous" ]
 grep -Fq '# competing bundle' "$final/debian-vps-tuning.sh"
 [ "$(find "$final" -maxdepth 1 -type d -name '*.stage.*' | wc -l)" = 0 ]
+# 发布失败后本进程的暂存目录也要清除，不能在版本根目录逐次堆积。
+[ "$(find "$lib_root" -maxdepth 1 -name '.*.stage.*' | wc -l)" = 0 ]
 [ ! -e "$prefix/bin/dvt" ]
 ''')
 

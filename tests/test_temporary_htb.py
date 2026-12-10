@@ -68,6 +68,31 @@ class TemporaryHTBTests(unittest.TestCase):
             h.watch(Path(temp))
         restore.assert_not_called()
 
+    def test_watch_retries_after_owner_recovery_was_interrupted(self):
+        state = dict(phase='RECOVERY_REQUIRED', owner_pid=42, owner_token='owner', deadline_monotonic=10**9)
+        with tempfile.TemporaryDirectory() as temp, patch.object(h, 'load', return_value=(state, {})), \
+                patch.object(h, 'owner_token', side_effect=['owner', None]), \
+                patch.object(h.time, 'sleep'), patch.object(h.os, 'kill') as kill, \
+                patch.object(h, 'restore') as restore:
+            checkpoint = Path(temp)
+            h.watch(checkpoint)
+            restore.assert_called_once_with(checkpoint)
+            kill.assert_not_called()
+
+    def test_watch_takes_over_when_owner_exits_during_grace(self):
+        active = dict(phase='ACTIVE', owner_pid=42, owner_token='owner', deadline_monotonic=0)
+        failed = dict(active, phase='RECOVERY_REQUIRED')
+        with tempfile.TemporaryDirectory() as temp, \
+                patch.object(h, 'load', side_effect=[(active, {}), (active, {}), (failed, {})]), \
+                patch.object(h, 'owner_token', side_effect=['owner', None, None]), \
+                patch.object(h.time, 'monotonic', side_effect=[1, 1, 2]), \
+                patch.object(h.time, 'sleep'), patch.object(h.os, 'kill') as kill, \
+                patch.object(h, 'restore') as restore:
+            checkpoint = Path(temp)
+            h.watch(checkpoint)
+            restore.assert_called_once_with(checkpoint)
+            kill.assert_called_once_with(42, h.signal.SIGTERM)
+
     def test_fq_restore_units_flags_and_bands(self):
         options = dict(OPTIONS, bands=3, **{'priomap ': [1] * 16, 'weights ': [589824, 196608, 65536]}, maxrate=125000)
         normalized, argv = h.fq_options(options)

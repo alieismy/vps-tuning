@@ -2209,6 +2209,7 @@ sysctl_conflict_test="$tmp_dir/sysctl-conflict-test.sh"
 {
   printf '%s\n' '#!/usr/bin/env bash' 'set -Eeuo pipefail'
   awk '/^report_sysctl_conflicts\(\)/,/^}/' "${scripts[0]}"
+  awk '/^sysctl_declaration_count\(\)/,/^}/' "${scripts[0]}"
   awk '/^managed_sysctl_value\(\)/,/^}/' "${scripts[0]}"
   awk '/^verify_settings_common\(\)/,/^}/' "${scripts[0]}"
   awk '/^verify_settings\(\)/,/^}/' "${scripts[0]}"
