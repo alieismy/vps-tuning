@@ -7,7 +7,7 @@ IFS=$'\n\t'
 PATH='/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin'
 export PATH
 
-SCRIPT_VERSION='0.3.2'
+SCRIPT_VERSION='0.3.3'
 STATE_SCHEMA_VERSION=4
 LEGACY_STATE_SCHEMA_VERSION=3
 NAMESPACE='proxy-vps'
@@ -353,7 +353,7 @@ import stat
 import subprocess
 import sys
 
-VERSION = "0.3.2"
+VERSION = "0.3.3"
 ALLOWED = {"net.core.default_qdisc": "fq",
            "net.ipv4.tcp_congestion_control": "bbr", "vm.swappiness": "20"}
 KEYS = tuple(ALLOWED) + (
@@ -1033,7 +1033,7 @@ state_file_path_is_valid() {
       (if .schema_version == $schema then
         (.script_version == $version or
           ($update_preflight == 1 and
-            (.script_version | test("^(0\\.1\\.0-rc\\.([1-9]|1[0-9])|0\\.2\\.0-rc\\.[23456]|0\\.3\\.0-rc\\.2|0\\.3\\.0|0\\.3\\.1-rc\\.1|0\\.3\\.1|0\\.3\\.2-rc\\.1)$")))) and
+            (.script_version | test("^(0\\.1\\.0-rc\\.([1-9]|1[0-9])|0\\.2\\.0-rc\\.[23456]|0\\.3\\.0-rc\\.2|0\\.3\\.0|0\\.3\\.1-rc\\.1|0\\.3\\.1|0\\.3\\.2-rc\\.1|0\\.3\\.2)$")))) and
         (.provider_sysctl_transfer | type == "object") and
         (.provider_sysctl_transfer.required | type == "boolean") and
         (.provider_sysctl_transfer.source_path == $provider_file) and
@@ -1073,10 +1073,10 @@ state_file_path_is_valid() {
   ' "$candidate" 2>/dev/null)" || return 1
   [ "$result" = 'true' ] || return 1
   saved_version="$(jq -r '.script_version' "$candidate")" || return 1
-  if [ "$saved_version" = "$SCRIPT_VERSION" ] || [ "$saved_version" = '0.3.2-rc.1' ]; then
+  if [ "$saved_version" = "$SCRIPT_VERSION" ] || [ "$saved_version" = '0.3.2-rc.1' ] || [ "$saved_version" = '0.3.2' ]; then
     jq -e 'has("external_sysctl_takeover")' "$candidate" >/dev/null || return 1
     if jq -e '.external_sysctl_takeover != null' "$candidate" >/dev/null; then
-      # RC 接管责任由固定 RC 恢复；目标预检不把它解释为自己的状态。
+      # 旧版本的接管责任由其固定 Release 恢复；目标预检不把它解释为自己的状态。
       [ "$saved_version" = "$SCRIPT_VERSION" ] || return 1
       external_sysctl_python validate "$candidate" "$STATE_DIR" || return 1
     else

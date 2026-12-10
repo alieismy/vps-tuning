@@ -122,6 +122,9 @@ jobs:
             source: 0.3.2-rc.1
             resource: legacy
           - platform: debian13
+            source: 0.3.2
+            resource: legacy
+          - platform: debian13
             source: 0.3.0
             resource: adaptive
           - platform: debian12
@@ -172,6 +175,9 @@ jobs:
           - platform: ubuntu2404
             arch: amd64
             source: 0.3.2-rc.1
+          - platform: ubuntu2404
+            arch: amd64
+            source: 0.3.2
     runs-on: ${{ matrix.arch == 'arm64' && 'ubuntu-24.04-arm' || 'ubuntu-24.04' }}
     timeout-minutes: 60
     steps:
@@ -234,21 +240,25 @@ jobs:
 
   takeover-release-upgrade:
     if: ${{ !inputs.verify_public_release && !inputs.verify_frozen_stable020_exit }}
+    strategy:
+      fail-fast: false
+      matrix:
+        source: [0.3.2-rc.1, 0.3.2]
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
-      - name: Install isolated RC takeover upgrade runner
+      - name: Install isolated takeover upgrade runner
         run: |
           sudo apt-get update -qq
           sudo apt-get install -y qemu-system-x86 qemu-utils cloud-image-utils
           if test -e /dev/kvm; then sudo chmod a+rw /dev/kvm; fi
-      - name: Verify pinned RC restore and fresh authorized takeover
-        run: python3 tests/platform-vm.py --platform debian13 --arch amd64 --resource-profile legacy --takeover-release-upgrade-source 0.3.2-rc.1
+      - name: Verify pinned source restore and fresh authorized takeover
+        run: python3 tests/platform-vm.py --platform debian13 --arch amd64 --resource-profile legacy --takeover-release-upgrade-source '${{ matrix.source }}'
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: takeover-release-upgrade-debian13-amd64-0.3.2-rc.1
+          name: takeover-release-upgrade-debian13-amd64-${{ matrix.source }}
           path: .tmp/platform-vm/evidence/
           retention-days: 14
 
@@ -279,10 +289,6 @@ jobs:
       matrix:
         include:
           - platform: debian13
-            source: 0.3.0
-            resource: legacy
-            mode: migration
-          - platform: debian13
             source: 0.3.1
             resource: legacy
             mode: migration
@@ -290,16 +296,20 @@ jobs:
             source: 0.3.2-rc.1
             resource: legacy
             mode: migration
+          - platform: debian13
+            source: 0.3.2
+            resource: legacy
+            mode: migration
           - platform: ubuntu2404
-            source: 0.3.1
+            source: 0.3.2-rc.1
             resource: adaptive
             mode: ubuntu-release-upgrade
           - platform: ubuntu2404
-            source: 0.3.2-rc.1
+            source: 0.3.2
             resource: adaptive
             mode: ubuntu-release-upgrade
           - platform: debian13
-            source: 0.3.2-rc.1
+            source: 0.3.2
             resource: legacy
             mode: takeover-release-upgrade
     runs-on: ubuntu-24.04

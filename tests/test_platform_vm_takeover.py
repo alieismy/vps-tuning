@@ -67,31 +67,33 @@ class PlatformVMTakeoverMode(unittest.TestCase):
                                 '--migration-source', '0.3.1'])
         self.assertEqual(error.exception.code, 2)
 
-    def test_rc_null_and_restore_modes_have_distinct_dispatch_and_reject_combinations(self):
-        migration = VM.parse_arguments(['--platform', 'debian13', '--arch', 'amd64',
-                                        '--resource-profile', 'legacy', '--migration-source', '0.3.2-rc.1'])
-        self.assertEqual(VM.guest_phase_command(migration, 'source-verified'),
-                         'bash /root/dvt-bundle/tests/migration-guest.sh source-verified legacy')
-        ubuntu = VM.parse_arguments(['--platform', 'ubuntu2404', '--arch', 'amd64',
-                                     '--ubuntu-release-upgrade-source', '0.3.2-rc.1'])
-        self.assertIn('ubuntu-release-upgrade-guest.sh', VM.guest_phase_command(ubuntu, 'target-apply'))
-        base = ['--platform', 'debian13', '--arch', 'amd64', '--resource-profile', 'legacy',
-                '--takeover-release-upgrade-source', '0.3.2-rc.1']
-        args = VM.parse_arguments(base)
-        self.assertEqual(VM.guest_phase_command(args, 'source-verified'),
-                         'bash /root/dvt-bundle/tests/takeover-release-upgrade-guest.sh source-verified')
-        for extra in (['--migration-source', '0.3.2-rc.1'], ['--sysctl-takeover'],
-                      ['--frozen-stable020-exit-source'],
-                      ['--ubuntu-release-upgrade-source', '0.3.2-rc.1']):
-            with self.subTest(extra=extra), contextlib.redirect_stderr(io.StringIO()), self.assertRaises(SystemExit):
-                VM.parse_arguments(base + extra)
-        for platform, arch, resource in itertools.product(('debian12', 'debian13', 'ubuntu2404'),
-                                                         ('amd64', 'arm64'), ('legacy', 'adaptive')):
-            if (platform, arch, resource) == ('debian13', 'amd64', 'legacy'):
-                continue
-            with self.subTest(platform=platform, arch=arch, resource=resource), contextlib.redirect_stderr(io.StringIO()), self.assertRaises(SystemExit):
-                VM.parse_arguments(['--platform', platform, '--arch', arch, '--resource-profile', resource,
-                                    '--takeover-release-upgrade-source', '0.3.2-rc.1'])
+    def test_032_series_null_and_restore_modes_have_distinct_dispatch_and_reject_combinations(self):
+        for source in ('0.3.2-rc.1', '0.3.2'):
+            with self.subTest(source=source):
+                migration = VM.parse_arguments(['--platform', 'debian13', '--arch', 'amd64',
+                                                '--resource-profile', 'legacy', '--migration-source', source])
+                self.assertEqual(VM.guest_phase_command(migration, 'source-verified'),
+                                 'bash /root/dvt-bundle/tests/migration-guest.sh source-verified legacy')
+                ubuntu = VM.parse_arguments(['--platform', 'ubuntu2404', '--arch', 'amd64',
+                                             '--ubuntu-release-upgrade-source', source])
+                self.assertIn('ubuntu-release-upgrade-guest.sh', VM.guest_phase_command(ubuntu, 'target-apply'))
+                base = ['--platform', 'debian13', '--arch', 'amd64', '--resource-profile', 'legacy',
+                        '--takeover-release-upgrade-source', source]
+                args = VM.parse_arguments(base)
+                self.assertEqual(VM.guest_phase_command(args, 'source-verified'),
+                                 'bash /root/dvt-bundle/tests/takeover-release-upgrade-guest.sh source-verified')
+                for extra in (['--migration-source', source], ['--sysctl-takeover'],
+                              ['--frozen-stable020-exit-source'],
+                              ['--ubuntu-release-upgrade-source', source]):
+                    with self.subTest(extra=extra), contextlib.redirect_stderr(io.StringIO()), self.assertRaises(SystemExit):
+                        VM.parse_arguments(base + extra)
+                for platform, arch, resource in itertools.product(('debian12', 'debian13', 'ubuntu2404'),
+                                                                 ('amd64', 'arm64'), ('legacy', 'adaptive')):
+                    if (platform, arch, resource) == ('debian13', 'amd64', 'legacy'):
+                        continue
+                    with self.subTest(platform=platform, arch=arch, resource=resource), contextlib.redirect_stderr(io.StringIO()), self.assertRaises(SystemExit):
+                        VM.parse_arguments(['--platform', platform, '--arch', arch, '--resource-profile', resource,
+                                            '--takeover-release-upgrade-source', source])
 
     def test_takeover_commands_bind_platform_arch_resource_and_explicit_swap_every_phase(self):
         for arch, resource, prefix in [('amd64', 'legacy', 'ENABLE_SWAP=1 SWAP_MB=1024 '),
@@ -140,7 +142,10 @@ class PlatformVMTakeoverMode(unittest.TestCase):
                 ('debian13', 'legacy', '--migration-source', 'migration-guest.sh', '0.3.2-rc.1'),
                 ('ubuntu2404', 'adaptive', '--ubuntu-release-upgrade-source', 'ubuntu-release-upgrade-guest.sh', '0.3.1'),
                 ('ubuntu2404', 'adaptive', '--ubuntu-release-upgrade-source', 'ubuntu-release-upgrade-guest.sh', '0.3.2-rc.1'),
-                ('debian13', 'legacy', '--takeover-release-upgrade-source', 'takeover-release-upgrade-guest.sh', '0.3.2-rc.1')):
+                ('debian13', 'legacy', '--migration-source', 'migration-guest.sh', '0.3.2'),
+                ('ubuntu2404', 'adaptive', '--ubuntu-release-upgrade-source', 'ubuntu-release-upgrade-guest.sh', '0.3.2'),
+                ('debian13', 'legacy', '--takeover-release-upgrade-source', 'takeover-release-upgrade-guest.sh', '0.3.2-rc.1'),
+                ('debian13', 'legacy', '--takeover-release-upgrade-source', 'takeover-release-upgrade-guest.sh', '0.3.2')):
             with self.subTest(platform=platform, mode=mode, source=source):
                 args = VM.parse_arguments(['--platform', platform, '--arch', 'amd64',
                                            '--resource-profile', resource, mode, source,
@@ -189,7 +194,7 @@ class PlatformVMTakeoverMode(unittest.TestCase):
         source = (ROOT / 'tests/external-sysctl-guest.sh').read_text(encoding='utf-8')
         expression = re.search(r'--argjson port "\$port" \'(.*?)\' "\$state"', source, re.S)[1]
         for arch, profile in [('x86_64', 'debian13-1c1g'), ('aarch64', 'debian13-adaptive')]:
-            good = {'schema_version': 4, 'script_version': '0.3.2', 'state': 'VERIFIED',
+            good = {'schema_version': 4, 'script_version': '0.3.3', 'state': 'VERIFIED',
                     'profile': {'id': profile, 'os_id': 'debian', 'os_version': '13', 'architecture': arch},
                     'network': {'port_speed_mbps': 500}, 'swap': {'creation_pending': False},
                     'external_sysctl_takeover': {'phase': 'TRANSFERRED', 'keys': [1, 2, 3]}}
@@ -201,7 +206,7 @@ class PlatformVMTakeoverMode(unittest.TestCase):
                                ('swap', {'creation_pending': True})]:
                 candidate = good if key is None else dict(good, **{key: value})
                 with self.subTest(arch=arch, field=key, value=value):
-                    result = subprocess.run(['jq', '-e', '--arg', 'version', '0.3.2',
+                    result = subprocess.run(['jq', '-e', '--arg', 'version', '0.3.3',
                                              '--arg', 'profile', profile, '--arg', 'arch', arch,
                                              '--argjson', 'port', '500', expression],
                                             input=json.dumps(candidate).encode(), capture_output=True, timeout=10)

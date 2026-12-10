@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# 仅在 Debian 13 amd64 legacy 隔离客体验证固定 RC 恢复及重新确认接管。
+# 仅在 Debian 13 amd64 legacy 隔离客体验证固定 0.3.2 系列来源恢复及重新确认接管。
 set -Eeuo pipefail
 export LC_ALL=C
 cd /root/dvt-bundle
@@ -10,13 +10,14 @@ case "$public_check" in '' | public-release) ;; *) exit 2 ;; esac
 # shellcheck disable=SC1091
 . /etc/os-release
 [ "$ID:$VERSION_ID:$(dpkg --print-architecture)" = debian:13:amd64 ]
-[ "$(cat /root/dvt-source/VERSION)" = 0.3.2-rc.1 ]
+source_version="$(cat /root/dvt-source/VERSION)"
+case "$source_version" in 0.3.2-rc.1 | 0.3.2) ;; *) exit 2 ;; esac
 evidence=/root/dvt-evidence
 state=/var/lib/proxy-vps-tuning/state.json
 source=/etc/sysctl.d/99-bbr-network.conf
 profile=debian13-1c1g-vps-tuning.sh
 target_version="$(sed -n "s/^CONTROLLER_VERSION='\([^']*\)'$/\1/p" debian-vps-tuning.sh)"
-[ "$target_version" = 0.3.2 ]
+[ "$target_version" = 0.3.3 ]
 mkdir -p "$evidence"
 
 snapshot() {
@@ -127,7 +128,7 @@ assert len(roots) == 1 and roots[0]['kind'] == 'fq' and roots[0]['handle'] == '0
 PY
     snapshot source-before
     bash /root/dvt-source/install.sh --source-dir /root/dvt-source --no-launch
-    accept_plan source /root/dvt-source 0.3.2-rc.1
+    accept_plan source /root/dvt-source "$source_version"
     cat /proc/sys/kernel/random/boot_id >"$evidence/source-boot-before"
     ;;
   source-verified)
@@ -142,12 +143,12 @@ PY
     bash dvt-migrate.sh prepare --checkpoint /root/dvt-rejected-migration \
       --source-profile /root/dvt-source/debian13-1c1g-vps-tuning.sh \
       --target-profile /root/dvt-bundle/debian13-1c1g-vps-tuning.sh \
-      --source-version 0.3.2-rc.1 --target-version "$target_version" \
+      --source-version "$source_version" --target-version "$target_version" \
       --profile-id debian13-1c1g --port 500 --state-sha256 "$(sha256sum "$state" | awk '{print $1}')" \
       >"$evidence/checkpoint-refusal.log" 2>&1 || refusal=$?
     test "$refusal" = 2
-    grep -Fq 'RC 来源含外部接管或扩展不完整' "$evidence/checkpoint-refusal.log"
-    grep -Fq '先用固定 0.3.2-rc.1 恢复退出并核验重启' "$evidence/checkpoint-refusal.log"
+    grep -Fq "${source_version} 来源含外部接管或扩展不完整" "$evidence/checkpoint-refusal.log"
+    grep -Fq "先用固定 ${source_version} 恢复退出并核验重启" "$evidence/checkpoint-refusal.log"
     test ! -e /root/dvt-rejected-migration
     test ! -L /root/dvt-rejected-migration
     test ! -e /var/lib/debian-vps-tuning-migrations/active
@@ -195,7 +196,7 @@ PY
     assert_restored target
     snapshot target-restored
     assert_values target-before target-restored
-    printf '%s\n' 'PASS pinned RC takeover restored; fresh target authorization, rollback and four guest reboots' >"$evidence/COMPLETED"
+    printf 'PASS pinned %s takeover restored; fresh target authorization, rollback and four guest reboots\n' "$source_version" >"$evidence/COMPLETED"
     ;;
   *) exit 2 ;;
 esac

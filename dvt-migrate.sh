@@ -6,7 +6,7 @@ IFS=$'\n\t'
 PATH='/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin'
 export PATH
 
-TOOL_VERSION='0.3.2'
+TOOL_VERSION='0.3.3'
 STATE_FILE="${DVT_STATE_FILE:-/var/lib/proxy-vps-tuning/state.json}"
 
 action=''
@@ -82,22 +82,29 @@ validate_migration_edge() {
     0.2.0-rc.[456]:0.3.2-rc.1 | 0.3.0-rc.2:0.3.2-rc.1 | 0.3.0:0.3.2-rc.1 | \
     0.3.1-rc.1:0.3.2-rc.1 | 0.3.1:0.3.2-rc.1 | \
     0.2.0-rc.[456]:0.3.2 | 0.3.0-rc.2:0.3.2 | 0.3.0:0.3.2 | \
-    0.3.1-rc.1:0.3.2 | 0.3.1:0.3.2 | 0.3.2-rc.1:0.3.2) ;;
-    *) die '来源/目标不在迁移白名单。0.3.2 接受 Debian 的 0.2.0-rc.4/rc.5/rc.6、0.3.0-rc.2、0.3.0、0.3.1-rc.1、0.3.1 或无外部接管的 0.3.2-rc.1；不接受 0.2.0、0.3.0-rc.1、同版本或跨 OS/profile。' ;;
+    0.3.1-rc.1:0.3.2 | 0.3.1:0.3.2 | 0.3.2-rc.1:0.3.2 | \
+    0.2.0-rc.[456]:0.3.3 | 0.3.0-rc.2:0.3.3 | 0.3.0:0.3.3 | \
+    0.3.1-rc.1:0.3.3 | 0.3.1:0.3.3 | 0.3.2-rc.1:0.3.3 | 0.3.2:0.3.3) ;;
+    *) die '来源/目标不在迁移白名单。0.3.3 接受 Debian 的 0.2.0-rc.4/rc.5/rc.6、0.3.0-rc.2、0.3.0、0.3.1-rc.1、0.3.1，或无外部接管的 0.3.2-rc.1/0.3.2；不接受 0.2.0、0.3.0-rc.1、同版本或跨 OS/profile。' ;;
   esac
 }
 
 validate_source_takeover_state() {
-  # RC 恢复材料仍归固定 RC 所有；仅唯一 null 不携带接管责任。
+  local saved
+  # 0.3.2 系列的恢复材料仍归其固定 Release 所有；仅唯一 null 不携带接管责任。
   # 流式核验防止后出现的 null 掩盖重复成员中的对象或其他值。
-  if [ "$(jq -r '.script_version' "$STATE_FILE")" = 0.3.2-rc.1 ]; then
-    jq --stream -n -e '[inputs | select(length == 2 and .[0][0] == "external_sysctl_takeover")] ==
-      [[["external_sysctl_takeover"],null]]' "$STATE_FILE" >/dev/null ||
-      die 'RC 来源含外部接管或扩展不完整；先用固定 0.3.2-rc.1 恢复退出并核验重启，再新装和重新确认接管，未执行来源回滚。'
-  else
-    jq --stream -n -e '[inputs | select(length == 2 and .[0][0] == "external_sysctl_takeover")] == []' \
-      "$STATE_FILE" >/dev/null || die '旧来源不能携带外部接管扩展；保留现场，未执行来源回滚。'
-  fi
+  saved="$(jq -r '.script_version' "$STATE_FILE")"
+  case "$saved" in
+    0.3.2-rc.1 | 0.3.2)
+      jq --stream -n -e '[inputs | select(length == 2 and .[0][0] == "external_sysctl_takeover")] ==
+        [[["external_sysctl_takeover"],null]]' "$STATE_FILE" >/dev/null ||
+        die "${saved} 来源含外部接管或扩展不完整；先用固定 ${saved} 恢复退出并核验重启，再新装和重新确认接管，未执行来源回滚。"
+      ;;
+    *)
+      jq --stream -n -e '[inputs | select(length == 2 and .[0][0] == "external_sysctl_takeover")] == []' \
+        "$STATE_FILE" >/dev/null || die '旧来源不能携带外部接管扩展；保留现场，未执行来源回滚。'
+      ;;
+  esac
   [ ! -e "$(dirname -- "$STATE_FILE")/external-sysctl.original" ] &&
     [ ! -L "$(dirname -- "$STATE_FILE")/external-sysctl.original" ] ||
     die '来源存在不属于本迁移的外部接管原件；保留现场，未执行来源回滚。'

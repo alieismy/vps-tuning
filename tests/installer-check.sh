@@ -13,8 +13,8 @@ bash "${repo_root}/install.sh" --source-dir "$repo_root" --prefix "$prefix" --no
 test -x "${prefix}/bin/dvt"
 test -L "${prefix}/lib/debian-vps-tuning/current"
 test "$(readlink -f "${prefix}/lib/debian-vps-tuning/current")" = \
-  "${prefix}/lib/debian-vps-tuning/0.3.2"
-test "$("${prefix}/bin/dvt" --version)" = 'controller=0.3.2 release=v0.3.2'
+  "${prefix}/lib/debian-vps-tuning/0.3.3"
+test "$("${prefix}/bin/dvt" --version)" = 'controller=0.3.3 release=v0.3.3'
 (
   cd "${prefix}/lib/debian-vps-tuning/current"
   sha256sum -c SHA256SUMS >/dev/null
@@ -24,12 +24,12 @@ test "$("${prefix}/bin/dvt" --version)" = 'controller=0.3.2 release=v0.3.2'
 bash "${repo_root}/install.sh" --source-dir "$repo_root" --prefix "$prefix" --no-launch >/dev/null
 
 # An altered immutable version asset must be rejected rather than overwritten.
-printf '\n# tamper fixture\n' >>"${prefix}/lib/debian-vps-tuning/0.3.2/dvt-probe.sh"
+printf '\n# tamper fixture\n' >>"${prefix}/lib/debian-vps-tuning/0.3.3/dvt-probe.sh"
 if bash "${repo_root}/install.sh" --source-dir "$repo_root" --prefix "$prefix" --no-launch >/dev/null 2>&1; then
   printf 'installer accepted a modified existing version directory\n' >&2
   exit 1
 fi
-grep -Fq '# tamper fixture' "${prefix}/lib/debian-vps-tuning/0.3.2/dvt-probe.sh"
+grep -Fq '# tamper fixture' "${prefix}/lib/debian-vps-tuning/0.3.3/dvt-probe.sh"
 
 # A self-consistent local bundle whose manifest is not the pinned release must be refused.
 altered_bundle="${test_root}/altered-bundle"
@@ -49,12 +49,12 @@ if bash "${repo_root}/install.sh" --source-dir "$altered_bundle" --prefix "$alte
   exit 1
 fi
 grep -Fq '内置固定摘要校验' "${test_root}/altered.log"
-test ! -e "${altered_prefix}/lib/debian-vps-tuning/0.3.2"
+test ! -e "${altered_prefix}/lib/debian-vps-tuning/0.3.3"
 
 # Reuse requires every existing version directory component to remain root-controlled.
 owned_prefix="${test_root}/owned/usr/local"
 bash "${repo_root}/install.sh" --source-dir "$repo_root" --prefix "$owned_prefix" --no-launch >/dev/null
-chown nobody "${owned_prefix}/lib/debian-vps-tuning/0.3.2/experiments/htb-aggregate"
+chown nobody "${owned_prefix}/lib/debian-vps-tuning/0.3.3/experiments/htb-aggregate"
 if bash "${repo_root}/install.sh" --source-dir "$repo_root" --prefix "$owned_prefix" --no-launch \
   >"${test_root}/owned.log" 2>&1; then
   printf 'installer reused a version directory with a non-root asset directory\n' >&2
@@ -71,7 +71,7 @@ remote_fixture() (
   download_file() {
     local url="$1" output="$2" name logical
     printf '%s\n' "$url" >>"$request_log"
-    [[ "$url" = "https://github.com/alieismy/debian-vps-tuning/releases/download/v0.3.2/"* ]] || return 1
+    [[ "$url" = "https://github.com/alieismy/debian-vps-tuning/releases/download/v0.3.3/"* ]] || return 1
     name="${url##*/}"
     [ "$fixture" != unavailable ] || return 22
     if [ "$name" = SHA256SUMS ]; then
@@ -93,7 +93,7 @@ remote_fixture() (
 
 remote_fixture valid "${test_root}/valid.requests" >/dev/null
 test "$(wc -l <"${test_root}/valid.requests")" -eq 26
-test "$("${test_root}/valid/bin/dvt" --version)" = 'controller=0.3.2 release=v0.3.2'
+test "$("${test_root}/valid/bin/dvt" --version)" = 'controller=0.3.3 release=v0.3.3'
 for fixture in unavailable bad-manifest bad-asset; do
   if remote_fixture "$fixture" "${test_root}/${fixture}.requests" >"${test_root}/${fixture}.log" 2>&1; then
     printf 'installer accepted %s remote fixture\n' "$fixture" >&2

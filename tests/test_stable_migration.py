@@ -85,6 +85,13 @@ for source_version in 0.2.0-rc.4 0.2.0-rc.5 0.2.0-rc.6 0.3.0-rc.2 0.3.0 0.3.1-rc
 for source_version in 0.2.0 0.3.0-rc.1 0.3.1-rc.2 0.3.2-rc.2 0.3.2 0.4.0-rc.1; do
   if (validate_migration_edge >/dev/null 2>&1); then exit 23; fi
 done
+TOOL_VERSION=0.3.3; target_version=$TOOL_VERSION
+for source_version in 0.2.0-rc.4 0.2.0-rc.5 0.2.0-rc.6 0.3.0-rc.2 0.3.0 0.3.1-rc.1 0.3.1 0.3.2-rc.1 0.3.2; do validate_migration_edge; done
+for source_version in 0.2.0 0.3.0-rc.1 0.3.1-rc.2 0.3.2-rc.2 0.3.3 0.3.3-rc.1 0.4.0-rc.1; do
+  if (validate_migration_edge >/dev/null 2>&1); then exit 24; fi
+done
+source_version=0.3.2; target_version=0.3.4
+result=0; (validate_migration_edge) || result=$?; [ "$result" = 2 ]
 ''')
 
     def freeze(self, data, extra='', expected=0):
@@ -136,37 +143,41 @@ systemctl() { echo loaded; }
         data['external_sysctl_takeover'] = None
         self.freeze(data, 'source_version=0.3.1', expected=2)
 
-    def test_032_rc_source_requires_null_and_preserves_intent(self):
-        data = state()
-        data['script_version'] = '0.3.2-rc.1'
-        self.freeze(data, 'source_version=0.3.2-rc.1', expected=2)
-        data['external_sysctl_takeover'] = None
-        result = json.loads(self.freeze(data, 'source_version=0.3.2-rc.1').stdout)
-        self.assertEqual(result, dict(port=5000, rtt=100, buffer='auto', swap_policy='create',
-                                      swap_mib=1024, proxy_unit='x-ui.service'))
-        for value in ({'format_version': 1, 'phase': 'TRANSFERRED'}, {}, [], False):
-            with self.subTest(value=value):
-                data['external_sysctl_takeover'] = value
-                result = self.freeze(data, 'source_version=0.3.2-rc.1', expected=2)
-                self.assertIn('固定 0.3.2-rc.1', result.stderr.decode())
+    def test_032_series_source_requires_null_and_preserves_intent(self):
+        for source in ('0.3.2-rc.1', '0.3.2'):
+            data = state()
+            data['script_version'] = source
+            self.freeze(data, 'source_version=' + source, expected=2)
+            data['external_sysctl_takeover'] = None
+            result = json.loads(self.freeze(data, 'source_version=' + source).stdout)
+            self.assertEqual(result, dict(port=5000, rtt=100, buffer='auto', swap_policy='create',
+                                          swap_mib=1024, proxy_unit='x-ui.service'))
+            for value in ({'format_version': 1, 'phase': 'TRANSFERRED'}, {}, [], False):
+                with self.subTest(source=source, value=value):
+                    data['external_sysctl_takeover'] = value
+                    result = self.freeze(data, 'source_version=' + source, expected=2)
+                    self.assertIn('固定 ' + source + ' 恢复', result.stderr.decode())
 
     def test_source_takeover_extension_cannot_hide_duplicate_or_orphan(self):
         self.shell(function('validate_source_takeover_state') + r'''
 temp="$(mktemp -d)"; trap 'rm -rf -- "$temp"' EXIT
 STATE_FILE="$temp/state.json"
-for extension in '"external_sysctl_takeover":{"phase":"TRANSFERRED"},"external_sysctl_takeover":null' \
-  '"external_sysctl_takeover":null,"external_sysctl_takeover":null' \
-  '"\u0065xternal_sysctl_takeover":{"phase":"TRANSFERRED"},"external_sysctl_takeover":null'; do
-  printf '{"script_version":"0.3.2-rc.1",%s}\n' "$extension" >"$STATE_FILE"
-  before="$(sha256sum "$STATE_FILE")"
+for version in 0.3.2-rc.1 0.3.2; do
+  rm -f -- "$temp/external-sysctl.original"
+  for extension in '"external_sysctl_takeover":{"phase":"TRANSFERRED"},"external_sysctl_takeover":null' \
+    '"external_sysctl_takeover":null,"external_sysctl_takeover":null' \
+    '"\u0065xternal_sysctl_takeover":{"phase":"TRANSFERRED"},"external_sysctl_takeover":null'; do
+    printf '{"script_version":"%s",%s}\n' "$version" "$extension" >"$STATE_FILE"
+    before="$(sha256sum "$STATE_FILE")"
+    result=0; (validate_source_takeover_state) || result=$?; [ "$result" = 2 ]
+    [ "$(sha256sum "$STATE_FILE")" = "$before" ]
+  done
+  printf '{"script_version":"%s","external_sysctl_takeover":null}\n' "$version" >"$STATE_FILE"
+  validate_source_takeover_state
+  touch "$temp/external-sysctl.original"
   result=0; (validate_source_takeover_state) || result=$?; [ "$result" = 2 ]
-  [ "$(sha256sum "$STATE_FILE")" = "$before" ]
+  [ -f "$temp/external-sysctl.original" ]
 done
-printf '%s\n' '{"script_version":"0.3.2-rc.1","external_sysctl_takeover":null}' >"$STATE_FILE"
-validate_source_takeover_state
-touch "$temp/external-sysctl.original"
-result=0; (validate_source_takeover_state) || result=$?; [ "$result" = 2 ]
-[ -f "$temp/external-sysctl.original" ]
 ''')
 
     def test_rc_takeover_is_refused_before_source_rollback_side_effects(self):
@@ -175,16 +186,18 @@ result=0; (validate_source_takeover_state) || result=$?; [ "$result" = 2 ]
 temp="$(mktemp -d)"; trap 'rm -rf -- "$temp"' EXIT
 checkpoint="$temp/checkpoint"; mkdir "$checkpoint"
 STATE_FILE="$temp/state.json"
-printf '%s\n' '{"script_version":"0.3.2-rc.1","external_sysctl_takeover":{"format_version":1,"phase":"TRANSFERRED"}}' >"$STATE_FILE"
-before="$(sha256sum "$STATE_FILE")"
-digest="$(sha256sum "$STATE_FILE" | awk '{print $1}')"
-jq -n --arg hash "$digest" '{phase:"PREPARED",source_state_sha256:$hash}' >"$checkpoint/migration.json"
 validate_checkpoint() { :; }; validate_source_state_directory() { :; }
 run_profile_clean() { touch "$temp/profile-side-effect"; }
 update_phase() { touch "$temp/phase-side-effect"; }
-result=0; (rollback_stage) || result=$?; [ "$result" = 2 ]
-[ ! -e "$temp/profile-side-effect" ] && [ ! -e "$temp/phase-side-effect" ]
-[ "$(sha256sum "$STATE_FILE")" = "$before" ]
+for version in 0.3.2-rc.1 0.3.2; do
+  printf '{"script_version":"%s","external_sysctl_takeover":{"format_version":1,"phase":"TRANSFERRED"}}\n' "$version" >"$STATE_FILE"
+  before="$(sha256sum "$STATE_FILE")"
+  digest="$(sha256sum "$STATE_FILE" | awk '{print $1}')"
+  jq -n --arg hash "$digest" '{phase:"PREPARED",source_state_sha256:$hash}' >"$checkpoint/migration.json"
+  result=0; (rollback_stage) || result=$?; [ "$result" = 2 ]
+  [ ! -e "$temp/profile-side-effect" ] && [ ! -e "$temp/phase-side-effect" ]
+  [ "$(sha256sum "$STATE_FILE")" = "$before" ]
+done
 ''')
 
     def test_restored_provider_prediction_accepts_only_existing_narrow_baseline(self):

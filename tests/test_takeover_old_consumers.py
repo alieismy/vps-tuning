@@ -27,7 +27,7 @@ class OldShellConsumers(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr.decode(errors='replace'))
 
     def test_actual_fixed_profiles_reject_new_version_with_or_without_extension(self):
-        for tag in ('v0.2.0-rc.4', 'v0.2.0-rc.5', 'v0.3.0-rc.2', 'v0.3.0', 'v0.3.1-rc.1', 'v0.3.1', 'v0.3.2-rc.1'):
+        for tag in ('v0.2.0-rc.4', 'v0.2.0-rc.5', 'v0.3.0-rc.2', 'v0.3.0', 'v0.3.1-rc.1', 'v0.3.1', 'v0.3.2-rc.1', 'v0.3.2'):
             with self.subTest(tag=tag):
                 self.check_fixed_profile(tag)
 
@@ -64,7 +64,7 @@ state_file_is_valid() { state_file_path_is_valid "$STATE_FILE"; }
 state_get() { touch "$temp/past-version-gate"; return 1; }
 stat() { if [ "$2" = %u ]; then echo 0; else command stat "$@"; fi; }
 jq -n --arg version "$OLD_VERSION" --arg source /etc/sysctl.conf --arg backup "$STATE_DIR/provider-sysctl.conf.original" '{schema_version:4,script_version:$version,profile:{id:"debian13-1c1g"},state:"VERIFIED",network:{},original_sysctls:{},qdisc:{file:"qdisc-original.json",sha256:("a"*64)},swap:{},managed_files:[],timestamps:{},provider_sysctl_transfer:{required:false,source_path:$source,backup_path:$backup,keys:[],state:"NOT_REQUIRED",original_sha256:null,backup_sha256:null,transferred_sha256:null,original_uid:null,original_gid:null,original_mode:null}}' >"$temp/old.json"
-if [ "$OLD_VERSION" = 0.3.2-rc.1 ]; then
+if [ "$OLD_VERSION" = 0.3.2-rc.1 ] || [ "$OLD_VERSION" = 0.3.2 ]; then
   jq '.external_sysctl_takeover=null' "$temp/old.json" >"$temp/next.json"; mv "$temp/next.json" "$temp/old.json"
 fi
 state_file_path_is_valid "$temp/old.json"
