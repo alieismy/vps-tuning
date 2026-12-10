@@ -49,6 +49,7 @@ for syntax_script in "${scripts[@]}" "$controller" "$tcpquality_tool" "$installe
   tests/static-check.sh tests/controller-check.sh tests/installer-check.sh tests/rc18-check.sh \
   tests/build-qemu-arm-setm.sh tests/temporary-htb-check.sh tests/migration-guest.sh tests/ubuntu-release-upgrade-guest.sh \
   tests/stable020-release-upgrade-guest.sh tests/external-sysctl-guest.sh tests/external-sysctl-reconfigure-guest.sh \
+  tests/takeover-release-upgrade-guest.sh tests/public-release-install.sh \
   tools/collect-migration-inventory.sh; do
   bash -n "$syntax_script"
 done
@@ -151,7 +152,7 @@ expected_keys=17
 for script in "${scripts[@]}"; do
   actual="$(awk '/^PROFILE_SYSCTL_KEYS=\(/,/^\)/ {if ($1 ~ /^(net\.|vm\.)/) count++} END {print count+0}' "$script")"
   [ "$actual" -eq "$expected_keys" ] || { printf 'unexpected managed-key count: %s (%s)\n' "$script" "$actual" >&2; exit 1; }
-  grep -Fq "SCRIPT_VERSION='0.3.2-rc.1'" "$script"
+  grep -Fq "SCRIPT_VERSION='0.3.2'" "$script"
   grep -Eq '^STATE_SCHEMA_VERSION=4$' "$script"
   grep -Eq '^LEGACY_STATE_SCHEMA_VERSION=3$' "$script"
   grep -Fq 'PROFILE_CPU_MIN=' "$script"
@@ -338,8 +339,8 @@ for script in "${scripts[@]}"; do
   }
 done
 
-grep -Fq "CONTROLLER_VERSION='0.3.2-rc.1'" "$controller"
-grep -Fq "RELEASE_TAG='v0.3.2-rc.1'" "$controller"
+grep -Fq "CONTROLLER_VERSION='0.3.2'" "$controller"
+grep -Fq "RELEASE_TAG='v0.3.2'" "$controller"
 grep -Fq "DEFAULT_PORT_SPEED_MBPS=200" "$controller"
 grep -Fq 'verify_profile_contract' "$controller"
 grep -Fq 'debian12-1c512m-vps-tuning.sh' "$controller"
@@ -376,7 +377,7 @@ if grep -Eq 'raw\.githubusercontent\.com|/master/|/main/|releases/latest|http://
   exit 1
 fi
 
-grep -Fq "RELEASE_TAG='v0.3.2-rc.1'" "$installer"
+grep -Fq "RELEASE_TAG='v0.3.2'" "$installer"
 grep -Eq "EXPECTED_MANIFEST_SHA256='[0-9a-f]{64}'" "$installer"
 if grep -Fq "EXPECTED_MANIFEST_SHA256='0000000000000000000000000000000000000000000000000000000000000000'" "$installer"; then
   printf 'installer manifest digest placeholder was not finalized\n' >&2
@@ -388,8 +389,8 @@ grep -Fq '安装过程没有执行 preflight/apply' "$installer"
 manifest_hash="$(sha256sum SHA256SUMS | awk '{print $1}')"
 grep -Fq "EXPECTED_MANIFEST_SHA256='${manifest_hash}'" "$installer"
 installer_hash="$(sha256sum "$installer" | awk '{print $1}')"
-grep -Fq "$installer_hash" docs/releases/v0.3.2-rc.1.md
-grep -Fq "$manifest_hash" docs/releases/v0.3.2-rc.1.md
+grep -Fq "$installer_hash" docs/releases/v0.3.2.md
+grep -Fq "$manifest_hash" docs/releases/v0.3.2.md
 if grep -Eq 'raw\.githubusercontent\.com|/master/|/main/|releases/latest|http://' "$installer"; then
   printf 'mutable or insecure installer download source detected\n' >&2
   exit 1
@@ -2663,8 +2664,15 @@ if state_file_is_valid; then
   exit 1
 fi
 UPDATE_PREFLIGHT=1
+if state_file_is_valid; then
+  printf 'update-preflight accepted an rc.2 state carrying a later takeover extension\n' >&2
+  exit 1
+fi
+# 固定旧版本状态不含新接管字段；保留上方混入扩展的拒绝反例。
+jq 'del(.external_sysctl_takeover)' "$STATE_FILE" >"${STATE_FILE}.legacy"
+mv -- "${STATE_FILE}.legacy" "$STATE_FILE"
 state_file_is_valid
-jq '.script_version="0.2.0-rc.1"' "${STATE_FILE}.valid" >"$STATE_FILE"
+jq '.script_version="0.2.0-rc.1" | del(.external_sysctl_takeover)' "${STATE_FILE}.valid" >"$STATE_FILE"
 if state_file_is_valid; then
   printf 'update-preflight accepted an unpublished 0.2.0-rc.1 state\n' >&2
   exit 1

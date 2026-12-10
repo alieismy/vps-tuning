@@ -18,7 +18,7 @@ import stat
 import subprocess
 import sys
 
-VERSION = "0.3.2-rc.1"
+VERSION = "0.3.2"
 ALLOWED = {"net.core.default_qdisc": "fq",
            "net.ipv4.tcp_congestion_control": "bbr", "vm.swappiness": "20"}
 KEYS = tuple(ALLOWED) + (

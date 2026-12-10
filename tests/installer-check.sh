@@ -13,8 +13,8 @@ bash "${repo_root}/install.sh" --source-dir "$repo_root" --prefix "$prefix" --no
 test -x "${prefix}/bin/dvt"
 test -L "${prefix}/lib/debian-vps-tuning/current"
 test "$(readlink -f "${prefix}/lib/debian-vps-tuning/current")" = \
-  "${prefix}/lib/debian-vps-tuning/0.3.2-rc.1"
-test "$("${prefix}/bin/dvt" --version)" = 'controller=0.3.2-rc.1 release=v0.3.2-rc.1'
+  "${prefix}/lib/debian-vps-tuning/0.3.2"
+test "$("${prefix}/bin/dvt" --version)" = 'controller=0.3.2 release=v0.3.2'
 (
   cd "${prefix}/lib/debian-vps-tuning/current"
   sha256sum -c SHA256SUMS >/dev/null
@@ -24,12 +24,12 @@ test "$("${prefix}/bin/dvt" --version)" = 'controller=0.3.2-rc.1 release=v0.3.2-
 bash "${repo_root}/install.sh" --source-dir "$repo_root" --prefix "$prefix" --no-launch >/dev/null
 
 # An altered immutable version asset must be rejected rather than overwritten.
-printf '\n# tamper fixture\n' >>"${prefix}/lib/debian-vps-tuning/0.3.2-rc.1/dvt-probe.sh"
+printf '\n# tamper fixture\n' >>"${prefix}/lib/debian-vps-tuning/0.3.2/dvt-probe.sh"
 if bash "${repo_root}/install.sh" --source-dir "$repo_root" --prefix "$prefix" --no-launch >/dev/null 2>&1; then
   printf 'installer accepted a modified existing version directory\n' >&2
   exit 1
 fi
-grep -Fq '# tamper fixture' "${prefix}/lib/debian-vps-tuning/0.3.2-rc.1/dvt-probe.sh"
+grep -Fq '# tamper fixture' "${prefix}/lib/debian-vps-tuning/0.3.2/dvt-probe.sh"
 
 # Exercise the real remote-install path with deterministic download responses.
 # No network or host installation is needed; every request must pin this tag.
@@ -40,7 +40,7 @@ remote_fixture() (
   download_file() {
     local url="$1" output="$2" name logical
     printf '%s\n' "$url" >>"$request_log"
-    [[ "$url" = "https://github.com/alieismy/debian-vps-tuning/releases/download/v0.3.2-rc.1/"* ]] || return 1
+    [[ "$url" = "https://github.com/alieismy/debian-vps-tuning/releases/download/v0.3.2/"* ]] || return 1
     name="${url##*/}"
     [ "$fixture" != unavailable ] || return 22
     if [ "$name" = SHA256SUMS ]; then
@@ -62,7 +62,7 @@ remote_fixture() (
 
 remote_fixture valid "${test_root}/valid.requests" >/dev/null
 test "$(wc -l <"${test_root}/valid.requests")" -eq 26
-test "$("${test_root}/valid/bin/dvt" --version)" = 'controller=0.3.2-rc.1 release=v0.3.2-rc.1'
+test "$("${test_root}/valid/bin/dvt" --version)" = 'controller=0.3.2 release=v0.3.2'
 for fixture in unavailable bad-manifest bad-asset; do
   if remote_fixture "$fixture" "${test_root}/${fixture}.requests" >"${test_root}/${fixture}.log" 2>&1; then
     printf 'installer accepted %s remote fixture\n' "$fixture" >&2

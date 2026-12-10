@@ -7,7 +7,7 @@ IFS=$'\n\t'
 PATH='/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin'
 export PATH
 
-SCRIPT_VERSION='0.3.2-rc.1'
+SCRIPT_VERSION='0.3.2'
 STATE_SCHEMA_VERSION=4
 LEGACY_STATE_SCHEMA_VERSION=3
 NAMESPACE='proxy-vps'
@@ -380,7 +380,7 @@ external_sysctl_show_plan() {
 }
 
 state_file_path_is_valid() {
-  local candidate="$1" result
+  local candidate="$1" result saved_version
   [ -f "$candidate" ] && [ ! -L "$candidate" ] || return 1
   [ "$(stat -c '%u' "$candidate" 2>/dev/null || true)" = '0' ] || return 1
   [ -s "$candidate" ] || return 1
@@ -408,7 +408,7 @@ state_file_path_is_valid() {
       (if .schema_version == $schema then
         (.script_version == $version or
           ($update_preflight == 1 and
-            (.script_version | test("^(0\\.1\\.0-rc\\.([1-9]|1[0-9])|0\\.2\\.0-rc\\.[23456]|0\\.3\\.0-rc\\.2|0\\.3\\.0|0\\.3\\.1-rc\\.1|0\\.3\\.1)$")))) and
+            (.script_version | test("^(0\\.1\\.0-rc\\.([1-9]|1[0-9])|0\\.2\\.0-rc\\.[23456]|0\\.3\\.0-rc\\.2|0\\.3\\.0|0\\.3\\.1-rc\\.1|0\\.3\\.1|0\\.3\\.2-rc\\.1)$")))) and
         (.provider_sysctl_transfer | type == "object") and
         (.provider_sysctl_transfer.required | type == "boolean") and
         (.provider_sysctl_transfer.source_path == $provider_file) and
@@ -447,9 +447,12 @@ state_file_path_is_valid() {
       else (.script_version | test("^0\\.1\\.0-rc\\.([1-9]|1[01])$")) end))
   ' "$candidate" 2>/dev/null)" || return 1
   [ "$result" = 'true' ] || return 1
-  if [ "$(jq -r '.script_version' "$candidate")" = "$SCRIPT_VERSION" ]; then
+  saved_version="$(jq -r '.script_version' "$candidate")" || return 1
+  if [ "$saved_version" = "$SCRIPT_VERSION" ] || [ "$saved_version" = '0.3.2-rc.1' ]; then
     jq -e 'has("external_sysctl_takeover")' "$candidate" >/dev/null || return 1
     if jq -e '.external_sysctl_takeover != null' "$candidate" >/dev/null; then
+      # RC 接管责任由固定 RC 恢复；目标预检不把它解释为自己的状态。
+      [ "$saved_version" = "$SCRIPT_VERSION" ] || return 1
       external_sysctl_python validate "$candidate" "$STATE_DIR" || return 1
     else
       [ ! -e "${STATE_DIR}/external-sysctl.original" ] && [ ! -L "${STATE_DIR}/external-sysctl.original" ] || return 1
@@ -458,6 +461,8 @@ state_file_path_is_valid() {
       jq --stream -n -e '[inputs | select(length == 2 and .[0][0] == "external_sysctl_takeover")] ==
         [[["external_sysctl_takeover"],null]]' "$candidate" >/dev/null || return 1
     fi
+  else
+    jq -e 'has("external_sysctl_takeover") | not' "$candidate" >/dev/null || return 1
   fi
 }
 

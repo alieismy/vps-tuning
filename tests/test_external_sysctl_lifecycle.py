@@ -98,7 +98,7 @@ TRACE="$tmp/trace"; : >"$TRACE"
 STATE_DIR="$tmp/state"; STATE_FILE="$STATE_DIR/state.json"; mkdir "$STATE_DIR"
 QDISC_STATE_FILE="$STATE_DIR/qdisc-original.json"; printf '[]\n' >"$QDISC_STATE_FILE"
 printf 'backup\n' >"$STATE_DIR/external-sysctl.original"
-SYSCTL_SCAN_ROOT="$tmp"; SCRIPT_VERSION=0.3.2-rc.1; PROFILE_ID=debian13-1c1g
+SYSCTL_SCAN_ROOT="$tmp"; SCRIPT_VERSION=0.3.2; PROFILE_ID=debian13-1c1g
 STATE_SCHEMA_VERSION=4; LEGACY_STATE_SCHEMA_VERSION=3; UPDATE_PREFLIGHT=0
 EXIT_CONFLICT=4; EXIT_USAGE=2; PURGE_CREATED_SWAP=0; SWAP_FILE="$tmp/swapfile"
 if command -v cygpath >/dev/null 2>&1; then SWAP_FILE="$(cygpath -m "$SWAP_FILE")"; fi

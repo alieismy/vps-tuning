@@ -10,7 +10,7 @@ import subprocess
 import unittest
 
 ROOT = Path(__file__).resolve().parents[1]
-VERSION = '0.3.2-rc.1'
+VERSION = re.search(r"^TOOL_VERSION='([^']+)'", (ROOT / 'dvt-migrate.sh').read_text(encoding='utf-8'), re.M)[1]
 
 
 def function(source, name):
@@ -27,7 +27,7 @@ class OldShellConsumers(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr.decode(errors='replace'))
 
     def test_actual_fixed_profiles_reject_new_version_with_or_without_extension(self):
-        for tag in ('v0.2.0-rc.4', 'v0.2.0-rc.5', 'v0.3.0-rc.2', 'v0.3.0', 'v0.3.1-rc.1', 'v0.3.1'):
+        for tag in ('v0.2.0-rc.4', 'v0.2.0-rc.5', 'v0.3.0-rc.2', 'v0.3.0', 'v0.3.1-rc.1', 'v0.3.1', 'v0.3.2-rc.1'):
             with self.subTest(tag=tag):
                 self.check_fixed_profile(tag)
 
@@ -51,7 +51,7 @@ class OldShellConsumers(unittest.TestCase):
         self.assertEqual(hashlib.sha256(old.stdout).hexdigest(), entries[0], 'fixed profile differs from tag manifest: ' + tag)
         source = old.stdout.decode()
         self.assertIn("SCRIPT_VERSION='" + tag[1:] + "'", source)
-        self.shell('OLD_VERSION=' + tag[1:] + '\n' + '\n'.join(function(source, name) for name in (
+        self.shell('OLD_VERSION=' + tag[1:] + '\nCANDIDATE_VERSION=' + VERSION + '\n' + '\n'.join(function(source, name) for name in (
             'state_file_path_is_valid', 'validate_state_file', 'rollback_internal')) + r'''
 temp="$(mktemp -d)"; trap 'rm -rf -- "$temp"' EXIT
 STATE_DIR="$temp"; SYSCTL_SCAN_ROOT=/etc
@@ -64,9 +64,12 @@ state_file_is_valid() { state_file_path_is_valid "$STATE_FILE"; }
 state_get() { touch "$temp/past-version-gate"; return 1; }
 stat() { if [ "$2" = %u ]; then echo 0; else command stat "$@"; fi; }
 jq -n --arg version "$OLD_VERSION" --arg source /etc/sysctl.conf --arg backup "$STATE_DIR/provider-sysctl.conf.original" '{schema_version:4,script_version:$version,profile:{id:"debian13-1c1g"},state:"VERIFIED",network:{},original_sysctls:{},qdisc:{file:"qdisc-original.json",sha256:("a"*64)},swap:{},managed_files:[],timestamps:{},provider_sysctl_transfer:{required:false,source_path:$source,backup_path:$backup,keys:[],state:"NOT_REQUIRED",original_sha256:null,backup_sha256:null,transferred_sha256:null,original_uid:null,original_gid:null,original_mode:null}}' >"$temp/old.json"
+if [ "$OLD_VERSION" = 0.3.2-rc.1 ]; then
+  jq '.external_sysctl_takeover=null' "$temp/old.json" >"$temp/next.json"; mv "$temp/next.json" "$temp/old.json"
+fi
 state_file_path_is_valid "$temp/old.json"
 for extension in null '{"format_version":1,"phase":"TRANSFERRED"}'; do
-  jq --argjson extension "$extension" '.script_version="0.3.2-rc.1" | .external_sysctl_takeover=$extension' "$temp/old.json" >"$temp/new.json"
+  jq --arg version "$CANDIDATE_VERSION" --argjson extension "$extension" '.script_version=$version | .external_sysctl_takeover=$extension' "$temp/old.json" >"$temp/new.json"
   before="$(sha256sum "$temp/new.json")"
   if state_file_path_is_valid "$temp/new.json"; then exit 20; fi
   STATE_FILE="$temp/new.json"
@@ -81,11 +84,11 @@ if state_file_path_is_valid "$temp/new.json"; then exit 21; fi
 
     def test_fixed_htb_baseline_rejects_candidate_before_runtime_reads(self):
         source = (ROOT / 'experiments/htb-aggregate/htb-aggregate-experiment.sh').read_text(encoding='utf-8')
-        self.shell(function(source, 'verify_managed_host_baseline') + r'''
+        self.shell('CANDIDATE_VERSION=' + VERSION + '\n' + function(source, 'verify_managed_host_baseline') + r'''
 temp="$(mktemp -d)"; trap 'rm -rf -- "$temp"' EXIT
 MANAGED_STATE_FILE="$temp/state.json"
 EXPECTED_MANAGED_STATE_SCHEMA=4; EXPECTED_TUNING_VERSION=0.1.0-rc.19; EXPECTED_PORT_MBIT=200
-printf '%s\n' '{"schema_version":4,"state":"VERIFIED","script_version":"0.3.2-rc.1","profile":{"id":"debian13-1c1g"},"network":{"port_speed_mbps":200},"external_sysctl_takeover":null}' >"$MANAGED_STATE_FILE"
+jq -n --arg version "$CANDIDATE_VERSION" '{schema_version:4,state:"VERIFIED",script_version:$version,profile:{id:"debian13-1c1g"},network:{port_speed_mbps:200},external_sysctl_takeover:null}' >"$MANAGED_STATE_FILE"
 die() { exit 2; }
 normalized_sysctl() { touch "$temp/runtime-read"; echo bbr; }
 before="$(sha256sum "$MANAGED_STATE_FILE")"

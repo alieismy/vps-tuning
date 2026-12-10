@@ -114,8 +114,10 @@ jobs:
             tests/platform-guest.sh \
             tests/build-qemu-arm-setm.sh \
             tests/migration-guest.sh \
+            tests/public-release-install.sh \
             tests/external-sysctl-guest.sh \
             tests/external-sysctl-reconfigure-guest.sh \
+            tests/takeover-release-upgrade-guest.sh \
             tests/ubuntu-release-upgrade-guest.sh \
             tests/stable020-release-upgrade-guest.sh \
             tools/collect-migration-inventory.sh \
