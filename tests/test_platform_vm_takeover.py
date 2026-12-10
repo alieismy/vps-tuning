@@ -81,7 +81,7 @@ class PlatformVMTakeoverMode(unittest.TestCase):
         self.assertEqual(VM.guest_phase_command(args, 'source-verified'),
                          'bash /root/dvt-bundle/tests/takeover-release-upgrade-guest.sh source-verified')
         for extra in (['--migration-source', '0.3.2-rc.1'], ['--sysctl-takeover'],
-                      ['--frozen-stable020-exit-source'], ['--verify-public-release'],
+                      ['--frozen-stable020-exit-source'],
                       ['--ubuntu-release-upgrade-source', '0.3.2-rc.1']):
             with self.subTest(extra=extra), contextlib.redirect_stderr(io.StringIO()), self.assertRaises(SystemExit):
                 VM.parse_arguments(base + extra)
@@ -127,12 +127,32 @@ class PlatformVMTakeoverMode(unittest.TestCase):
             self.assertEqual(VM.guest_phase_command(args, 'target-verified'),
                              'bash /root/dvt-bundle/tests/ubuntu-release-upgrade-guest.sh target-verified')
         for extra in (['--resource-profile', 'legacy'], ['--migration-source', '0.3.1'],
-                      ['--verify-public-release'], ['--frozen-stable020-exit-source']):
+                      ['--frozen-stable020-exit-source']):
             with self.subTest(extra=extra):
                 with contextlib.redirect_stderr(io.StringIO()), self.assertRaises(SystemExit) as error:
                     VM.parse_arguments(['--platform', 'ubuntu2404', '--arch', 'amd64',
                                         '--ubuntu-release-upgrade-source', '0.3.1'] + extra)
                 self.assertEqual(error.exception.code, 2)
+
+    def test_public_release_source_modes_use_their_own_guest_contracts(self):
+        for platform, resource, mode, script, source in (
+                ('debian13', 'legacy', '--migration-source', 'migration-guest.sh', '0.3.1'),
+                ('debian13', 'legacy', '--migration-source', 'migration-guest.sh', '0.3.2-rc.1'),
+                ('ubuntu2404', 'adaptive', '--ubuntu-release-upgrade-source', 'ubuntu-release-upgrade-guest.sh', '0.3.1'),
+                ('ubuntu2404', 'adaptive', '--ubuntu-release-upgrade-source', 'ubuntu-release-upgrade-guest.sh', '0.3.2-rc.1'),
+                ('debian13', 'legacy', '--takeover-release-upgrade-source', 'takeover-release-upgrade-guest.sh', '0.3.2-rc.1')):
+            with self.subTest(platform=platform, mode=mode, source=source):
+                args = VM.parse_arguments(['--platform', platform, '--arch', 'amd64',
+                                           '--resource-profile', resource, mode, source,
+                                           '--verify-public-release'])
+                expected = 'bash /root/dvt-bundle/tests/' + script + ' target-apply'
+                if mode == '--migration-source':
+                    expected += ' legacy'
+                self.assertEqual(VM.guest_phase_command(args, 'target-apply'), expected + ' public-release')
+
+    def test_public_release_requires_a_source_before_starting_vm(self):
+        with contextlib.redirect_stderr(io.StringIO()), self.assertRaises(SystemExit):
+            VM.parse_arguments(['--platform', 'debian13', '--arch', 'amd64', '--verify-public-release'])
 
     def test_ordinary_and_legacy_migration_guest_commands_preserve_existing_dispatch(self):
         ordinary = VM.parse_arguments(['--platform', 'debian12', '--arch', 'arm64'])

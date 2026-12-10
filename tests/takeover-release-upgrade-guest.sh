@@ -3,6 +3,10 @@
 set -Eeuo pipefail
 export LC_ALL=C
 cd /root/dvt-bundle
+public_check="${2:-}"
+case "$public_check" in '' | public-release) ;; *) exit 2 ;; esac
+# shellcheck disable=SC1091
+. tests/public-release-install.sh
 # shellcheck disable=SC1091
 . /etc/os-release
 [ "$ID:$VERSION_ID:$(dpkg --print-architecture)" = debian:13:amd64 ]
@@ -163,7 +167,11 @@ PY
     snapshot source-restored
     assert_values source-before source-restored
     snapshot target-before
-    bash install.sh --source-dir /root/dvt-bundle --no-launch
+    if [ "$public_check" = public-release ]; then
+      install_public_target "$evidence"
+    else
+      bash install.sh --source-dir /root/dvt-bundle --no-launch
+    fi
     # 未经新确认的 apply 必须拒绝，旧确认不能跨版本、跨 boot 继承。
     if env ENABLE_SWAP=1 SWAP_MB=1024 dvt apply --port 500 --takeover-sysctl "$source" --accept-sysctl-plan "$(cat "$evidence/source-plan.sha256")"; then exit 1; fi
     test ! -e "$state"

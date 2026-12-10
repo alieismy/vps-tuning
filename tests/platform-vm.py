@@ -34,7 +34,7 @@ def parse_arguments(argv=None):
     parser.add_argument('--frozen-stable020-exit-source', action='store_true',
                         help='verify only frozen 0.2.0 Debian 13 amd64 adaptive/no-swap exit and fresh apply')
     parser.add_argument('--verify-public-release', action='store_true',
-                        help='also verify the checkout-pinned public installer and read-only update in the migration guest')
+                        help='verify the checkout-pinned public installer in a supported source guest')
     parser.add_argument('--sysctl-takeover', action='store_true',
                         help='verify takeover on Debian 13 amd64 legacy with 1024 MiB swap or arm64 adaptive without swap')
     args = parser.parse_args(argv)
@@ -43,16 +43,16 @@ def parse_arguments(argv=None):
             parser.error('sysctl takeover cannot be combined with a migration or public-release mode')
         if (args.platform, args.arch, args.resource_profile) not in TAKEOVER_PROFILES:
             parser.error('sysctl takeover requires Debian 13 amd64 legacy or arm64 adaptive')
-    if args.verify_public_release and not args.migration_source:
-        parser.error('public release verification requires a migration source')
+    if args.verify_public_release and not (args.migration_source or args.ubuntu_release_upgrade_source or args.takeover_release_upgrade_source):
+        parser.error('public release verification requires a supported source mode')
     if args.migration_source:
         if args.platform not in ('debian12', 'debian13') or args.arch != 'amd64':
             parser.error('migration fixture requires Debian amd64')
         if args.resource_profile == 'adaptive' and (args.platform != 'debian13' or args.migration_source not in ('0.2.0-rc.4', '0.3.0')):
             parser.error('adaptive no-swap migration fixture requires Debian 13 rc.4 or 0.3.0')
     if args.ubuntu_release_upgrade_source:
-        if args.migration_source or args.takeover_release_upgrade_source or args.verify_public_release:
-            parser.error('Ubuntu restore/fresh-apply is separate from checkpoint migration and public-release verification')
+        if args.migration_source or args.takeover_release_upgrade_source:
+            parser.error('Ubuntu restore/fresh-apply is separate from checkpoint migration')
         if args.platform not in ('ubuntu2404', 'ubuntu2604') or args.resource_profile != 'adaptive':
             parser.error('Ubuntu restore/fresh-apply requires an Ubuntu adaptive profile')
     if args.frozen_stable020_exit_source:
@@ -61,7 +61,7 @@ def parse_arguments(argv=None):
         if (args.platform, args.arch, args.resource_profile) != ('debian13', 'amd64', 'adaptive'):
             parser.error('frozen 0.2.0 exit/fresh-apply requires Debian 13 amd64 adaptive')
     if args.takeover_release_upgrade_source:
-        if args.migration_source or args.ubuntu_release_upgrade_source or args.frozen_stable020_exit_source or args.verify_public_release or args.sysctl_takeover:
+        if args.migration_source or args.ubuntu_release_upgrade_source or args.frozen_stable020_exit_source or args.sysctl_takeover:
             parser.error('takeover restore/fresh-apply cannot be combined with another source mode')
         if (args.platform, args.arch, args.resource_profile) != ('debian13', 'amd64', 'legacy'):
             parser.error('takeover restore/fresh-apply requires Debian 13 amd64 legacy')
@@ -82,8 +82,8 @@ def guest_phase_command(args, phase):
         command += ' ' + ' '.join((args.platform, args.arch, args.resource_profile))
     elif args.migration_source:
         command += ' ' + args.resource_profile
-        if args.verify_public_release:
-            command += ' public-release'
+    if args.verify_public_release:
+        command += ' public-release'
     return command
 
 
@@ -333,7 +333,7 @@ touch /root/dvt-cloud-ready''']]
         run(['tar', '-cf', str(bundle), 'install.sh', 'SHA256SUMS', 'tests/platform-guest.sh',
              'tests/platform-htb-native.py', 'tests/migration-guest.sh',
              'tests/ubuntu-release-upgrade-guest.sh', 'tests/stable020-release-upgrade-guest.sh',
-             'tests/takeover-release-upgrade-guest.sh',
+             'tests/takeover-release-upgrade-guest.sh', 'tests/public-release-install.sh',
              'tests/external-sysctl-guest.sh', *names], cwd=ROOT)
         with bundle.open('rb') as f:
             run(ssh + ['mkdir /root/dvt-bundle && tar --no-same-owner -xf - -C /root/dvt-bundle'], stdin=f)

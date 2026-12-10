@@ -25,7 +25,7 @@ on:
   workflow_dispatch:
     inputs:
       verify_public_release:
-        description: 'Only verify the current checkout release through public downloads and a Debian 13 migration guest'
+        description: 'Only verify public target installation and representative x86 source paths'
         type: boolean
         default: false
       verify_frozen_stable020_exit:
@@ -274,8 +274,36 @@ jobs:
 
   public-release:
     if: ${{ inputs.verify_public_release && !inputs.verify_frozen_stable020_exit }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - platform: debian13
+            source: 0.3.0
+            resource: legacy
+            mode: migration
+          - platform: debian13
+            source: 0.3.1
+            resource: legacy
+            mode: migration
+          - platform: debian13
+            source: 0.3.2-rc.1
+            resource: legacy
+            mode: migration
+          - platform: ubuntu2404
+            source: 0.3.1
+            resource: adaptive
+            mode: ubuntu-release-upgrade
+          - platform: ubuntu2404
+            source: 0.3.2-rc.1
+            resource: adaptive
+            mode: ubuntu-release-upgrade
+          - platform: debian13
+            source: 0.3.2-rc.1
+            resource: legacy
+            mode: takeover-release-upgrade
     runs-on: ubuntu-24.04
-    timeout-minutes: 45
+    timeout-minutes: ${{ matrix.mode == 'migration' && 45 || 60 }}
     steps:
       - uses: actions/checkout@v4
       - name: Install isolated migration runner
@@ -283,11 +311,11 @@ jobs:
           sudo apt-get update -qq
           sudo apt-get install -y qemu-system-x86 qemu-utils cloud-image-utils
           if test -e /dev/kvm; then sudo chmod a+rw /dev/kvm; fi
-      - name: Verify public installer and read-only update in the guest
-        run: python3 tests/platform-vm.py --platform debian13 --arch amd64 --resource-profile legacy --migration-source 0.3.0 --verify-public-release
+      - name: Verify public installer and fixed source contract in the guest
+        run: python3 tests/platform-vm.py --platform '${{ matrix.platform }}' --arch amd64 --resource-profile '${{ matrix.resource }}' '--${{ matrix.mode }}-source' '${{ matrix.source }}' --verify-public-release
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: public-release-debian13-stable030
+          name: public-release-${{ matrix.platform }}-${{ matrix.mode }}-${{ matrix.source }}
           path: .tmp/platform-vm/evidence/
           retention-days: 14

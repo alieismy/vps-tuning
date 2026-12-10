@@ -3,6 +3,10 @@
 set -Eeuo pipefail
 export LC_ALL=C
 cd /root/dvt-bundle
+public_check="${2:-}"
+case "$public_check" in '' | public-release) ;; *) exit 2 ;; esac
+# shellcheck disable=SC1091
+. tests/public-release-install.sh
 
 evidence=/root/dvt-evidence
 state=/var/lib/proxy-vps-tuning/state.json
@@ -143,7 +147,11 @@ case "$1" in
     fi
     # 本次启动的实际原值成为新装恢复基线，不复制旧版本state。
     snapshot target-before
-    bash install.sh --source-dir /root/dvt-bundle --no-launch
+    if [ "$public_check" = public-release ]; then
+      install_public_target "$evidence"
+    else
+      bash install.sh --source-dir /root/dvt-bundle --no-launch
+    fi
     port="$(jq -r '.network.port_speed_mbps' "$evidence/source-state.json")"
     rtt="$(jq -r '.network.target_rtt_ms' "$evidence/source-state.json")"
     buffer="$(jq -r '.network.buffer_max_bytes' "$evidence/source-state.json")"
