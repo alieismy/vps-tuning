@@ -174,7 +174,7 @@ With existing managed state, prepare a separate target entrypoint and choose the
 
 | Source | Path to v0.3.2 and boundaries |
 |---|---|
-| Debian 12/13, same profile, `0.2.0-rc.4`, `0.2.0-rc.5`, `0.3.0-rc.2`, `0.3.0`, `0.3.1-rc.1` or `0.3.1` | Fixed-source checkpoint recovery, retaining configuration intent, 17 original values and two reboot gates |
+| Debian 12/13, same profile, `0.2.0-rc.4`, `0.2.0-rc.5`, `0.3.0-rc.2`, `0.3.0`, `0.3.1-rc.1` or `0.3.1` | The fixed old Release restores the source through the checkpoint, retaining configuration intent, 17 original values and two reboot gates |
 | Debian 12/13, `0.3.2-rc.1` with exactly one null takeover extension | The same checkpoint path; missing/duplicate extensions or unregistered originals stop preparation |
 | Debian 13, `0.3.2-rc.1` with external sysctl takeover | Restore and exit with the fixed RC, reboot and check the baseline, then install 0.3.2 and confirm a new takeover plan |
 | Ubuntu 24.04/26.04, `0.3.0-rc.2`, `0.3.0`, `0.3.1-rc.1`, `0.3.1` or valid `0.3.2-rc.1` without takeover | Restore and exit with the fixed old version, reboot, then install fresh |

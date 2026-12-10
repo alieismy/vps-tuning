@@ -174,7 +174,7 @@ env REQUIRE_PROXY_SERVICE=1 PROXY_SERVICE_UNITS='x-ui.service' dvt verify
 
 | 来源 | 进入 v0.3.2 的路径与边界 |
 |---|---|
-| Debian 12/13，同 profile 的 `0.2.0-rc.4`、`0.2.0-rc.5`、`0.3.0-rc.2`、`0.3.0`、`0.3.1-rc.1`、`0.3.1` | 固定旧版 checkpoint 恢复，保留配置意图、17 项原值和两次重启门禁 |
+| Debian 12/13，同 profile 的 `0.2.0-rc.4`、`0.2.0-rc.5`、`0.3.0-rc.2`、`0.3.0`、`0.3.1-rc.1`、`0.3.1` | 旧版固定 Release 通过 checkpoint 恢复来源状态，保留配置意图、17 项原值和两次重启门禁 |
 | Debian 12/13，`0.3.2-rc.1` 且接管扩展唯一为 null | 同一 checkpoint；扩展缺失、重复或存在未登记原件时停止 |
 | Debian 13，已经接管外部 sysctl 的 `0.3.2-rc.1` | 固定 RC 恢复退出、重启核对基线，再新装 0.3.2 并重新确认接管 |
 | Ubuntu 24.04/26.04 的 `0.3.0-rc.2`、`0.3.0`、`0.3.1-rc.1`、`0.3.1` 或合法无接管 `0.3.2-rc.1` | 固定旧版恢复退出、重启后新装；不走 Debian checkpoint |
