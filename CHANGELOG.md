@@ -1,5 +1,12 @@
 # Changelog
 
+## [v0.3.2] - 2026-12-10
+
+- 基于 v0.3.2-rc.1 的有限外部 sysctl 接管与恢复修复，首次 apply 的接管仅开放 Debian 13，保持 17 项受管键和 schema 4。
+- 增加 0.3.1 与无接管 0.3.2-rc.1 的 Debian checkpoint 来源。已接管 RC 使用固定旧版退出、重启后重新预检确认；Ubuntu 继续退出后新装。
+- 准确候选的工程与 28 项隔离场景通过。选定 Debian 13/x86_64 主机完成 0.3.1 升级、两次重启、严格验证、7 次/30 分钟采样，用户确认客户端及全窗口使用正常。ARM 软件模拟冷启动迟滞保留为已知限制，专项排查暂停。
+- 双语固定安装与迁移入口同步至 0.3.2。发布后 27 项资产及公开安装、迁移的实际结果见[公开回验记录](https://github.com/alieismy/vps-tuning/blob/master/docs/validation.md#stable-032-public-release)。
+
 ## [v0.3.1] - 2026-12-02
 
 - 基于 v0.3.1-rc.1 的恢复、swap/fstab、初始状态、迁移和采集修复，保持 BBR + fq、17 项 sysctl、资源策略及 schema 4。

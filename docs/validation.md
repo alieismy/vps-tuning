@@ -1,6 +1,24 @@
 # 验证说明
 
-当前正式版 `v0.3.1` 的准确工程、代表主机灰度与公开发布证据见下方记录。[v0.3.1-rc.1](releases/v0.3.1-rc.1.md#验证状态) 和 [v0.3.0](#stable-030-public-release) 的历史证据继续绑定各自版本，不互相替代。
+既往正式版 [v0.3.1](#stable-031-public-release) 和 [v0.3.0](#stable-030-public-release) 的结果保留在各自版本的记录中。
+
+<a id="stable-032-public-release"></a>
+## v0.3.2 正式发布与公开路径回验
+
+用户已根据[实机验收](#stable-032-x86-canary)批准发布。公开状态见[固定 Release](https://github.com/alieismy/vps-tuning/releases/tag/v0.3.2)。固定 tag 的公开安装和迁移作业见[按 v0.3.2 筛选的 Actions 记录](https://github.com/alieismy/vps-tuning/actions/workflows/platform-lifecycle.yml?query=branch%3Av0.3.2+event%3Aworkflow_dispatch)。本节的运行回执在发布后补录。
+
+<a id="stable-032-x86-canary"></a>
+## 0.3.2 候选在单台 Debian 13/x86_64 VPS 的迁移（2026-12-10）
+
+本次授权覆盖选定的 AWS 测试主机迁移和两次重启。主机采用 `debian13-adaptive`，由 `0.3.1` 升级至冻结的 `0.3.2`。目标的 27 项制品见[冻结摘要](releases/v0.3.2.md)。本次输入为 1000 Mbps、RTT 200 ms、自动缓冲、禁用项目 swap、严格检查 `x-ui.service`，未执行外部 sysctl 接管。
+
+| 阶段（新加坡时间） | 实际结果 |
+|---|---|
+| 11:29 恢复准备 | 原版严格 verify 通过。线上 SQLite 备份通过完整性检查；归档含 3X-UI 数据库、生成配置、服务定义、旧版安装器、调优运行文件、state、队列原件和受管文件等 38 个文件，均已回读并比对 SHA-256。恢复包保存在宿主 root 私有目录，同盘归档未做整机灾备演练。 |
+| 11:29–11:30 旧版退出和第一次重启 | 核对 PREPARED 的来源、目标、profile 摘要和配置意图。固定旧版退出后，17 项运行值恢复、5 个旧受管路径退出。第一次重启后核对新 boot ID、SSH、x-ui 和 17 项原值，再运行目标预检与 apply。 |
+| 11:30–11:31 第二次重启和技术验收 | 新版达到 VERIFIED 后第二次重启，两个重启前后的三个 boot ID 互异。固定迁移器严格 verify 通过，checkpoint 到达 COMPLETE，活动登记已释放。全局入口切到 `controller=0.3.2 release=v0.3.2`，25 项安装文件摘要匹配，切换前后 state 摘要相同。全局目录中的 profile 严格 verify 退出 0，SSH、x-ui、fq 服务正常，Xray 存在监听。 |
+| 重启后业务回执 | 用户在指定节点确认连接、少量传输、断开重连和面板访问四项均正常。 |
+| 11:32:04–12:02:04 系统观察 | 相隔 5 分钟的 7 次采样全部通过。启动标识、状态文件、17 项内核参数、队列、5 个受管文件及 3X-UI 主进程身份均稳定。SSH、3X-UI 和 fq 服务无异常重启，Xray 进程存在，无内核 OOM 记录。12:02:31 再次严格 verify，退出 0、零警告；升级前恢复包摘要复核通过。用户确认这半小时正常使用，未发现异常。 |
 
 <a id="stable-032-exclusive-waits"></a>
 ## ARM 冷启动独占等待取证（2026-12-09）

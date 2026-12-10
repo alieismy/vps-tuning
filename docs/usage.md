@@ -1,5 +1,7 @@
 # 安装、持久配置与日常操作
 
+当前 `v0.3.2` 的固定安装命令及摘要见[中文版 README](../README.zh-CN.md#安装)，升级和退出步骤见[迁移指南](migration.md#migration-v032)。下文保留 `v0.3.1` 版本专用操作及恢复示例。
+
 本页面向 `v0.3.1`，准确摘要见[正式版说明](releases/v0.3.1.md#固定制品)。使用固定在线入口前核对[当前公开下载回执](https://github.com/alieismy/vps-tuning/blob/master/docs/validation.md#stable-031-public-release)；公开路径在发布后独立回验，不能以本地 bundle 验证代替。`v0.3.0` 的[固定操作快照](https://github.com/alieismy/vps-tuning/blob/docs-v0.3.0.2/docs/usage.md)及[RC1 说明](releases/v0.3.1-rc.1.md)保留各自版本效力。
 
 本页承接 [README](../README.zh-CN.md) 的详细操作；准确 0.3.1 的工程、21 组平台验证及实机结果见[正式版说明](releases/v0.3.1.md#验证状态与放行条件)与[验证记录](validation.md)，公开回执另行维护。独立公共测量见[自动测量指南](automatic-measurement.md)，旧测量接口见[高级测量](advanced-measurement.md)，平台与资源要求见[平台支持](platform-support.md)。

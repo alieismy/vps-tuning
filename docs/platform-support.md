@@ -1,6 +1,6 @@
 # 跨平台持久配置支持
 
-`0.3.2` 正式候选的新增来源边界见[升级契约](stable032-migration-and-canary.md)，准确隔离结果见[候选验证](validation.md#stable-032-candidate)。候选尚未取得宿主业务灰度或正式发布结论；本页既有正式版合同保持其版本效力。
+`v0.3.2` 新增的来源与恢复边界见[升级契约](stable032-migration-and-canary.md)，准确隔离结果见[28 项平台验证](validation.md#stable-032-candidate)。单台 Debian 13/x86_64 的真实迁移与业务验收见[实机记录](validation.md#stable-032-x86-canary)。
 
 日期：2026-12-02。本页支持合同面向 **v0.3.1**，延续 [v0.3.1-rc.1](releases/v0.3.1-rc.1.md) 修复。平台与策略范围保持，新增该 RC 到正式版的来源路径；准确工程、21 组平台和实机结果见[正式版说明](releases/v0.3.1.md)。在线入口的[当前公开回执](https://github.com/alieismy/vps-tuning/blob/master/docs/validation.md#stable-031-public-release)在发布后独立维护。
 
