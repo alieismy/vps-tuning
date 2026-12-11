@@ -5,7 +5,19 @@
 <a id="stable-033-public-release"></a>
 ## v0.3.3 正式发布与公开路径回验
 
-用户已根据[实机验收](#stable-033-x86-canary)批准发布。公开状态见[固定 Release](https://github.com/alieismy/vps-tuning/releases/tag/v0.3.3)。固定 tag 的公开安装和迁移作业见[按 v0.3.3 筛选的 Actions 记录](https://github.com/alieismy/vps-tuning/actions/workflows/platform-lifecycle.yml?query=branch%3Av0.3.3+event%3Aworkflow_dispatch)。本节的运行回执在发布后补录。
+2026-12-11 02:22:51（UTC），[正式 Release](https://github.com/alieismy/vps-tuning/releases/tag/v0.3.3) 已公开并设为 Latest。用户根据[实机验收](#stable-033-x86-canary)批准发布，并决定按冻结候选发布、接受[已知限制](releases/v0.3.3.md#已知限制)。[PR #64](https://github.com/alieismy/vps-tuning/pull/64) 合并提交和固定附注 tag 均指向 `06e486940a2ddd55ef9e7a39ed75698e104f331c`。该提交的文件树与 CI 通过的最终 PR 提交 `c1998c8` 一致，27 项发布文件与准确候选 `8b3a86f` 逐字节相同。[合并提交工程 CI](https://github.com/alieismy/vps-tuning/actions/runs/48697381412) 和 [tag 工程 CI](https://github.com/alieismy/vps-tuning/actions/runs/48697455775) 均成功。
+
+已从固定 Release 的 27 个公开下载 URL 匿名下载，内容与 tag 文件逐字节一致，大小和 GitHub 记录的 SHA-256 均匹配。25 项运行文件均匹配清单，`install.sh` 和 `SHA256SUMS` 均匹配[冻结摘要](releases/v0.3.3.md#固定制品)。发布后远端 29 个 tag 引用与发布前取回的本地引用一致；仓库共 28 个 Release，v0.3.2 的安装器和清单摘要仍与固定来源 pin 相同。本次发布前未保存既有 Release 资产元数据快照，因此不声称逐项前后比对。
+
+同一 tag 的[公开安装及迁移回验](https://github.com/alieismy/vps-tuning/actions/runs/48697696388)首次运行即通过全部 6 个 amd64 客体场景，`dispatch-contract` 成功，其余作业按定向模式跳过。6 份原件共 5359857 字节均已下载并含 `COMPLETED`；27 份客体阶段归档均返回 0 并可完整读取。各场景都记录了与冻结文件一致的公开安装器和清单摘要，以及 `controller=0.3.3 release=v0.3.3`；来源 pin 与 `tests/migration-sources.json` 一致。原件保存在本地 `.tmp/local/stable033-public-20261211/run-48697696388/`。
+
+| 公开目标路径 | 来源 | 核验结果 |
+|---|---|---|
+| Debian 13 checkpoint | 0.3.1、无接管的 0.3.2-rc.1、无接管的 0.3.2 | 3 组均成功并写入完成标记。 |
+| Ubuntu 24.04 退出后新装 | 0.3.2-rc.1、0.3.2 | 2 组均由固定旧版恢复并重启后，从公开资产新装目标；来源与目标的同启动及跨启动恢复检查通过。 |
+| Debian 13 已接管来源退出后重新授权 | 已接管的 0.3.2 | 直接 checkpoint 以“先用固定 0.3.2 恢复退出”拒绝，未执行来源回滚；随后的固定来源退出、重新授权新装和恢复记录通过。 |
+
+合并提交的[例行平台矩阵](https://github.com/alieismy/vps-tuning/actions/runs/48697381439) attempt 1 为 30 个场景成功、1 个失败，3 个限特定触发条件的作业按设计跳过。失败场景为 Ubuntu 26.04/ARM 固定 `0.3.0-rc.2` 来源退出新装：来源 apply 与 verify 通过后，第一次重启的串口显示等待 `/dev/disk/by-label/BOOT` 超时，`boot.mount` 与 `local-fs.target` 依赖失败并进入 emergency，SSH 600 秒内未就绪。该特征与[既有 ARM 冷启动记录](#stable-032-coldboot-followup)一致，成因同样未定位。同一场景在运行代码与测试完全相同的[准确候选矩阵](#stable-033-candidate)中通过。该矩阵不属于本版发布门禁；本记录提交时未重跑，失败原件（含保留的客体磁盘）留在该运行中。以上为隔离客体验证；实机灰度见[单台业务验收](#stable-033-x86-canary)。
 
 <a id="stable-033-x86-canary"></a>
 ## 0.3.3 候选在单台 Debian 13/x86_64 业务主机的迁移（2026-12-10）

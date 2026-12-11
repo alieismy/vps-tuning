@@ -1,7 +1,7 @@
 # 项目阶段备忘
 
 文档性质：资料性状态与延期事项记录
-当前阶段：`v0.3.3` 维护正式版已通过候选验证和业务主机灰度，进入合并与发布；候选与灰度证据见[候选验证](validation.md#stable-033-candidate)和[实机验收](validation.md#stable-033-x86-canary)，发布与公开路径回执见[公开回执](validation.md#stable-033-public-release)。`v0.3.2` 的 tag 指向 `bd5dea701031156041b5eca637e7c193fb30bf2f`，其证据见[v0.3.2 公开回执](validation.md#stable-032-public-release)。
+当前阶段：`v0.3.3` 已合并并正式发布为 Latest，tag 指向 `06e486940a2ddd55ef9e7a39ed75698e104f331c`。候选、灰度及公开路径证据见[候选验证](validation.md#stable-033-candidate)、[实机验收](validation.md#stable-033-x86-canary)和[公开回执](validation.md#stable-033-public-release)，已知限制见[发布说明](releases/v0.3.3.md#已知限制)。`v0.3.2` 的 tag 指向 `bd5dea701031156041b5eca637e7c193fb30bf2f`，其证据见[v0.3.2 公开回执](validation.md#stable-032-public-release)。
 更新日期：2026-12-10（UTC）
 
 历史正式版 [v0.3.1](releases/v0.3.1.md)、[v0.3.1-rc.1](releases/v0.3.1-rc.1.md) 和独立文档版 `docs-v0.3.0.2` 保留各自版本的回执。
@@ -11,6 +11,24 @@
 本文件是 `AGENTS.md` 指定的唯一项目阶段备忘入口，用于记录每轮对话工作的闭环状态，以及当前阶段不主动展开的后续候选事项。它不构成需求批准、生产变更授权、发布授权或下一阶段启动决定；控制规则以 [项目级 AGENTS.md](../AGENTS.md) 为准，具体验证事实以 [验证矩阵](validation.md) 和对应发布说明为准。
 
 阅读说明：各轮记录按新到旧排列，同日记录也按此顺序接续；“尚未迁移”“待验收”“未提交”等表述描述该轮结束时的状态。当前状态以顶部阶段说明及最新相关记录为准，后继完成记录补充历史结果，不改写原始执行证据。
+
+## v0.3.3 合并、正式发布与公开回验（2026-12-11 UTC）
+
+按上一记录的用户决定（发布冻结候选、接受已知限制）完成发布：
+- 合并与 tag：[PR #64](https://github.com/alieismy/vps-tuning/pull/64) 以合并提交 `06e486940a2ddd55ef9e7a39ed75698e104f331c` 并入 master，其文件树与 CI 通过的 `c1998c8` 相同；附注 tag `v0.3.3` 指向该提交。
+- Release：[正式 Release](https://github.com/alieismy/vps-tuning/releases/tag/v0.3.3) 于 02:22:51 公开并设为 Latest，含 27 项资产。正文取自发布说明，相对链接固定到 tag，动态回执链接保留 master。
+- 证据：匿名下载、GitHub 摘要、tag 引用、v0.3.2 pin、工程 CI、公开路径回验和例行矩阵，见[公开回执](validation.md#stable-033-public-release)。合并提交与 tag 的工程 CI 均成功。公开路径回验 6/6 首次通过。合并提交的例行矩阵为 30/31：唯一失败是 Ubuntu 26.04/ARM 重启后等待 BOOT 设备超时进入 emergency，与既有 ARM 冷启动记录同一特征；同一场景在候选矩阵中通过，本轮未重跑。
+- CodeRabbit 的评审线程未回复，也未标记解决；处置写在 PR 描述中。
+- 两台 VPS 上的测试、灰度和备份材料按用户要求保留，未清理。
+
+未完成门禁：无。v0.3.3 的发布后公开回验已通过；例行矩阵的 ARM 失败不属于本版门禁，归入既有 ARM 延期项。
+
+新增和变化的延期事项：
+- 无新增。
+- 变化：ARM 冷启动延期项在合并提交的例行矩阵中复现一次（见[公开回执](validation.md#stable-033-public-release)），仍按用户决定暂停专项调查。是否重跑该作业待用户决定。
+- 上一记录登记的 sysctl 回滚归属和安装器暂存清理两项，待下一次改变运行代码的版本决策纳入；其余延期项不变。
+
+当前阶段成熟度：v0.3.3 已正式发布为 Latest，公开安装与迁移路径回验通过，进入发布后维护；改变运行代码的工作须先形成新的版本决策。
 
 ## v0.3.3 版本决策、候选验证与业务灰度（2026-12-10）
 
