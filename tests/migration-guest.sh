@@ -97,7 +97,7 @@ case "$1" in
       jq -e '.swap.created_by_script==true and .swap.size_mib==1024' "$state" >/dev/null
     fi
     dvt verify
-    if [ "$source_version" = 0.3.2-rc.1 ]; then
+    if [ "$source_version" = 0.3.2-rc.1 ] || [ "$source_version" = 0.3.2 ]; then
       jq -e 'has("external_sysctl_takeover") and .external_sysctl_takeover==null' "$state" >/dev/null
     fi
     cp "$state" "$evidence/source-state.json"

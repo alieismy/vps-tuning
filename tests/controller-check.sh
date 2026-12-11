@@ -528,6 +528,33 @@ run_profile diagnose
 [ "$(<"$capture")" = 'unset|diagnose' ] || fail 'diagnose dispatch unexpectedly injected a port'
 run_profile benchmark
 [ "$(<"$capture")" = 'unset|benchmark' ] || fail 'benchmark dispatch unexpectedly injected a port'
+bypass_runner="$test_root/bypass-runner.sh"
+cat >"$bypass_runner" <<'EOF_BYPASS'
+#!/usr/bin/env bash
+printf '%s|%s\n' "${DVT_TRAFFIC_BUDGET_BYPASS:-unset}" "$1" >"$CAPTURE_FILE"
+EOF_BYPASS
+chmod 0700 "$bypass_runner"
+(
+  PROFILE_PATH="$bypass_runner"
+  export DVT_TRAFFIC_BUDGET_BYPASS=1
+  run_profile benchmark
+)
+[ "$(<"$capture")" = 'unset|benchmark' ] || fail 'benchmark dispatch inherited a caller budget bypass'
+migration_runner="$test_root/migration-runner.sh"
+cat >"$migration_runner" <<'EOF_MIGRATION'
+#!/usr/bin/env bash
+printf '%s|%s|%s|%s\n' "${DVT_STATE_FILE:-unset}" "${DVT_MIGRATION_ROOT:-unset}" \
+  "${DVT_BOOT_ID_FILE:-unset}" "$*" >"$CAPTURE_FILE"
+EOF_MIGRATION
+chmod 0700 "$migration_runner"
+(
+  MIGRATION_PATH="$migration_runner"
+  ACTION_ARGS=(status --checkpoint /fixture)
+  export DVT_STATE_FILE=/fixture/state DVT_MIGRATION_ROOT=/fixture/root DVT_BOOT_ID_FILE=/fixture/boot
+  run_migrate
+)
+[ "$(<"$capture")" = 'unset|unset|unset|status --checkpoint /fixture' ] ||
+  fail 'migrate dispatch inherited fixture relocation variables'
 
 RUNNER_EXIT=37
 export RUNNER_EXIT

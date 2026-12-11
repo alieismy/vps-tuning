@@ -1,6 +1,6 @@
 # 安装、持久配置与日常操作
 
-当前 `v0.3.2` 的固定安装命令及摘要见[中文版 README](../README.zh-CN.md#安装)，升级和退出步骤见[迁移指南](migration.md#migration-v032)。准确 0.3.2 的完整离线下载、布局恢复及安装见[本页专节](#offline-v032)。其余下文保留 `v0.3.1` 版本专用操作及恢复示例。
+当前 `v0.3.3` 的固定安装命令及摘要见[中文版 README](../README.zh-CN.md#安装)，升级和退出步骤见[迁移指南](migration.md#migration-v033)。准确 0.3.3 的完整离线下载、布局恢复及安装见[本页专节](#offline-v033)；[v0.3.2 专节](#offline-v032)保留该版本的摘要与命令。其余下文保留 `v0.3.1` 版本专用操作及恢复示例。
 
 本页面向 `v0.3.1`，准确摘要见[正式版说明](releases/v0.3.1.md#固定制品)。使用固定在线入口前核对[当前公开下载回执](https://github.com/alieismy/vps-tuning/blob/master/docs/validation.md#stable-031-public-release)；公开路径在发布后独立回验，不能以本地 bundle 验证代替。`v0.3.0` 的[固定操作快照](https://github.com/alieismy/vps-tuning/blob/docs-v0.3.0.2/docs/usage.md)及[RC1 说明](releases/v0.3.1-rc.1.md)保留各自版本效力。
 
@@ -430,6 +430,106 @@ env PORT_SPEED_MBPS=1000 \
 ## 手动获取与离线运行
 
 以下方法适用于离线、审计或安装入口不可用时的恢复。必须先验证 manifest 的可信固定摘要，不能只依赖与脚本同时下载但未固定的校验文件；当前候选值见[正式版说明](releases/v0.3.1.md#固定制品)。不同版本不得放在同一目录。
+
+<a id="offline-v033"></a>
+
+### v0.3.3 完整离线 bundle
+
+先查看[公开回验状态](https://github.com/alieismy/vps-tuning/blob/master/docs/validation.md#stable-033-public-release)中的实际进度及待完成项。以下从固定 `v0.3.3` Release 获取 27 项上传资产，在准备机新建独立目录，先验证可信清单及安装器摘要，再恢复离线安装器需要的目录结构。下载失败或摘要不符即停止。
+
+在可联网的 Linux/Bash 准备机选择一个可写父目录，执行以下命令。`dvt-0.3.3-offline` 应尚不存在；完成后保留该目录用于传输和恢复。
+
+```bash
+(
+  set -Eeuo pipefail
+  test ! -e dvt-0.3.3-offline
+  test ! -L dvt-0.3.3-offline
+  mkdir -m 0700 -- dvt-0.3.3-offline
+  cd -- dvt-0.3.3-offline
+  dvt_asset_base='https://github.com/alieismy/vps-tuning/releases/download/v0.3.3'
+  curl --fail --show-error --silent --location \
+    --proto '=https' --proto-redir '=https' \
+    --connect-timeout 15 --max-time 120 --max-redirs 5 --remove-on-error \
+    --output SHA256SUMS "$dvt_asset_base/SHA256SUMS"
+  printf '%s  %s\n' \
+    '70b9b1433a3fcc508aa9b2b03d570b2dd29087f5415e0ab14f5809f4ca474381' \
+    SHA256SUMS | sha256sum -c -
+  curl --fail --show-error --silent --location \
+    --proto '=https' --proto-redir '=https' \
+    --connect-timeout 15 --max-time 120 --max-redirs 5 --remove-on-error \
+    --output install.sh "$dvt_asset_base/install.sh"
+  printf '%s  %s\n' \
+    'd71ef0c9dd8db0b3448020640121436954bc8ca923f4cdf146c079d8affd2db1' \
+    install.sh | sha256sum -c -
+  while read -r dvt_digest dvt_asset
+  do
+    dvt_asset_name="${dvt_asset##*/}"
+    curl --fail --show-error --silent --location \
+      --proto '=https' --proto-redir '=https' \
+      --connect-timeout 15 --max-time 120 --max-redirs 5 --remove-on-error \
+      --output "$dvt_asset_name" "$dvt_asset_base/$dvt_asset_name"
+  done < SHA256SUMS
+  mkdir -p -- experiments/htb-aggregate
+  for dvt_asset in \
+    experiment-plan.sh \
+    htb-aggregate-experiment.sh \
+    rate-sweep-plan.sh \
+    rate-sweep-run.sh \
+    rate-sweep-analyze.sh
+  do
+    cp -- "$dvt_asset" "experiments/htb-aggregate/$dvt_asset"
+  done
+  sha256sum -c SHA256SUMS
+)
+```
+
+Release 上传资产采用平铺文件名，清单中的五项实验脚本采用 `experiments/htb-aggregate/` 路径。上面复制步骤保留平铺原件，并补齐离线目录。若已通过 Release 页面或其他下载工具得到完整的 27 项平铺资产，先执行同样的两个固定摘要检查，再从 `mkdir -p` 开始恢复五项路径并执行全量校验。若已有按清单组织的完整目录，验证两个固定摘要后直接执行全量校验。
+
+把整个 `dvt-0.3.3-offline` 目录按原结构传到目标 VPS 的 `/root/dvt-0.3.3-offline`。在目标 root Bash 会话中重新校验，之后再选择安装方式。
+
+```bash
+(
+  set -Eeuo pipefail
+cd /root/dvt-0.3.3-offline
+printf '%s  %s\n' \
+  '70b9b1433a3fcc508aa9b2b03d570b2dd29087f5415e0ab14f5809f4ca474381' \
+  SHA256SUMS | sha256sum -c -
+printf '%s  %s\n' \
+  'd71ef0c9dd8db0b3448020640121436954bc8ca923f4cdf146c079d8affd2db1' \
+  install.sh | sha256sum -c -
+sha256sum -c SHA256SUMS
+)
+```
+
+以上三项检查全部成功后，无旧受管状态的新装主机可执行：
+
+```bash
+(
+  set -Eeuo pipefail
+  test "$(id -u)" -eq 0
+  test ! -e /var/lib/proxy-vps-tuning/state.json
+  test ! -L /var/lib/proxy-vps-tuning/state.json
+  bash /root/dvt-0.3.3-offline/install.sh \
+    --source-dir /root/dvt-0.3.3-offline --no-launch
+  test "$(dvt --version)" = 'controller=0.3.3 release=v0.3.3'
+)
+```
+
+已有受管状态时，先按[迁移指南](migration.md#migration-v033)核对来源和恢复条件。仅准备独立目标入口时使用下列安装命令，再按实际来源执行 checkpoint 或固定旧版退出后新装。安装入口后仍需完成对应迁移及验证。
+
+```bash
+(
+  set -Eeuo pipefail
+  test "$(id -u)" -eq 0
+  test ! -e /root/dvt-target-0.3.3
+  test ! -L /root/dvt-target-0.3.3
+  bash /root/dvt-0.3.3-offline/install.sh \
+    --source-dir /root/dvt-0.3.3-offline --prefix /root/dvt-target-0.3.3 --no-launch
+  test "$(/root/dvt-target-0.3.3/bin/dvt --version)" = 'controller=0.3.3 release=v0.3.3'
+)
+```
+
+离线目录也用于目标 `rollback` 的准确文件恢复入口，须与原 state、checkpoint 及业务备份一同保留。下载的可执行文件和原件分别由对应版本负责，完整目录不等于已经完成迁移或主机恢复。
 
 <a id="offline-v032"></a>
 

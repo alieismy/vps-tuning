@@ -147,7 +147,7 @@ stat -c '%u:%g:%a:%h:%F' "$vendor" >"$evidence/vendor.metadata"
 sha256sum SHA256SUMS >"$evidence/manifest.sha256"
 cat /proc/sys/kernel/random/boot_id >"$evidence/boot-before"
 bash install.sh --source-dir /root/dvt-bundle --no-launch >"$evidence/install.log" 2>&1
-[ "$(dvt --version)" = 'controller=0.3.2 release=v0.3.2' ]
+[ "$(dvt --version)" = 'controller=0.3.3 release=v0.3.3' ]
 cmp debian13-1c1g-vps-tuning.sh /usr/local/lib/debian-vps-tuning/current/debian13-1c1g-vps-tuning.sh
 sysctl -q -w kernel.panic=0 net.ipv6.conf.all.accept_ra=1 net.ipv6.conf.default.accept_ra=1 net.ipv6.conf.all.autoconf=0
 snapshot before

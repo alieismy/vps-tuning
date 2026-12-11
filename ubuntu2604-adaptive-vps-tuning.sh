@@ -7,7 +7,7 @@ IFS=$'\n\t'
 PATH='/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin'
 export PATH
 
-SCRIPT_VERSION='0.3.2'
+SCRIPT_VERSION='0.3.3'
 STATE_SCHEMA_VERSION=4
 LEGACY_STATE_SCHEMA_VERSION=3
 NAMESPACE='proxy-vps'
@@ -353,7 +353,7 @@ import stat
 import subprocess
 import sys
 
-VERSION = "0.3.2"
+VERSION = "0.3.3"
 ALLOWED = {"net.core.default_qdisc": "fq",
            "net.ipv4.tcp_congestion_control": "bbr", "vm.swappiness": "20"}
 KEYS = tuple(ALLOWED) + (
@@ -1033,7 +1033,7 @@ state_file_path_is_valid() {
       (if .schema_version == $schema then
         (.script_version == $version or
           ($update_preflight == 1 and
-            (.script_version | test("^(0\\.1\\.0-rc\\.([1-9]|1[0-9])|0\\.2\\.0-rc\\.[23456]|0\\.3\\.0-rc\\.2|0\\.3\\.0|0\\.3\\.1-rc\\.1|0\\.3\\.1|0\\.3\\.2-rc\\.1)$")))) and
+            (.script_version | test("^(0\\.1\\.0-rc\\.([1-9]|1[0-9])|0\\.2\\.0-rc\\.[23456]|0\\.3\\.0-rc\\.2|0\\.3\\.0|0\\.3\\.1-rc\\.1|0\\.3\\.1|0\\.3\\.2-rc\\.1|0\\.3\\.2)$")))) and
         (.provider_sysctl_transfer | type == "object") and
         (.provider_sysctl_transfer.required | type == "boolean") and
         (.provider_sysctl_transfer.source_path == $provider_file) and
@@ -1073,10 +1073,10 @@ state_file_path_is_valid() {
   ' "$candidate" 2>/dev/null)" || return 1
   [ "$result" = 'true' ] || return 1
   saved_version="$(jq -r '.script_version' "$candidate")" || return 1
-  if [ "$saved_version" = "$SCRIPT_VERSION" ] || [ "$saved_version" = '0.3.2-rc.1' ]; then
+  if [ "$saved_version" = "$SCRIPT_VERSION" ] || [ "$saved_version" = '0.3.2-rc.1' ] || [ "$saved_version" = '0.3.2' ]; then
     jq -e 'has("external_sysctl_takeover")' "$candidate" >/dev/null || return 1
     if jq -e '.external_sysctl_takeover != null' "$candidate" >/dev/null; then
-      # RC 接管责任由固定 RC 恢复；目标预检不把它解释为自己的状态。
+      # 旧版本的接管责任由其固定 Release 恢复；目标预检不把它解释为自己的状态。
       [ "$saved_version" = "$SCRIPT_VERSION" ] || return 1
       external_sysctl_python validate "$candidate" "$STATE_DIR" || return 1
     else
@@ -1245,8 +1245,28 @@ ubuntu2404_qdisc_baseline_is_valid() {
   grep -Eq '^[[:space:]]*-net\.core\.default_qdisc[[:space:]]*=[[:space:]]*fq_codel[[:space:]]*$' "$file"
 }
 
+# 预检冲突和回滚归属共用同一识别口径：忽略失败前缀 '-'、接受斜杠路径写法和 glob 声明。
+sysctl_declaration_count() {
+  local key="$1" file="$2" declaration token normalized count=0
+  while IFS= read -r declaration || [ -n "$declaration" ]; do
+    [[ "$declaration" = *'='* ]] || continue
+    token="${declaration%%=*}"
+    token="${token#"${token%%[![:space:]]*}"}"
+    token="${token%%[[:space:]]*}"
+    case "$token" in '' | \#* | \;*) continue ;; esac
+    normalized="${token#-}"
+    while [[ "$normalized" = /* ]]; do normalized="${normalized#/}"; done
+    normalized="${normalized//\//.}"
+    while [[ "$normalized" = *..* ]]; do normalized="${normalized//../.}"; done
+    # RHS 保持 glob 模式，识别会命中受管键的括号、星号和问号声明。
+    # shellcheck disable=SC2053
+    if [[ "$key" = $normalized ]]; then count=$((count + 1)); fi
+  done <"$file"
+  printf '%s\n' "$count"
+}
+
 report_sysctl_conflicts() {
-  local key file found=0 escaped canonical managed_canonical provider_file expected count declaration token normalized
+  local key file found=0 escaped canonical managed_canonical provider_file expected count
   local -a files=()
   declare -A seen=()
 
@@ -1267,21 +1287,7 @@ report_sysctl_conflicts() {
     seen["$canonical"]=1
     for key in "${PROFILE_SYSCTL_KEYS[@]}"; do
       escaped="${key//./\\.}"
-      count=0
-      while IFS= read -r declaration || [ -n "$declaration" ]; do
-        [[ "$declaration" = *'='* ]] || continue
-        token="${declaration%%=*}"
-        token="${token#"${token%%[![:space:]]*}"}"
-        token="${token%%[[:space:]]*}"
-        case "$token" in '' | \#* | \;*) continue ;; esac
-        normalized="${token#-}"
-        while [[ "$normalized" = /* ]]; do normalized="${normalized#/}"; done
-        normalized="${normalized//\//.}"
-        while [[ "$normalized" = *..* ]]; do normalized="${normalized//../.}"; done
-        # RHS 保持 glob 模式，识别会命中受管键的括号、星号和问号声明。
-        # shellcheck disable=SC2053
-        if [[ "$key" = $normalized ]]; then count=$((count + 1)); fi
-      done <"$file"
+      count="$(sysctl_declaration_count "$key" "$file")"
       if [ "$count" -gt 0 ]; then
         if [ "${TARGET_OS_ID:-}:${TARGET_OS_VERSION:-}" = ubuntu:24.04 ] &&
           [ "$key" = net.core.default_qdisc ] && [ "$count" -eq 1 ] &&
@@ -3186,13 +3192,12 @@ cleanup_uninitialized_owned_swap() {
 }
 
 sysctl_defined_elsewhere() {
-  local key="$1" file escaped
-  escaped="${key//./\\.}"
+  local key="$1" file
   shopt -s nullglob
   for file in /etc/sysctl.conf /etc/sysctl.d/*.conf /run/sysctl.d/*.conf /usr/local/lib/sysctl.d/*.conf /usr/lib/sysctl.d/*.conf; do
     [ "$file" = "$SYSCTL_FILE" ] && continue
     [ -f "$file" ] || continue
-    if grep -Eq "^[[:space:]]*${escaped}[[:space:]]*=" "$file"; then shopt -u nullglob; return 0; fi
+    if [ "$(sysctl_declaration_count "$key" "$file")" -gt 0 ]; then shopt -u nullglob; return 0; fi
   done
   shopt -u nullglob
   return 1

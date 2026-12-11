@@ -415,7 +415,11 @@ class MeasurementRun:
                                               stdout=log, stderr=subprocess.STDOUT, start_new_session=True,
                                               env={**os.environ, "DVT_TRAFFIC_LEDGER": self.args.ledger,
                                                    "DVT_MEASURE_RESERVATION": reservation})
-                code = self.active.wait(timeout=timeout + 8)
+                try:
+                    code = self.active.wait(timeout=timeout + 8)
+                except subprocess.TimeoutExpired as exc:
+                    # runtime 自带阶段超时；后备超时按本次采集失败处理，下方统一回收子进程并结算预留。
+                    raise MeasurementError("采集超过后备时限，见本次 attempt 日志") from exc
                 self.active = None
             require(code == 0, "采集失败，见本次 attempt 日志")
             row = self.collect_row(directory, role, rate, endpoint, route)

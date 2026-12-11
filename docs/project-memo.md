@@ -1,8 +1,8 @@
 # 项目阶段备忘
 
 文档性质：资料性状态与延期事项记录
-当前阶段：`v0.3.2` 已合并并正式发布为 Latest，tag 指向 `bd5dea701031156041b5eca637e7c193fb30bf2f`。灰度、工程检查、27 项资产及公开路径各自的证据见[实机验收](validation.md#stable-032-x86-canary)和[公开回执](validation.md#stable-032-public-release)。
-更新日期：2026-12-10（Asia/Singapore）
+当前阶段：`v0.3.3` 维护正式版已通过候选验证和业务主机灰度，进入合并与发布；候选与灰度证据见[候选验证](validation.md#stable-033-candidate)和[实机验收](validation.md#stable-033-x86-canary)，发布与公开路径回执见[公开回执](validation.md#stable-033-public-release)。`v0.3.2` 的 tag 指向 `bd5dea701031156041b5eca637e7c193fb30bf2f`，其证据见[v0.3.2 公开回执](validation.md#stable-032-public-release)。
+更新日期：2026-12-10（UTC）
 
 历史正式版 [v0.3.1](releases/v0.3.1.md)、[v0.3.1-rc.1](releases/v0.3.1-rc.1.md) 和独立文档版 `docs-v0.3.0.2` 保留各自版本的回执。
 
@@ -12,15 +12,103 @@
 
 阅读说明：各轮记录按新到旧排列，同日记录也按此顺序接续；“尚未迁移”“待验收”“未提交”等表述描述该轮结束时的状态。当前状态以顶部阶段说明及最新相关记录为准，后继完成记录补充历史结果，不改写原始执行证据。
 
+## v0.3.3 版本决策、候选验证与业务灰度（2026-12-10）
+
+用户决定以正式版 `v0.3.3` 直接发布上一轮评审修复（不经 RC），授权提交、合并、tag 与 Release，并选择“测试 VPS 实机路径 + 业务主机灰度”作为实机门禁；业务主机按用户要求在 CI 全部通过后开始。用户要求修改 `AGENTS.md` 范围句，并保留新旧 VPS 上的测试与验证内容。
+- 提交（分支 `claude/v0.3.3-release`，[PR #64](https://github.com/alieismy/vps-tuning/pull/64)）：
+  - `466fcac`：评审修复及其测试（内容即上一轮工作区修复）。
+  - `8b3a86f`：版本准备。0.3.3 版本常量，重新生成 profile、`SHA256SUMS` 和安装器固定摘要；`0.3.2` 仅在接管字段唯一为 null 且无未登记原件时作为 Debian checkpoint 来源，已接管来源由固定 `v0.3.2` 退出；更新预检只读接受 0.3.2；新增 0.3.2 固定来源 pin（已与公开资产及本地 tag 对象核对）；平台矩阵新增三条 0.3.2 来源场景，共 31 项。
+  - 文档提交：发布说明、CHANGELOG、双语 README、迁移与离线指南、平台支持、验证记录、`AGENTS.md` 和本备忘。
+- 测试改动：更新预检的 0.3.2 系列边界测试循环两个来源时，上一来源留下的未登记原件会影响下一来源的正例，已在每轮开始时清除。
+- 证据（详见[候选验证](validation.md#stable-033-candidate)和[实机记录](validation.md#stable-033-x86-canary)）：
+  - 本地 static-check 退出 0。工程 CI push/PR 均成功：448 项 unittest，以及 root 专项 182 项、0 跳过。平台矩阵 31/31 场景成功，122 份 guest 归档返回 0。
+  - 测试 VPS（Ubuntu 24.04、7.0 内核）：用 CI 同一客体合同完成公开 0.3.2 安装→退出→新装候选 0.3.3→退出，共 4 次真实重启。最终跨启动断言只有 `tcp_rmem` 上限与基线差 32 字节；两次无 DVT 的对照重启同样出现该变化，判断为内核启动默认值（推断，置信度中），未改断言。
+  - 业务主机（Debian 13）：备份 38 个文件并逐个比对，checkpoint 0.3.2→0.3.3 经两次重启到 COMPLETE。全局入口切换，严格 verify 零警告；用户确认连接、传输、重连和面板四项正常。17:40:42–18:11:03（UTC）7 次采样全部通过，期末严格 verify 零警告，用户确认半小时使用正常。
+- PR 评审：CodeRabbit 对 `9197480` 提出 7 项，逐项核对后全部成立。
+  - 文档 4 项已修正：Ubuntu 退出新装原链接指向 0.3.1 步骤，现明确使用 0.3.3 制品；严格 verify 示例补 `REQUIRE_PROXY_SERVICE=1`；离线目标入口示例补前缀不存在检查；本备忘、README、CHANGELOG 和发布说明不再把测试 VPS 路径写成通过。
+  - sysctl 回滚归属（3 条评论同源）：在测试 VPS 的临时网络命名空间中实测 procps 4.0.4。`net.*_rmem` 不作用于 `tcp_rmem`；排除行 `-net.ipv4.tcp_rmem` 生效；`net.ipv4.tcp_[rw]mem` 两键均生效。bash 计数器把前两种都计为已声明。同名文件替代规则依据该机 procps 手册，屏蔽情形未实测。两台主机只读比较新旧判断，唯一差异是 vendor 文件中的 `-net.core.default_qdisc = fq_codel`，procps 实际应用该行，新判断正确。窄回归属本版引入。
+  - 安装器：本地 bash 5.2.37 复现，普通命令触发 errexit 时，EXIT trap 看不到 `main` 的局部变量。v0.3.2 在所有失败路径都不清理暂存，不是回归。
+  - 业务主机加 `REQUIRE_PROXY_SERVICE=1` 的严格 verify 也零警告，Xray 为 x-ui 主进程的直接子进程。
+- 用户决定：按冻结候选 `8b3a86f` 发布，两项代码问题列入[已知限制](releases/v0.3.3.md#已知限制)；测试 VPS 的 `tcp_rmem` 例外按已知限制接受，断言不变。
+- 未完成门禁：PR 合并、tag、27 项 Release 及公开路径回验在本记录提交时尚未执行，回执在发布后另行补录。
+
+新增和变化的延期事项：
+- 已闭合：版本决策（v0.3.3）；`AGENTS.md` 范围句（改为“用户已批准的版本决策明确的缺陷修复、迁移、恢复、验证和文档工作”）；两台 VPS 的测试内容按用户决定保留，不清理。
+- 新增：Ubuntu 退出新装客体合同只对 26.04 宽免 `tcp_rmem` 启动默认值，未覆盖使用较新内核的 24.04 主机。若 CI 镜像换用此类内核，或需要在这类真实主机上取得完整合同通过，再按内核行为调整宽免条件，同启动依据和其余 16 项检查不变。
+- 新增：回滚的 sysctl 归属判断改为与 procps 一致（按路径分段匹配 glob，处理排除行、同名文件优先级和 /dev/null 屏蔽），或在归属无法确定时失败并保留状态，补对应回归测试。下一次改变运行代码的版本决策纳入。
+- 新增：安装器在普通命令失败时清理暂存目录和临时入口（清理路径不放在 `main` 的局部变量中，或注册 trap 时捕获），补普通命令失败用例。同上纳入。
+- 继续延期：iperf3 进程组残留；temporary-htb 原生检查在 softnet 压力主机上偶发失败（本轮 CI 未复现）；评审未覆盖的 4 个文件及 3 项未核实候选。
+
+当前阶段成熟度：v0.3.3 候选已通过工程 CI、隔离平台矩阵和业务主机技术与业务验收。测试 VPS 路径除 `tcp_rmem` 内核启动默认值外其余检查通过，客体合同未写完成标记，用户按已知限制接受。用户决定按冻结候选发布，处于合并发布前。
+
+## 仓库代码评审与修复（2026-12-10）
+
+调用 `code-review` 技能评审两轮：第一轮只覆盖文档提交 `a5f9f3e`；第二轮以路径为目标覆盖 `tools/` 模板与工具、`install.sh`、`debian-vps-tuning.sh`、`dvt-*` 脚本和 `dvt_htb_transaction.py`（生成 profile 只审模板）。`tests/`、`experiments/`、`tools/recover_tcp_baseline.py`、`tools/explain_measurement.py`、`tools/calibrate_probe.py` 和 `tcpquality-evidence.sh` 未覆盖。共 15 项发现：5 项重要、10 项低严重度。其中 iperf3 进程组残留经复核降为低严重度，最终为 4 项优先、11 项低严重度。
+
+按用户要求在工作区修复，未提交。用户决定“只修代码，不动版本”。
+- 优先 4 项：
+  - 看护进程不再把 `RECOVERY_REQUIRED` 当终态，拥有者在宽限期内退出时立即接手。
+  - 总控 benchmark 入口清除 `DVT_TRAFFIC_BUDGET_BYPASS`。
+  - `install.sh --source-dir` 同样核对内置固定清单摘要。
+  - `dvt-measure.py` 把后备等待超时作为本次尝试失败，统一回收进程并结算。
+- 低严重度 11 项逐项核对后修 7 项：
+  - 安装器复用路径要求版本目录、清单、各级资产目录和资产均为 root 独占且非符号链接。
+  - 安装器 INT/TERM 退出，并清理暂存目录和临时入口。
+  - 预检冲突与回滚归属共用 `sysctl_declaration_count`。
+  - 账本整数限 15 位，`dvt-htb.sh --budget-mib` 限 1..102400。
+  - `dvt-htb.sh` 失败时清理临时计划。
+  - 总控迁移入口清除 `DVT_STATE_FILE`、`DVT_MIGRATION_ROOT` 和 `DVT_BOOT_ID_FILE`，`dvt-migrate.sh` 保留夹具重定位。
+  - runtime 渲染走与 profile 相同的占位符和换行检查。
+- 未修改 4 项（静态判断，未运行复现）：
+  - `external_sysctl.py` 转移中断：`APPLYING` 状态会拒绝再次 apply，restore 同时接受原件和转移后字节，属于失败关闭且可回滚。
+  - 接管原件遗留：`prepare` 在每次新建的 mktemp 暂存目录中运行，失败时按设计保留证据，重试不受阻。
+  - 端口显示措辞：只影响显示，不影响行为。
+  - iperf3 进程组：只在 runtime 收到 TERM 后 8 秒内未退出时出现，iperf3 自带超时；修复需要跨进程重构，延期。
+- 新增回归测试覆盖：优先 4 项、安装器（固定摘要、属主、暂存清理）、sysctl 识别、账本整数上限和迁移入口。`dvt-htb.sh` 两处未补专门测试；渲染检查只由 `render_profiles --check` 间接覆盖。
+- Linux 检查发现新代码触发 ShellCheck SC2015，已改为显式 `if`。
+- 文档：
+  - `AGENTS.md` 阶段改为 v0.3.2 正式发布后维护，G1–G6 改述为随 `v0.3.0` 闭合的历史门禁。
+  - 本备忘澄清 #35/#36 的安全政策 blob，并为两条分支清理记录补记。
+
+验证在临时副本中进行：重算 `SHA256SUMS` 和 installer 固定摘要，在副本发布说明末尾附加摘要注释（不是发布记录），并放入 7 个固定旧版 tag 供旧消费者测试使用。
+- 本地 Windows：static-check 通过，全量 unittest 448 项 OK；官方 Windows 版 ShellCheck 0.11.0 按 CI 单进程形式检查 49 个目标，rc=0。
+- 用户指定的测试 VPS（Ubuntu 24.04、2 GB，与 CI `runs-on` 一致）：
+  - 按 workflow 逐步运行，每步为带 1300M 内存上限的 systemd 单元，非 root 步骤以普通用户运行。
+  - 以下均通过：static-check（448 OK，skipped=51，含旧消费者测试）、htb-aggregate 静态检查、installer-check、rc18-check、5 个 root 套件（22/24/25/70/41 OK）。
+  - ShellCheck 0.11.0 用官方静态二进制，单进程 49 个目标 rc=0；CI 用的是 docker 镜像。
+  - temporary-htb 原生检查：修改版前两次失败，均因一次 discovery 被标为 `SOFTNET_PRESSURE`（该主机 softnet time_squeeze），在 HTB 前以 NO_USABLE_ENDPOINT 结束。原版 HEAD 在同一主机上出现同等频率的 `SOFTNET_PRESSURE`（4/35 次尝试），单次通过。修改版随后用原版夹具连续 2 次通过。判断为夹具对主机 softnet 压力敏感，不是本轮改动引起（中高置信度）。
+- 先前指定的测试机（Debian 13）：
+  - static-check 首次失败，原因是 runner 以 `nohup … &` 启动，继承了被忽略的 SIGINT。改用 systemd 单元重跑后通过；其余 root 步骤通过。
+  - 未加内存上限的 ShellCheck 耗尽 1 GB 无 swap 主机的内存，主机失去响应并重启，间隔约 21 分钟，发起方未知；加上限重跑时，CI 单进程形式在 400M 处被 cgroup 终止。
+  - 该机实际运行 DVT 0.3.2 及 3X-UI 相关服务，疑为 v0.3.2 灰度主机。重启后服务恢复：x-ui、cloudflared、cf-probe 为 active，BBR + fq 和 `proxy-vps-fq` 生效。随后用户改用上述 Ubuntu 测试 VPS。
+
+未完成门禁：
+- 版本决策未形成。仓库本体仍有 15 项资产与 v0.3.2 `SHA256SUMS` 不符，installer 摘要不在 v0.3.2 发布说明中，仓库自身的 static-check 和 controller-check 在作出版本决策前不会通过。
+- 未提交，未运行 GitHub CI，未做真实迁移或灰度。
+
+新增和变化的延期事项：
+- 本轮修复的版本决策。
+- `AGENTS.md` 范围句“仅纳入首次正式版方案明确的…”仍指向首次正式版，待用户决定。
+- iperf3 进程组残留。
+- temporary-htb 原生检查在 softnet 压力主机上偶发失败；若 CI 出现同类失败，再评估是否调整夹具。
+- 首轮未覆盖的 4 个文件，以及 `measurement_counters`/`measurement_phase` 中 3 项未核实的候选。
+- 两台测试 VPS 上本轮留下的工具、依赖和临时目录，待用户决定是否清理。
+
+当前阶段成熟度：仍为 v0.3.2 正式发布阶段。本轮修复属于本地未提交的候选，已通过本地验证和 Linux 等价验证。
+
 ## Claude 分支合并核查与清理（2026-12-10）
 
-本地与 GitHub 的 master 均为 `0f24663`。四个本地 Claude 分支的完整文件树分别与已进入主线的 [#33](https://github.com/alieismy/vps-tuning/pull/33)、[#34](https://github.com/alieismy/vps-tuning/pull/34)、[#39](https://github.com/alieismy/vps-tuning/pull/39)、[#40](https://github.com/alieismy/vps-tuning/pull/40) 合并结果一致。三个远端 Claude 分支中，备忘分支额外包含 [#35](https://github.com/alieismy/vps-tuning/pull/35)；主线已通过 [#36](https://github.com/alieismy/vps-tuning/pull/36) 补入该改动。两者的安全政策文件完全一致，备忘的差异来自主线后续阶段说明和新增记录。无需再次合并。
+本地与 GitHub 的 master 均为 `0f24663`。四个本地 Claude 分支的完整文件树分别与已进入主线的 [#33](https://github.com/alieismy/vps-tuning/pull/33)、[#34](https://github.com/alieismy/vps-tuning/pull/34)、[#39](https://github.com/alieismy/vps-tuning/pull/39)、[#40](https://github.com/alieismy/vps-tuning/pull/40) 合并结果一致。三个远端 Claude 分支中，备忘分支额外包含 [#35](https://github.com/alieismy/vps-tuning/pull/35)；主线已通过 [#36](https://github.com/alieismy/vps-tuning/pull/36) 补入该改动。#35 合并提交 `f1301ec` 与 #36 合并提交 `fac9a3c` 中的安全政策文件完全一致（同为 blob `231cbcc`；当前主线该文件已由后续提交更新），备忘的差异来自主线后续阶段说明和新增记录。无需再次合并。
 
 经用户确认，已删除本地 4 个、GitHub 3 个以 `claude/` 开头的分支。删除前已在仓库外校验 Git bundle，并核对所有目标分支的提交号；删除后直接查询 GitHub，并检查本地分支和远端跟踪引用，三处匹配数均为零。项目仍处于 v0.3.2 正式发布阶段，无新增延期事项。
+
+补记（同日代码评审轮）：bundle 的文件名和 SHA-256，以及被删分支的提交号，未写入本备忘，现无法从仓库重建；恢复只能依赖该外部 bundle 及其保存人。该轮不涉及发布门禁，成熟度同顶部 v0.3.2 阶段。
 
 ## 本地与 GitHub 的 codex 分支清理（2026-12-10）
 
 按用户确认的范围，删除了本地 25 个、GitHub 26 个以 `codex/` 开头的分支。删除前在仓库外保存并校验了 Git bundle，覆盖两端全部目标分支的提交位置。删除后查询本地分支、远端跟踪引用及 GitHub 实际分支，三处均无匹配项；其余分支的名称和提交号与删除前一致。此项清理已完成，项目仍处于 v0.3.2 正式发布阶段，无新增延期事项。
+
+补记（同日代码评审轮）：本记录未说明删除前如何确认各分支已合入主线，也未保存 bundle 的文件名、SHA-256 和分支提交号，现无法从仓库重建。GitHub 上以 `codex/` 分支为来源的 51 个 PR 均已合并；没有 PR 的分支是否含未合入提交无法确认，如需找回只能依赖该外部 bundle。下条记录所称保留的 `7d6a50a`（`codex/measurement-explanation-011-published`，[#45](https://github.com/alieismy/vps-tuning/pull/45)）和 `codex/stable020-release-readiness`（`d25d980`）现均已不存在，按分支前缀属于本次删除范围；两个提交均为当前 master 的祖先。该轮不涉及发布门禁，成熟度同顶部 v0.3.2 阶段。
 
 ## 本地工作树清理与 0.2.0 历史文档整合（2026-12-10）
 

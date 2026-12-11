@@ -1,6 +1,6 @@
 # 升级、旧状态与历史恢复
 
-**当前固定目标为 `v0.3.2`。** 准确制品和来源契约见[正式版说明](releases/v0.3.2.md)及[下方操作](#migration-v032)。选定主机的实际迁移及业务验收见[实机记录](validation.md#stable-032-x86-canary)，发布状态和公开下载、安装、迁移结果见[公开回验记录](https://github.com/alieismy/vps-tuning/blob/master/docs/validation.md#stable-032-public-release)。旧目标章节保留原版本、摘要和阶段效力。
+**当前固定目标为 `v0.3.3`。** 准确制品和来源契约见[正式版说明](releases/v0.3.3.md)及[下方操作](#migration-v033)。选定主机的实际迁移及业务验收见[实机记录](validation.md#stable-033-x86-canary)，发布状态和公开下载、安装、迁移结果见[公开回验记录](https://github.com/alieismy/vps-tuning/blob/master/docs/validation.md#stable-033-public-release)。旧目标章节保留原版本、摘要和阶段效力。
 
 **历史正式版 `v0.3.0` 已于 2026-12-01 发布**，以公开 0.3.0-rc.2 为基线。范围及固定制品见[发布说明](releases/v0.3.0.md)，公开下载、安装、显式跨线 update 和迁移回验见[发布验证](validation.md#stable-030-public-release)。选定的冻结 0.2.0 代表主机已完成限定退出后新装及技术、业务和正常使用验收，见[实机记录](validation.md#stable-030-real-host)；该结果不自动授权其他主机的写入或重启。下面保留完整固定 bundle 和独立目标入口流程；公开 rc.2 及更早目标的命令、摘要仍只适用于对应版本，不直接替换版本号套用。
 
@@ -17,6 +17,71 @@ jq '{schema_version,script_version,state,profile_id:.profile.id,
 ```
 
 两项原值各须为完整的三个整数。若各只有 `4096`，即使目标预检通过，仍应停在恢复证据核查；`ALLOW_EMPTY_STATE_RECOVERY=1` 不适用于有效旧状态的缺失三元组。历史完整三元组只有在能证明对应同一主机、本次部署的应用前状态及其间配置连续性时，才能作为恢复依据。对于明确接受新恢复语义的历史 rc.5 目标任务，rc.5 完整源码另提供[带来源的 TCP 基线恢复工具](tcp-baseline-recovery.md)：保留原件，区分历史证据与替代值，再接续迁移；该工具不由安装器部署，不属于下面命令的通用强制选项，其归档只被同版本迁移器接受，不能交给 rc.2 迁移器解除缺失原值门禁。
+
+<a id="migration-v033"></a>
+
+## 迁移或安全退出后新装到 v0.3.3
+
+### v0.3.3 的来源与固定目标入口
+
+| 来源与实际状态 | 路径 |
+|---|---|
+| Debian 12/13，同 profile 的 `0.2.0-rc.4`、`0.2.0-rc.5`、`0.3.0-rc.2`、`0.3.0`、`0.3.1-rc.1`、`0.3.1` | 固定来源 checkpoint，保留 17 项原值、配置意图与两次重启门禁 |
+| Debian 12/13，`0.3.2-rc.1` 或 `0.3.2`，且接管扩展唯一为 null | 同一 checkpoint；未登记原件或扩展缺失/重复均拒绝 |
+| Debian 13，已接管外部 sysctl 的 `0.3.2-rc.1` 或 `0.3.2` | 由对应固定 Release 恢复退出，重启核验后新装 0.3.3 并重新确认接管 |
+| Ubuntu 24.04/26.04，`0.3.0-rc.2`、`0.3.0`、`0.3.1-rc.1`、`0.3.1`，或合法无接管的 `0.3.2-rc.1`、`0.3.2` | 固定来源恢复退出、重启核对干净基线，再新装目标 |
+
+不直接迁入的来源、准备要求及恢复材料与 [v0.3.2 节](#migration-v032)相同。以下 root Bash 命令准备独立目标入口；`/root/dvt-target-0.3.3` 和 checkpoint 应尚不存在。公开下载安装器时先核对[发布回执](https://github.com/alieismy/vps-tuning/blob/master/docs/validation.md#stable-033-public-release)，固定 URL 失败即停止；发布前只能使用已核验的完整离线 bundle 及 `--source-dir`。
+
+```bash
+(
+  set -Eeuo pipefail
+  test "$(id -u)" -eq 0
+  test ! -e /root/dvt-target-0.3.3
+  test ! -L /root/dvt-target-0.3.3
+  dvt_install_dir="$(mktemp -d)"
+  trap 'rm -rf -- "$dvt_install_dir"' EXIT
+  curl --fail --show-error --silent --location \
+    --proto '=https' --proto-redir '=https' \
+    --connect-timeout 15 --max-time 120 --max-redirs 5 --remove-on-error \
+    --output "$dvt_install_dir/install.sh" \
+    'https://github.com/alieismy/vps-tuning/releases/download/v0.3.3/install.sh'
+  printf '%s  %s\n' \
+    'd71ef0c9dd8db0b3448020640121436954bc8ca923f4cdf146c079d8affd2db1' \
+    "$dvt_install_dir/install.sh" | sha256sum -c -
+  bash "$dvt_install_dir/install.sh" --prefix /root/dvt-target-0.3.3 --no-launch
+  test "$(/root/dvt-target-0.3.3/bin/dvt --version)" = 'controller=0.3.3 release=v0.3.3'
+)
+```
+
+全局旧入口继续承担来源状态恢复。安装目标入口后，先用全局入口运行严格 verify（例如 `env REQUIRE_PROXY_SERVICE=1 PROXY_SERVICE_UNITS=x-ui.service dvt verify`），再按实际状态选择下一节；发布后 `dvt update --target v0.3.3` 可做只读检查。
+
+### v0.3.3 的 Debian 无接管来源 checkpoint
+
+swap 与服务参数的选择规则同 v0.3.2 节；示例对应无项目 swap 且业务服务为 `x-ui.service` 的主机。
+
+```bash
+/root/dvt-target-0.3.3/bin/dvt migrate prepare \
+  --checkpoint /var/lib/debian-vps-tuning-migrations/to-0.3.3 \
+  --swap-policy disabled --proxy-unit x-ui.service
+bash /var/lib/debian-vps-tuning-migrations/to-0.3.3/dvt-migrate.sh status \
+  --checkpoint /var/lib/debian-vps-tuning-migrations/to-0.3.3
+```
+
+核对 PREPARED、准确来源与 `0.3.3` 目标、profile、网络参数、swap 和服务列表后：
+
+1. 执行 `bash /var/lib/debian-vps-tuning-migrations/to-0.3.3/dvt-migrate.sh rollback --checkpoint /var/lib/debian-vps-tuning-migrations/to-0.3.3`，到达 ROLLED_BACK_REBOOT_REQUIRED 后第一次人工重启。
+2. 重连后执行同一 checkpoint 的 `continue`，到达 TARGET_APPLIED_REBOOT_REQUIRED 后第二次人工重启。
+3. 重连后再次 `continue`，到达 COMPLETE 后用同一准确安装器（`--source-dir` 或上方固定 URL）切换全局入口，保留 `--no-launch`。
+4. 核对 `dvt --version`、status、严格 verify、服务及管理可达性，再检查客户端连接、传输、断开重连与面板，完成至少 30 分钟正常使用观察。
+
+失败或 SSH 中断时，按 v0.3.2 节的对账与[阶段及恢复契约](stable-migration-design.md#阶段及恢复)接续。
+
+### v0.3.3 的已接管来源与 Ubuntu 退出后新装
+
+已接管外部 sysctl 的 `0.3.2-rc.1` 或 `0.3.2` 来源不进入 checkpoint：先由与来源相同的固定 Release 完成 verify、原件校验与 rollback/purge，重启核对接管前持久值和运行值，再新装准确 0.3.3，重新执行 takeover preflight 并用新计划摘要 apply。旧授权不跨版本或跨启动继承。
+
+Ubuntu 的 `0.3.2` 与更早来源均由各自准确旧版恢复退出、重启后新装 0.3.3：按 [Ubuntu 退出后新装步骤](#ubuntu-v031-exit-fresh)的六阶段控制执行，但目标安装、预检、apply 和最终 verify 必须使用本节固定 0.3.3 制品（上方安装命令或[离线 bundle](usage.md#offline-v033)），来源恢复仍使用各自准确旧版；记录为“来源固定版本退出、0.3.3 全新应用”。除 Ubuntu 26.04 外，使用较新内核的 Ubuntu 24.04 主机也可能出现 `tcp_rmem` 默认上限随启动变化（实测见[测试 VPS 路径](validation.md#stable-033-candidate)）；按该节的同启动依据处理，其余 16 项、队列和文件仍须满足恢复检查。
 
 <a id="migration-v032"></a>
 

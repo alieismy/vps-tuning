@@ -6,8 +6,8 @@ IFS=$'\n\t'
 PATH='/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin'
 export PATH
 
-CONTROLLER_VERSION='0.3.2'
-RELEASE_TAG='v0.3.2'
+CONTROLLER_VERSION='0.3.3'
+RELEASE_TAG='v0.3.3'
 REPOSITORY='alieismy/debian-vps-tuning'
 RELEASE_BASE_URL="https://github.com/${REPOSITORY}/releases/download/${RELEASE_TAG}"
 
@@ -1522,8 +1522,12 @@ run_profile() {
         DVT_SYSCTL_TAKEOVER_ACCEPT='' bash "$PROFILE_PATH" "$action"
       ;;
     benchmark)
-      env DVT_TRAFFIC_BUDGET_TOOL="$TRAFFIC_BUDGET_PATH" DVT_SYSCTL_TAKEOVER_PATH='' \
-        DVT_SYSCTL_TAKEOVER_ACCEPT='' bash "$PROFILE_PATH" "$action"
+      # 预算旁路只属于已预留父额度的 probe 直接调用；总控入口不继承调用者环境中的旁路。
+      (
+        unset DVT_TRAFFIC_BUDGET_BYPASS
+        env DVT_TRAFFIC_BUDGET_TOOL="$TRAFFIC_BUDGET_PATH" DVT_SYSCTL_TAKEOVER_PATH='' \
+          DVT_SYSCTL_TAKEOVER_ACCEPT='' bash "$PROFILE_PATH" "$action"
+      )
       ;;
     *) env DVT_SYSCTL_TAKEOVER_PATH='' DVT_SYSCTL_TAKEOVER_ACCEPT='' bash "$PROFILE_PATH" "$action" ;;
   esac
@@ -1591,6 +1595,15 @@ run_update() {
   fi
 }
 
+# 测试夹具可直接以环境变量重定位 dvt-migrate.sh；总控入口始终使用固定状态、登记目录和内核 boot_id，
+# 不让调用者环境越过重启或状态门禁。
+run_migration_tool() {
+  (
+    unset DVT_STATE_FILE DVT_MIGRATION_ROOT DVT_BOOT_ID_FILE
+    bash "$MIGRATION_PATH" "$@"
+  )
+}
+
 run_migrate() {
   local subcommand="${ACTION_ARGS[0]:-}" state_hash
   case "$subcommand" in
@@ -1602,13 +1615,13 @@ run_migrate() {
       if [ -z "$UPDATE_TEMP_DIR" ]; then UPDATE_TEMP_DIR="$(mktemp -d)" || die "$EXIT_DOWNLOAD" '无法创建迁移临时目录。'; fi
       resolve_installed_profile
       state_hash="$(sha256sum "$STATE_FILE" | awk '{print $1}')"
-      bash "$MIGRATION_PATH" prepare "${ACTION_ARGS[@]:1}" \
+      run_migration_tool prepare "${ACTION_ARGS[@]:1}" \
         --source-profile "$SOURCE_PROFILE_PATH" --target-profile "$PROFILE_PATH" \
         --source-version "$STATE_VERSION" --target-version "$CONTROLLER_VERSION" \
         --profile-id "$STATE_PROFILE" --port "$STATE_PORT_SPEED_MBPS" --state-sha256 "$state_hash"
       ;;
     rollback | continue | status | cancel)
-      bash "$MIGRATION_PATH" "${ACTION_ARGS[@]}"
+      run_migration_tool "${ACTION_ARGS[@]}"
       ;;
     *) die "$EXIT_USAGE" 'migrate 需要 prepare、rollback、continue、status 或 cancel 子命令。' ;;
   esac

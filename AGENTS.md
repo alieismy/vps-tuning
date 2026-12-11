@@ -6,19 +6,19 @@
 
 本文件是项目控制面，只维护当前阶段、效力、路由、边界和完成规则。详细文档方法由对应 RD Skill 单一维护，代码实现和发布遵循仓库既有入口与全局实现纪律。
 
-## 当前项目阶段：0.3.0 首次正式候选准备与验收
+## 当前项目阶段：v0.3.3 维护版发布与发布后维护
 
-本阶段按用户批准的[修订方案](docs/stable-release-plan.md)，以已公开 `0.3.0-rc.2` 为基线准备首次正式目标 `v0.3.0`。候选制品与验收状态见[0.3.0 说明](docs/releases/v0.3.0.md)、[迁移实施契约](docs/stable-migration-design.md)和[准确版本验证](docs/validation.md#stable-030-candidate)。旧冻结 [0.2.0](docs/releases/v0.2.0.md)、未公开 rc.1 和 rc.6 记录保留历史效力，不以同号覆盖。rc.5 已交付服务核验、受管文件恢复、迁移接续和测量预算修复，范围与限制见[rc.5 发布说明](docs/releases/v0.2.0-rc.5.md)，评审依据见[代理 VPS 适配评审](docs/proxy-vps-fit-review-2026-11-22.md)。当前授权覆盖本地实现和验证；不自动执行现网迁移或公开发布。界面契约见[交互界面详细设计](docs/interactive-cli-design.md)，菜单修订历史见[rc.4 说明](docs/releases/v0.2.0-rc.4.md)。评估部署或正式版时读取[当前部署与验收基线](docs/validation.md#current-fleet-baseline)，迁移历史见[rc.2 发布说明](docs/releases/v0.2.0-rc.2.md)；版本解耦仍待独立设计决策。涉及离线报告解释时，阅读[工具发布说明](docs/releases/measurement-explanation-v0.1.1.md)。安装与主程序升级遵循[平台支持及旧状态限制](docs/platform-support.md)。具体证据与待完成事项见[验证说明](docs/validation.md)和[项目阶段备忘](docs/project-memo.md)。
+`v0.3.3` 是用户于 2026-12-10 决定直接发布的维护正式版（不经 RC），交付代码评审修复和 `0.3.2` 升级路径；范围、固定制品与验收见[v0.3.3 说明](docs/releases/v0.3.3.md)、[候选验证](docs/validation.md#stable-033-candidate)、[实机验收](docs/validation.md#stable-033-x86-canary)和[公开回执](docs/validation.md#stable-033-public-release)。`v0.3.2` 的制品与回执见[v0.3.2 说明](docs/releases/v0.3.2.md)和[公开回执](docs/validation.md#stable-032-public-release)，保留历史效力。首次正式版 `v0.3.0` 按[修订方案](docs/stable-release-plan.md)完成，其候选与验收记录见[0.3.0 说明](docs/releases/v0.3.0.md)、[迁移实施契约](docs/stable-migration-design.md)和[准确版本验证](docs/validation.md#stable-030-candidate)，保留历史效力。旧冻结 [0.2.0](docs/releases/v0.2.0.md)、未公开 rc.1 和 rc.6 记录保留历史效力，不以同号覆盖。rc.5 已交付服务核验、受管文件恢复、迁移接续和测量预算修复，范围与限制见[rc.5 发布说明](docs/releases/v0.2.0-rc.5.md)，评审依据见[代理 VPS 适配评审](docs/proxy-vps-fit-review-2026-11-22.md)。当前授权覆盖本地实现和验证；不自动执行现网迁移或公开发布。界面契约见[交互界面详细设计](docs/interactive-cli-design.md)，菜单修订历史见[rc.4 说明](docs/releases/v0.2.0-rc.4.md)。评估部署或正式版时读取[当前部署与验收基线](docs/validation.md#current-fleet-baseline)，迁移历史见[rc.2 发布说明](docs/releases/v0.2.0-rc.2.md)；版本解耦仍待独立设计决策。涉及离线报告解释时，阅读[工具发布说明](docs/releases/measurement-explanation-v0.1.1.md)。安装与主程序升级遵循[平台支持及旧状态限制](docs/platform-support.md)。具体证据与待完成事项见[验证说明](docs/validation.md)和[项目阶段备忘](docs/project-memo.md)。
 
 rc.5 保持 17 项受管 sysctl、资源感知 BDP 缓冲、默认 `BBR + fq`、非持久 HTB、managed-state schema 4、benchmark schema 3、预算 ledger 和迁移 checkpoint 边界，不改变 HTB rate/burst/cburst 或启用持久整形。修改 mq 寻址或回滚逻辑前，阅读[rc.18 技术记录](docs/releases/v0.1.0-rc.18.md)及相关源码/fixture，保留全 fq 无写入、混合拓扑写前拒绝、队列集合核对和限定 parent 规范化契约；该记录中的候选状态属于历史时间点。
 
-本阶段不得扩展为永久 HTB、通用 UDP 调参、网络安全专项、全面生产加固、安全扫描、渗透、攻击面分析或新的高流量性能 campaign。不得连接或修改真实 VPS、创建高额度测试资源或运行公网测速，除非用户另行明确授权。仅纳入首次正式版方案明确的迁移、恢复、验证和文档工作；其他事项（包括未承诺的平台迁移扩展、旧仓库名常量）登记到[项目阶段备忘](docs/project-memo.md)。提交、推送、合并、tag、Release 与真实 VPS 操作按当前会话的明确授权执行，文档状态本身不授予这些权限。
+本阶段不得扩展为永久 HTB、通用 UDP 调参、网络安全专项、全面生产加固、安全扫描、渗透、攻击面分析或新的高流量性能 campaign。不得连接或修改真实 VPS、创建高额度测试资源或运行公网测速，除非用户另行明确授权。仅纳入用户已批准的版本决策明确的缺陷修复、迁移、恢复、验证和文档工作；其他事项（包括未承诺的平台迁移扩展、旧仓库名常量）登记到[项目阶段备忘](docs/project-memo.md)。提交、推送、合并、tag、Release 与真实 VPS 操作按当前会话的明确授权执行，文档状态本身不授予这些权限。
 
 所有已公开 tag、Release 和资产保持不可变；需要改变运行代码或已发布制品时进入新的版本决策。独立工具发布不升级主程序或 managed state。预算、迁移、benchmark、HTB 或策略路由证据功能不得通过兼容名义绕过所有权、完整性、流量、重启或恢复门禁。
 
 每次完成本项目的一轮对话工作、准备最终回复前，必须更新 [项目阶段备忘](docs/project-memo.md)，记录本轮完成内容及证据、未完成门禁、新增或变化的延期事项，以及当前阶段成熟度判断。没有新增延期事项时也应明确记录“无新增”，避免无法判断是否完成过检查。备忘是资料性状态记录，不替代 `AGENTS.md`、验证矩阵、发布说明或用户授权。
 
-本阶段完成条件以[验证说明 G1–G6](docs/validation.md#stable-release-gates)为准；本地候选就绪、Linux CI、真实隔离迁移、灰度业务与正式发布分别记录，不互相替代。已公开 rc.2（0.3.0）及更早 tag、Release 和资产保持不可变。九组新装生命周期继续保留；新增真实来源迁移按明确范围验证，不扩大为全来源×平台×资源排列。逐台生产变更、重启和发布仍须对应授权。
+首次正式版的完成条件[验证说明 G1–G6](docs/validation.md#stable-release-gates)已随 `v0.3.0` 发布闭合并保留历史效力。`v0.3.3` 的门禁为准确候选工程 CI、隔离平台矩阵、测试 VPS 实机路径、业务主机灰度及发布后公开回验；之后改变运行代码的工作须先形成新的版本决策并确定其门禁。本地候选就绪、Linux CI、真实隔离迁移、灰度业务与正式发布分别记录，不互相替代。已公开的 tag、Release 和资产（发布后含 `v0.3.3`）保持不可变。九组新装生命周期继续保留；新增真实来源迁移按明确范围验证，不扩大为全来源×平台×资源排列。逐台生产变更、重启和发布仍须对应授权。
 
 ## 核心执行契约
 

@@ -26,11 +26,11 @@ def parse_arguments(argv=None):
     parser.add_argument('--platform', choices=['debian12', 'debian13', 'ubuntu2404', 'ubuntu2604'], required=True)
     parser.add_argument('--arch', choices=['amd64', 'arm64'], required=True)
     parser.add_argument('--resource-profile', choices=['adaptive', 'legacy'], default='adaptive')
-    parser.add_argument('--migration-source', choices=['0.2.0-rc.4', '0.2.0-rc.5', '0.3.0-rc.2', '0.3.0', '0.3.1-rc.1', '0.3.1', '0.3.2-rc.1'])
-    parser.add_argument('--ubuntu-release-upgrade-source', choices=['0.3.0-rc.2', '0.3.0', '0.3.1-rc.1', '0.3.1', '0.3.2-rc.1'],
+    parser.add_argument('--migration-source', choices=['0.2.0-rc.4', '0.2.0-rc.5', '0.3.0-rc.2', '0.3.0', '0.3.1-rc.1', '0.3.1', '0.3.2-rc.1', '0.3.2'])
+    parser.add_argument('--ubuntu-release-upgrade-source', choices=['0.3.0-rc.2', '0.3.0', '0.3.1-rc.1', '0.3.1', '0.3.2-rc.1', '0.3.2'],
                         help='verify old-version restore and fresh target apply on the same Ubuntu release')
-    parser.add_argument('--takeover-release-upgrade-source', choices=['0.3.2-rc.1'],
-                        help='verify pinned RC takeover rollback and fresh, explicitly authorized target takeover')
+    parser.add_argument('--takeover-release-upgrade-source', choices=['0.3.2-rc.1', '0.3.2'],
+                        help='verify pinned 0.3.2-series takeover rollback and fresh, explicitly authorized target takeover')
     parser.add_argument('--frozen-stable020-exit-source', action='store_true',
                         help='verify only frozen 0.2.0 Debian 13 amd64 adaptive/no-swap exit and fresh apply')
     parser.add_argument('--verify-public-release', action='store_true',
@@ -377,7 +377,7 @@ touch /root/dvt-cloud-ready''']]
             if args.ubuntu_release_upgrade_source or args.frozen_stable020_exit_source or args.takeover_release_upgrade_source:
                 reboot()
                 phase('after-target-rollback-reboot')
-                result_label = ('fixed RC takeover source restore/fresh authorized takeover' if args.takeover_release_upgrade_source else 'fixed frozen 0.2.0 Debian source restore/fresh target apply' if args.frozen_stable020_exit_source else 'fixed Ubuntu source restore/fresh target apply') + ', four real guest reboots and target rollback'
+                result_label = ('fixed 0.3.2-series takeover source restore/fresh authorized takeover' if args.takeover_release_upgrade_source else 'fixed frozen 0.2.0 Debian source restore/fresh target apply' if args.frozen_stable020_exit_source else 'fixed Ubuntu source restore/fresh target apply') + ', four real guest reboots and target rollback'
             else:
                 result_label = 'fixed-source migration, three real guest reboots and target rollback'
         else:

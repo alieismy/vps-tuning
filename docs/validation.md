@@ -1,6 +1,48 @@
 # 验证说明
 
-既往正式版 [v0.3.1](#stable-031-public-release) 和 [v0.3.0](#stable-030-public-release) 的结果保留在各自版本的记录中。
+既往正式版 [v0.3.2](#stable-032-public-release)、[v0.3.1](#stable-031-public-release) 和 [v0.3.0](#stable-030-public-release) 的结果保留在各自版本的记录中。
+
+<a id="stable-033-public-release"></a>
+## v0.3.3 正式发布与公开路径回验
+
+用户已根据[实机验收](#stable-033-x86-canary)批准发布。公开状态见[固定 Release](https://github.com/alieismy/vps-tuning/releases/tag/v0.3.3)。固定 tag 的公开安装和迁移作业见[按 v0.3.3 筛选的 Actions 记录](https://github.com/alieismy/vps-tuning/actions/workflows/platform-lifecycle.yml?query=branch%3Av0.3.3+event%3Aworkflow_dispatch)。本节的运行回执在发布后补录。
+
+<a id="stable-033-x86-canary"></a>
+## 0.3.3 候选在单台 Debian 13/x86_64 业务主机的迁移（2026-12-10）
+
+本次授权覆盖选定业务主机的备份、checkpoint 迁移和两次重启。主机采用 `debian13-adaptive`，由已灰度的 `0.3.2` 升级至冻结的 `0.3.3`（准确候选 `8b3a86f`，离线 bundle 经 `--source-dir` 安装，摘要见[发布说明](releases/v0.3.3.md#固定制品)）。冻结意图为 1000 Mbps、RTT 200 ms、自动缓冲、禁用项目 swap、严格检查 `x-ui.service`，未执行外部 sysctl 接管；来源 state 的接管字段唯一为 null。
+
+| 阶段（UTC） | 实际结果 |
+|---|---|
+| 17:37 恢复准备 | 线上 SQLite 一致性备份通过完整性检查。恢复归档含 3X-UI 数据库、生成配置、服务定义、v0.3.2 安装器与 25 项运行文件、state、队列原件和 5 个受管文件等 38 个文件，解包后逐个与在线原件字节比对一致；归档 SHA-256 `9c29f82197d0dd071b484f6300425c4529aed7b6a933a9dac4571dd3165076e3`。恢复包保存在宿主 root 私有目录，同盘归档未做整机灾备演练。全局 0.3.2 严格 verify 零警告；独立目标入口为 `controller=0.3.3 release=v0.3.3`。 |
+| 17:37–17:38 旧版退出和第一次重启 | PREPARED 绑定来源 state 摘要、`0.3.2`→`0.3.3`、profile 和冻结意图。固定 v0.3.2 工具退出后 qdisc 与原始快照语义一致，到达 ROLLED_BACK_REBOOT_REQUIRED；重启耗时约 29 秒。 |
+| 17:39–17:40 目标 apply 和第二次重启 | 新启动下 continue 预检并 apply，唯一警告为既有的内存预算 socket 上限提示，到达 TARGET_APPLIED_REBOOT_REQUIRED；第二次重启约 32 秒。三个 boot ID 互异。 |
+| 17:40 技术验收 | 再次 continue 后 checkpoint 于 17:40:03 到达 COMPLETE，活动登记已释放。全局入口切到 `controller=0.3.3 release=v0.3.3`，切换前后 state 摘要相同，25 项安装文件匹配清单；全局严格 verify 零警告。SSH、x-ui、fq 服务 active，Xray 进程存在；17 项值为 fq/bbr 及 29 MiB 自动缓冲上限。 |
+| 重启后业务回执 | 用户在客户端确认连接、少量传输、断开重连和面板访问四项均正常。 |
+| 17:40:42–18:11:03 系统观察 | 约每 5 分钟一次的 7 次只读采样全部通过：启动标识、state 摘要、17 项内核参数、fq/mq 队列、5 个受管文件摘要及 x-ui 主进程身份均稳定，SSH 与 x-ui 无重启，fq 服务 active，Xray 进程存在，本次启动无内核 OOM 记录。18:11 再次严格 verify，退出 0、零警告；升级前恢复包摘要复核一致。用户确认这半小时正常使用，未发现异常。上述 verify 均设 `PROXY_SERVICE_UNITS=x-ui.service`；18:34 另加 `REQUIRE_PROXY_SERVICE=1` 复核，退出 0、零警告，Xray 为 x-ui 主进程的直接子进程。 |
+
+<a id="stable-033-candidate"></a>
+## 0.3.3 正式候选验证（2026-12-10）
+
+用户于 2026-12-10 决定以正式版 `v0.3.3` 直接发布代码评审修复（不经 RC），并授权提交、合并、发布、测试 VPS 实机路径和业务主机灰度。准确候选为 `8b3a86f`（评审修复 `466fcac` 之上的版本准备提交），冻结摘要见[发布说明](releases/v0.3.3.md#固定制品)：SHA256SUMS `70b9b1433a3fcc508aa9b2b03d570b2dd29087f5415e0ab14f5809f4ca474381`，install.sh `d71ef0c9dd8db0b3448020640121436954bc8ca923f4cdf146c079d8affd2db1`。新增 `0.3.2` 固定来源 pin 与公开 v0.3.2 Release 资产摘要、本地 tag 对象逐一相同。
+
+**工程 CI。** 准确提交的 [push 48598637530](https://github.com/alieismy/vps-tuning/actions/runs/48598637530) 与 [PR 48598761899](https://github.com/alieismy/vps-tuning/actions/runs/48598761899) 均成功：各 448 项 unittest 通过（51 项非 root 跳过），Linux root 专项 182 项通过、0 跳过（22/24/25/70/41），原生 HTB 与 ShellCheck 成功。日志中的 `KeyboardInterrupt` 为 INT/TERM 中断测试的预期结果。
+
+**隔离平台矩阵。** 同一提交的 [workflow_dispatch 48599587948](https://github.com/alieismy/vps-tuning/actions/runs/48599587948) attempt 1 为 31/31 场景成功、0 失败、0 取消：9 项普通生命周期、11 项 checkpoint 迁移、7 项 Ubuntu 固定来源退出新装、2 项接管生命周期、2 项已接管来源退出后重新授权新装；`dispatch-contract` 成功，`public-release`、`frozen-stable020-exit` 按条件跳过。31 份原件共 5864487 字节均已下载，全部含 `COMPLETED`；122 份重启前及最终 guest 归档全部 `returncode=0`，所有普通成员可完整读取。新增三条 `0.3.2` 来源（Debian checkpoint、Ubuntu 24.04 退出新装、已接管来源重新授权）的 source pin 与公开 v0.3.2 相同；已接管场景在 checkpoint 写入前以“先用固定 0.3.2 恢复退出”拒绝。原件保存在本地 `.tmp/local/stable033-candidate-20261210/run-48599587948/`。原有期限、资源和断言未改。
+
+**本地。** Windows 本地 `tests/static-check.sh` 退出 0（448 项 unittest，32 项平台性跳过），控制器检查通过；其中 eBPF 元数据报错为既有预期负例。
+
+**测试 VPS 实机路径（Ubuntu 24.04/amd64，2 vCPU、约 1.9 GiB，内核 7.0.0-1021-aws）。** 用户指定的测试 VPS 原无 DVT 状态。2026-12-10 16:53–16:58（UTC）使用未改动的 `tests/ubuntu-release-upgrade-guest.sh` 合同，以容量受限的 systemd 临时单元逐阶段执行，实际重启 4 次、5 个 boot ID 连续互异：
+
+| 阶段 | 结果 |
+|---|---|
+| 来源安装与 apply | 从公开 v0.3.2 Release 下载 27 项资产，install.sh 与 SHA256SUMS 符合固定 pin；`ubuntu2404-adaptive`、2000 Mbps/RTT 100/显式缓冲、无 swap，verify 通过（仅提示内核不在验证基线） |
+| 重启后来源退出 | 固定 v0.3.2 严格 verify 与 rollback 通过，受管文件清理，同启动 17 项值与队列恢复 |
+| 重启后新装目标 | 从准确候选 bundle（`--source-dir`，摘要同上）安装 0.3.3，按来源意图 apply 与 verify 通过，state 为 schema 4 且接管字段唯一为 null |
+| 重启后目标退出 | 0.3.3 严格 verify 与 rollback 通过，同启动 17 项值与队列恢复 |
+| 重启后最终核对 | 受管路径、state 与 swap 均已清理，16 项值和队列根与目标前基线一致；`net.ipv4.tcp_rmem` 上限为 14884576，基线为 14884608，合同的跨启动全等断言因此失败，未写完成标记 |
+
+`tcp_rmem` 差异的处理：主机所有 sysctl 配置文件均未设置该键，DVT 已无状态；随后两次无 DVT 的对照重启分别读到 14884608、14884608，与前一次启动的 14884576 不同。两值均为 32 的整数倍、相差 32，与内核启动时按空闲页计算默认上限一致（推断，置信度中）。该现象与[迁移指南](migration.md#ubuntu-v031-exit-fresh)已记录的 Ubuntu 26.04 启动默认值变化同类；客体合同只对 26.04 宽免，未因本次结果修改断言。结论：除该内核默认值外，退出和新装路径的其余检查全部通过；该项按同启动依据处理，不计为合同通过；用户于 2026-12-10 决定按已知限制接受并发布，断言不变。证据保存在测试 VPS 的 `/root/dvt-evidence`、`/root/dvt-real-logs` 和归档 `/root/dvt-real-evidence-20261210.tar.gz`（SHA-256 `dfa3c90352105b4d332c4370f5369b445222f74149dd6e3ab2c86e603146d799`）。
 
 <a id="stable-032-public-release"></a>
 ## v0.3.2 正式发布与公开路径回验

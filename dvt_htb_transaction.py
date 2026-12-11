@@ -436,7 +436,9 @@ def watch(checkpoint):
     (checkpoint / 'READY').write_text('independent recovery ready\n')
     while True:
         state, _ = load(checkpoint)
-        if state['phase'] in ('RESTORED', 'RECOVERY_REQUIRED'):
+        # RECOVERY_REQUIRED 只表示拥有者的恢复未完成（也可能是恢复中被信号打断），
+        # 不是终态；拥有者退出或期限到达后仍由本进程重试，外部对象仍由 restore 拒绝覆盖。
+        if state['phase'] == 'RESTORED':
             return
         alive = owner_token(state['owner_pid']) == state['owner_token']
         if not alive or time.monotonic() >= state['deadline_monotonic']:
@@ -450,8 +452,10 @@ def watch(checkpoint):
                 grace = time.monotonic() + 8
                 while time.monotonic() < grace:
                     current, _ = load(checkpoint)
-                    if current['phase'] in ('RESTORED', 'RECOVERY_REQUIRED'):
+                    if current['phase'] == 'RESTORED':
                         return
+                    if owner_token(state['owner_pid']) != state['owner_token']:
+                        break
                     time.sleep(.2)
                 if owner_token(state['owner_pid']) == state['owner_token']:
                     try:

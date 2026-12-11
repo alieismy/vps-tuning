@@ -155,7 +155,9 @@ run_scan() {
   [ -n "$host" ] && [ -n "$output_dir" ] || die "${mode} 必须指定 --host 和 --output-dir。"
   [ -n "$budget_tool" ] && [ -n "$ledger" ] && [ -n "$window_id" ] && [ -n "$budget_mib" ] ||
     die "${mode} 必须指定 --ledger、--window-id 和 --budget-mib，并通过总控绑定预算工具。"
-  [[ "$budget_mib" =~ ^[0-9]+$ ]] && [ "$((10#$budget_mib))" -ge 1 ] || die '--budget-mib 必须是正整数。'
+  # 与 probe/measure 使用同一上限；也避免下方换算字节时 64 位算术静默回绕。
+  [[ "$budget_mib" =~ ^[0-9]{1,6}$ ]] && [ "$((10#$budget_mib))" -ge 1 ] && [ "$((10#$budget_mib))" -le 102400 ] ||
+    die '--budget-mib 必须是 1..102400 的整数。'
   [[ "$host" =~ ^[A-Za-z0-9][A-Za-z0-9._:%-]*$ ]] || die 'host 含不支持的字符。'
   if [ "$mode" = candidate-sweep ]; then
     [ "$ack_reference_reviewed" -eq 1 ] || die 'sweep 必须显式添加 --ack-reference-reviewed。'
@@ -180,6 +182,9 @@ run_scan() {
     info "已验证 reference evidence；ack 只表示已人工复核，不授权持久化：${reference_evidence}"
   fi
   temp_dir="$(mktemp -d)"
+  # 计划生成或实验入口在 set -e 下失败时也移除临时计划。
+  # shellcheck disable=SC2064  # 固定当前路径，不依赖函数返回后的局部变量。
+  trap "rm -rf -- $(printf '%q' "$temp_dir")" EXIT
   plan_file="${temp_dir}/plan.json"
   if [ "$mode" = reference-screen ]; then
     "$bundle_dir/rate-sweep-plan.sh" --mode reference-screen --samples-per-state "$samples" \
@@ -212,6 +217,7 @@ run_scan() {
     run_rc=$?
   fi
   rm -rf -- "$temp_dir"
+  trap - EXIT
   return "$run_rc"
 }
 

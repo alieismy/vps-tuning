@@ -185,7 +185,8 @@ def main() -> int:
             target.write_text(expected, encoding="utf-8", newline="\n")
             print(f"rendered: {name}")
     runtime = ROOT / "dvt-measure-runtime.sh"
-    expected = expand_measurement((ROOT / "tools/measurement-runtime.sh.in").read_text(encoding="utf-8"))
+    # 与 profile 同样拒绝残留占位符并规范换行，不能只靠逐字比较发现。
+    expected = render(expand_measurement((ROOT / "tools/measurement-runtime.sh.in").read_text(encoding="utf-8")), {})
     if args.check:
         if not runtime.exists() or runtime.read_text(encoding="utf-8") != expected:
             print("out of date: dvt-measure-runtime.sh", file=sys.stderr)

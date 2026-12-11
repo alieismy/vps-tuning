@@ -170,25 +170,29 @@ run_network_benchmark() { die 98 UNEXPECTED_OTHER_ACTION; }
             result = self.run_profile(duplicate, action='validate-state', update=0)
             self.assertEqual(result.returncode, 4, result.stderr.decode())
 
-    def test_rc_takeover_boundary_for_stable_update(self):
-        source = state_fixture(version='0.3.2-rc.1')
-        self.assertEqual(self.run_profile(source).returncode, 4)
-        source['external_sysctl_takeover'] = None
-        result = self.run_profile(source)
-        self.assertEqual(result.returncode, 0, result.stderr.decode())
-        self.assertEqual(self.run_profile(source, action='validate-state', update=0).returncode, 4)
-        for value in (False, {}, {'format_version': 1}):
-            source['external_sysctl_takeover'] = value
-            self.assertEqual(self.run_profile(source).returncode, 4)
-        source['external_sysctl_takeover'] = None
-        text = json.dumps(source)
-        for key in ('external_sysctl_takeover', r'\u0065xternal_sysctl_takeover'):
-            duplicate = text.replace('"external_sysctl_takeover": null',
-                '"' + key + '": {"format_version": 1}, "external_sysctl_takeover": null')
-            self.assertEqual(self.run_profile(duplicate).returncode, 4)
-        source['provider_sysctl_transfer']['backup_path'] = './provider-sysctl.conf.original'
-        self.write('external-sysctl.original', 'retained RC recovery evidence')
-        self.assertEqual(self.run_profile(source, tail="STATE_DIR='.'").returncode, 4)
+    def test_032_series_takeover_boundary_for_stable_update(self):
+        for version in ('0.3.2-rc.1', '0.3.2'):
+            with self.subTest(version=version):
+                # 上一来源写入的未登记原件不能影响本来源的唯一 null 正例。
+                (self.work / 'external-sysctl.original').unlink(missing_ok=True)
+                source = state_fixture(version=version)
+                self.assertEqual(self.run_profile(source).returncode, 4)
+                source['external_sysctl_takeover'] = None
+                result = self.run_profile(source)
+                self.assertEqual(result.returncode, 0, result.stderr.decode())
+                self.assertEqual(self.run_profile(source, action='validate-state', update=0).returncode, 4)
+                for value in (False, {}, {'format_version': 1}):
+                    source['external_sysctl_takeover'] = value
+                    self.assertEqual(self.run_profile(source).returncode, 4)
+                source['external_sysctl_takeover'] = None
+                text = json.dumps(source)
+                for key in ('external_sysctl_takeover', r'\u0065xternal_sysctl_takeover'):
+                    duplicate = text.replace('"external_sysctl_takeover": null',
+                        '"' + key + '": {"format_version": 1}, "external_sysctl_takeover": null')
+                    self.assertEqual(self.run_profile(duplicate).returncode, 4)
+                source['provider_sysctl_transfer']['backup_path'] = './provider-sysctl.conf.original'
+                self.write('external-sysctl.original', 'retained RC recovery evidence')
+                self.assertEqual(self.run_profile(source, tail="STATE_DIR='.'").returncode, 4)
 
     def test_null_extension_cannot_discard_an_existing_external_backup(self):
         current = state_fixture(version=TARGET_VERSION)
@@ -251,7 +255,7 @@ run_network_benchmark() { die 98 UNEXPECTED_OTHER_ACTION; }
                 self.assertIn('0.3.1-rc.1', result.stderr.decode())
 
     def test_unapproved_stable_and_rc1_states_remain_rejected(self):
-        for version in ('0.2.0', '0.3.0-rc.1', '0.3.3'):
+        for version in ('0.2.0', '0.3.0-rc.1', '0.3.4'):
             with self.subTest(version=version):
                 result = self.run_profile(state_fixture(version=version))
                 self.assertEqual(result.returncode, 4)

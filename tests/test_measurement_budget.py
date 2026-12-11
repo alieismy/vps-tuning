@@ -43,6 +43,16 @@ class MeasurementBudget(unittest.TestCase):
         self.assertEqual(result.returncode, expected, result.stderr.decode(errors='replace'))
         return result.stdout.decode(errors='replace')
 
+    def test_ledger_integers_are_bounded_before_arithmetic(self):
+        budget = (ROOT / 'dvt-traffic-budget.sh').read_text(encoding='utf-8')
+        self.shell('die() { printf "%s\\n" "$*" >&2; exit 2; }\n' + function(budget, 'uint') + '\n' + r'''
+[ "$(uint planned-bytes 000000000000123)" = 123 ]
+[ "$(uint planned-bytes 999999999999999)" = 999999999999999 ]
+for value in 1000000000000000 99999999999999999999; do
+  if (uint planned-bytes "$value") 2>/dev/null; then exit 9; fi
+done
+''')
+
     def test_probe_parent_matches_child_reservations_for_all_directions_and_warmup_modes(self):
         code = self.estimator + function(PROBE, 'planned_payload_bytes') + '''
 rate_cap=100
